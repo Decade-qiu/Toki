@@ -1,0 +1,58 @@
+#gemini-proxy-entry[hidden], .is-settings-open #gemini-proxy-entry { display: none !important; }
+#gemini-proxy-entry {
+  --signal: var(--ts-dim, #9299a4);
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px 0 8px;
+  border-radius: 99px;
+  border: 1px solid color-mix(in srgb, var(--signal) 26%, transparent);
+  background: color-mix(in srgb, var(--signal) 9%, transparent);
+  color: inherit;
+  font: 600 11px var(--ts-ui-font, -apple-system, BlinkMacSystemFont, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+#gemini-proxy-entry:hover {
+  border-color: color-mix(in srgb, var(--signal) 42%, transparent);
+  background: color-mix(in srgb, var(--signal) 16%, transparent);
+}
+#gemini-proxy-entry:focus-visible { outline: 2px solid var(--ts-accent, #138d81); outline-offset: 1px; }
+#gemini-proxy-entry[data-status="1"] { --signal: var(--ts-accent, hsl(var(--primary))); }
+#gemini-proxy-entry[data-status="2"] { --signal: #5b95f5; }
+#gemini-proxy-entry:is([data-status="3"],[data-status="4"]) { --signal: #eb8a22; }
+#gemini-proxy-entry .gp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+  flex: none;
+}
+#gemini-proxy-entry[data-status="2"] .gp-dot {
+  animation: gp-pulse 1.1s ease-in-out infinite;
+}
+#gemini-proxy-entry .gp-icon {
+  color: var(--signal);
+  flex: none;
+}
+#gemini-proxy-entry .gp-label {
+  letter-spacing: -0.1px;
+}
+#gemini-proxy-entry .gp-chevron { opacity: .55; flex: none; }
+.gp-state { font-size: 10px; font-weight: 500; opacity: .82; }
+.gp-state::before { content: "·"; margin-right: 4px; opacity: .55; }
+@keyframes gp-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+@media (max-width: 350px) {
+  #gemini-proxy-entry { padding: 0 6px 0 7px; gap: 4px; }
+  #gemini-proxy-entry .gp-icon,
+  #gemini-proxy-entry .gp-chevron { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gemini-proxy-entry[data-status="2"] .gp-dot { animation: none; }
+}

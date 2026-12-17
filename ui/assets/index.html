@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" class="suppress-brand-focus-ring" data-theme="system" data-visual-design="default" data-visual-theme="default">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Toki Menu Bar</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./gemini.css" />
+</head>
+<body>
+  <main class="popover">
+    <section class="menubar-panel" id="kb-root" data-dashboard="overview">
+      <div class="menubar-theme-effects hidden" data-region="theme-effects" aria-hidden="true"></div>
+      <div class="menubar-theme-effects menubar-theme-foreground hidden" data-region="theme-foreground" aria-hidden="true"></div>
+      <header class="menubar-header">
+        <div class="brand">
+          <span class="logo" aria-hidden="true"></span>
+          <div class="brand-text">
+            <div class="menubar-title">Toki</div>
+            <div class="menubar-subtitle" data-bind="subtitle">loading…</div>
+          </div>
+        </div>
+        <button type="button" id="gemini-proxy-entry" data-action="proxy-manager" hidden>
+          <span class="gp-dot" aria-hidden="true"></span>
+          <svg class="gp-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3 4 7l8 4 8-4-8-4Z"/>
+            <path d="m4 12 8 4 8-4"/>
+            <path d="m4 17 8 4 8-4"/>
+          </svg>
+          <span class="gp-label">Proxy</span><span class="gp-state"></span>
+          <svg class="gp-chevron" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 2 4 4-4 4"/></svg>
+        </button>
+        <div class="header-actions">
+          <span class="menubar-status-badge" data-region="status-badge"><span class="menubar-status-dot"></span><span data-bind="status-label">…</span></span>
+          <button class="icon-btn" data-action="refresh" title="Report local usage and refresh" aria-label="Report local usage and refresh">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6c0-1.4.5-2.7 1.3-3.7L5.9 6.9C4.7 8.4 4 10.1 4 12c0 4.4 3.6 8 8 8s8-3.6 8-8-3.6-8-8-8z"/></svg>
+          </button>
+          <button class="icon-btn" data-action="copy-screenshot" title="Copy full screenshot" aria-label="Copy full screenshot">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 13 3h-2L9.5 5H6.8A2.8 2.8 0 0 0 4 7.8v9.4A2.8 2.8 0 0 0 6.8 20h10.4a2.8 2.8 0 0 0 2.8-2.8V7.8A2.8 2.8 0 0 0 17.2 5h-2.7Z"/><circle cx="12" cy="12.5" r="3.4"/></svg>
+          </button>
+          <button class="icon-btn" data-action="settings" title="Settings" aria-label="Settings" aria-pressed="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </button>
+          <span class="snapshot-chip" data-bind="generated"></span>
+        </div>
+        <div class="dashboard-navigation">
+          <div class="view-switch">
+            <button type="button" data-view="overview" aria-pressed="true">Overview</button>
+            <button type="button" data-view="detail" aria-pressed="false">Insights</button>
+          </div>
+          <div class="header-period-rail" data-region="period-rail"></div>
+        </div>
+      </header>
+
+      <div class="menubar-body" data-region="body-scroll">
+        <section class="tokens-strip" data-region="tokens-strip"></section>
+        <section class="menubar-summary" data-region="summary"></section>
+        <section class="provider-list" data-region="providers"></section>
+        <section class="home-heatmap hidden" data-region="home-heatmap" aria-label="Daily usage heatmap"></section>
+        <section class="errors-card hidden" data-region="errors-card">
+          <h3>Errors</h3>
+          <ul class="errors-list" data-region="errors"></ul>
+        </section>
+        <div class="settings-toast hidden" data-region="toast" role="status" aria-live="polite"></div>
+        <div class="dashboard-link-row">
+          <span class="dashboard-link" aria-label="All Toki data is stored locally">
+            <span>Local data · this Mac only</span>
+          </span>
+        </div>
+        <section class="settings-drawer hidden" data-region="settings" aria-hidden="true"></section>
+      </div>
+    </section>
+  </main>
+  <script src="./quota-cards.js"></script>
+  <script src="./app.js"></script>
+  <script src="./gemini.js"></script>
+</body>
+</html>

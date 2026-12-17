@@ -1,0 +1,15 @@
+Toki
+Copyright (c) 2026 Toki contributors
+
+--------------------------------------------------------------------------------
+Third-party components
+--------------------------------------------------------------------------------
+
+Fonts in ui/assets/fonts/ are used under the SIL Open Font License 1.1. The
+license text ships alongside them:
+
+  IBM Plex Sans, IBM Plex Mono   ui/assets/fonts/OFL-ibm-plex.txt
+  Space Grotesk                  ui/assets/fonts/OFL-space-grotesk.txt
+
+Go module dependencies and their licenses are listed in go.mod and are not
+vendored into this repository.
