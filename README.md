@@ -1,98 +1,135 @@
+<div align="center">
+
+<img src="packaging/Toki.png" width="128" height="128" alt="Toki Logo" />
+
 # Toki
 
-Toki 是一款面向 macOS 的本地 AI Agent 使用统计、套餐额度监测与可选代理管理菜单栏应用。
+**A local-first macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional Gemini proxy management.**
 
-## 核心原则
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/macos/)
+[![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-- **纯本地存储**：所有 AI 使用历史、聚合结果与分析快照仅保存在本机，不依赖任何服务端数据库。
-- **零遥测、零上报**：不上传用户使用记录、提示词、回复正文或跨工具汇总分析数据。
-- **按需直连厂商额度接口**：仅在查询套餐额度（Claude、Codex、Cursor、Grok、Kimi 等）及拉取 Cursor 官方用量 CSV 时发起白名单 HTTPS 请求。
-- **本机隔离通信**：菜单栏界面与主进程仅通过受进程级会话 Cookie 保护的 `127.0.0.1` 回环地址通信。
+[Features](#features) · [Supported Agents](#supported-agents--quotas) · [Proxy Management](#proxy-management-optional-gemini-proxy) · [Build & Run](#build--run) · [Privacy & Security](#privacy--security) · [Documentation](#documentation)
 
-更多技术细节见：
-- [架构与开发说明](docs/DEVELOPMENT_PLAN.md)
-- [数据源支持](docs/SOURCE_SUPPORT.md)
-- [本地数据格式](docs/DATA_FORMAT.md)
-- [网络与安全策略](docs/NETWORK_POLICY.md)
+</div>
 
-## 主要特性
+---
 
-### 用量采集与本地分析
+## Why Toki
 
-- **多来源日志解析**：内置本地解析器（`internal/agents`），支持 Claude Code、Claude App / Cowork、oh-my-claudecode、Codex、Cursor、Gemini CLI、AntiGravity（Hub / IDE / CLI）、Grok Build、Kimi Code、OpenCode、Amp、GitHub Copilot、OpenClaw、Hermes Agent、Droid、Pi / oh-my-pi、Zed 等主流 AI 编码工具。
-- **双视图与多时间周期**：默认界面提供「概览」与「分析」两页，支持今日、近 7 天、近 30 天与全部历史切换，并提供经典样式布局；完整截图涵盖概览与分析两页内容。
-- **细粒度指标**：展示总 Token、未缓存输入、普通输出、缓存读取/创建、单独报告的推理 Token、预估费用、活跃热力图，以及模型、项目、Agent、Skill、MCP 调用与会话用户消息统计。
-- **累积历史存储**：按月分片写入本地 JSON 文件（目录权限 `0700`、文件权限 `0600`，支持 `fsync` 原子替换），配合本地 SQLite 增量扫描缓存避免重复解析大体积日志。重复扫描按事件主键逐列取最大值合并，不因外部滚动窗口过期而丢失已采集的历史；如需依据当前日志重新生成，可运行 `make rebuild`。
-- **只存计数不存正文**：仅持久化规范化 Token、模型、项目、Session、Skill 与 MCP 计数，不保存提示词、回复正文或工具参数。
+- **100% Local-First**: Usage history, aggregations, and analytics snapshots live strictly on your Mac—no account, no server database, no cloud dashboard.
+- **Zero Telemetry**: Prompts, assistant replies, tool arguments, and cross-agent analytics never leave your machine.
+- **Allowlisted Quota Checks**: Outbound HTTPS requests are restricted to explicit provider hosts for fetching plan quotas (and Cursor's official usage CSV).
+- **Loopback-Only UI Bridge**: The native menu bar WebView communicates with the local Go server exclusively over `127.0.0.1` protected by a per-process session cookie.
 
-### 套餐额度监测
+## Features
 
-- 支持直接查询 Claude Code（本地 statusline 快照）、Codex、Cursor、Grok、AntiGravity（仅回环地址）和 Kimi Code 的套餐名称、已用/剩余额度与重置时间。
-- 概览页中每个服务商默认展示两条主要额度（优先周额度，其次 5 小时额度），可展开查看更多；支持自定义排序、隐藏/显示以及菜单栏标题显示配置。
-- 额度刷新采用本地缓存与后台异步更新策略，单个服务商故障或离线时不影响其余服务商及历史分析展示。
+### Local Usage Analytics & Insights
 
-### 原生 macOS 菜单栏体验
+- **Broad Local Log Parsing**: Built-in parsers (`internal/agents`) collect normalized token usage, sessions, skills, and MCP calls across major AI coding agents with no external daemon.
+- **Overview & Insights Views**: Switch between **Overview** and **Insights** (plus an optional **Classic** layout) across **Today**, **7 Days**, **30 Days**, and **All Time**. Full-panel screenshot export captures both views seamlessly.
+- **Granular Metrics**: Tracks total tokens, uncached input, regular output, cache read/creation, separately reported reasoning tokens, estimated cost, a 365-day activity heatmap, and breakdowns by model, project, agent, skill, MCP server, and user messages.
+- **Cumulative Storage with Fast Incremental Scans**: Persists monthly JSON shards (`0700` directory, `0600` files, atomic `fsync` replacement) paired with a local SQLite scan cache. Repeated scans merge by deterministic event ID using per-column maximums, preserving history even after rolling upstream windows expire.
 
-- 使用原生 AppKit `NSStatusItem` 与 `NSPanel + WKWebView` 弹窗，支持桌面浮窗模式、全局快捷键、自动刷新、手动刷新与完整截图复制。
-- 内置跟随系统 / 浅色 / 深色外观模式以及 8 套视觉主题配色（默认、深海蓝、琥珀暖纸、暮光紫、绯樱粉、森雾绿、北欧霜、极简灰），支持色卡预览并同步至代理管理界面。
-- 应用图标母版位于 `packaging/Toki.png`，替换后可运行 `bash scripts/build_icon.sh` 重新生成 ICNS 和界面图标；菜单栏使用单色模板 `ui/assets/toki-template.png`。
+### Plan Quota Monitoring
 
-### Proxy 管理（可选 Gemini 代理）
+- Fetches live subscription tier, usage percentage, remaining quota, and reset windows for **Claude Code** (via local statusline snapshot), **Codex**, **Cursor**, **Grok**, **AntiGravity** (local loopback only), and **Kimi Code**.
+- Displays two primary meters per provider by default (weekly first, then 5-hour window) with one-click expansion, custom provider ordering/visibility, and configurable menu bar title metrics.
+- Uses stale-while-revalidate caching so the popover opens instantly and stays resilient when offline or when a single provider fails.
 
-可通过顶部工具栏的 **代理 / Proxy** 入口、设置页中的 **Proxy 管理** 卡片，或右键点击菜单栏图标选择 **Proxy Management…** 打开多标签代理管理界面（与当前外观、主题和语言自动同步）：
+### Native macOS Menu Bar Experience
 
-- **概览**：代理总开关、一键启动/切换 Gemini、应用规则卡片（管理 Gemini 的 TCP 443 转发规则）、实时转发会话统计、Gemini 认证状态及上游 SOCKS5/TUN 状态速览。
-- **配置**：展示上游代理网关（含本机握手测试）、当前转发规则策略（`GeminiProxy-Phase1`）、自动化开关（「跟随 Gemini 自动启停」）以及环境自检（ProxyBridge 签名、Gemini 签名、Clash TUN 与 SOCKS5 握手）。
-- **日志**：查看并清空内存中保留的最近 40 条事件。
+- Built with native AppKit `NSStatusItem` and `NSPanel + WKWebView`, supporting both anchored popover and persistent desktop floating modes, global keyboard shortcuts, auto-refresh, and one-click full screenshot copy.
+- Supports **System / Light / Dark** appearance and **8 built-in visual themes** (Default, Cobalt, Warm Paper, Twilight, Sakura, Forest Mist, Nordic Frost, Minimal Slate) with live swatch previews synced across both the main UI and the SwiftUI Proxy Manager.
+- Master app icon lives at `packaging/Toki.png`; regenerate the `.icns` bundle and web icon anytime with `bash scripts/build_icon.sh`. The menu bar uses the monochrome template `ui/assets/toki-template.png`.
 
-使用前置条件（仅查看用量与额度时无需安装任何代理组件）：
+## Supported Agents & Quotas
 
-1. 保持本机 Clash Party 运行并关闭 TUN，确认本机混合端口为 `7890`。
-2. 确认 `/Applications/Gemini.app` 与 `/Applications/ProxyBridge.app` 均已安装，并在系统设置中允许 ProxyBridge 网络扩展（已验证 ProxyBridge 4.3.0）。请勿同时运行 ProxyBridge 主程序或其他改写同一网络扩展规则的 CLI。
-3. 在「概览」点击「开启代理并打开 Gemini」，Toki 会先校验应用签名、本机 SOCKS5 握手与 TUN 状态，确认仅加载单条转发规则后再启动 Gemini。
-4. 可在「配置」中开启「跟随 Gemini 自动启停」（仅在 Toki 运行时生效，手动停止后同一 Gemini 会话内不会反复拉起）。
-5. 关闭代理开关或正常退出 Toki 时会自动停止其代理子进程并撤销转发规则。
+| Category | Supported Tools / Providers |
+|---|---|
+| **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed |
+| **Plan Quotas** | Claude Code (local statusline), Codex, Cursor, Grok, AntiGravity (local loopback), Kimi Code |
 
-详细边界见 [网络与安全策略](docs/NETWORK_POLICY.md)。
+See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for detailed parsing and counting semantics.
 
-## 构建与开发
+## Proxy Management (Optional Gemini Proxy)
 
-环境要求：macOS 13 或更高版本、Go 1.26.3+、包含 Swift 5.9+ 工具链的 Xcode（Swift 模块源码位于 [proxy](proxy)，随主程序一起链接）。
+Toki includes a dedicated multi-tab SwiftUI **Proxy Manager** accessible from the top toolbar (**Proxy**), the Settings drawer (**Proxy Management**), or the menu bar right-click menu (**Proxy Management…**). Closing the popover does not stop an active proxy.
+
+- **Overview**: Master switch, one-click proxy start + Gemini launch, per-app TCP 443 rule status, live forwarding counters, Gemini authentication status, and local SOCKS5/TUN health summary.
+- **Config**: Local upstream gateway inspection (with SOCKS5 handshake test), active rule profile (`GeminiProxy-Phase1`), **Auto-toggle with Gemini** automation, and live environment checks (ProxyBridge signature, Gemini signature, Clash TUN, and SOCKS5 handshake).
+- **Logs**: Inspect and clear the in-memory buffer of the latest 40 proxy events.
+
+> [!NOTE]
+> Installing proxy components is completely optional if you only use Toki for usage analytics and plan quotas.
+
+### Proxy Prerequisites
+
+1. Keep **Clash Party** running with **TUN disabled** and its local mixed port set to `7890`.
+2. Ensure `/Applications/Gemini.app` and `/Applications/ProxyBridge.app` (verified with ProxyBridge 4.3.0) are installed and approve the ProxyBridge network extension in System Settings. Avoid running the ProxyBridge GUI app or another CLI controlling the same extension simultaneously.
+3. Click **Start Proxy & Open Gemini** in the **Overview** tab—Toki verifies app signatures, local SOCKS5 handshake, and TUN state before loading the single TCP 443 forwarding rule and launching Gemini.
+4. Turning off the proxy switch or quitting Toki cleanly terminates its managed child process and removes the forwarding rule.
+
+## Build & Run
+
+### Requirements
+
+- **macOS 13** or later
+- **Go 1.26.3+**
+- **Xcode** with **Swift 5.9+** toolchain (the Swift module in [proxy/](proxy) is statically linked into the main binary)
+
+### Commands
 
 ```bash
-make test    # 运行 Swift、Go 与前端单元测试
-make build   # 编译主程序 bin/decade（启用 cgo）
-make app     # 构建并 ad-hoc 签名 dist/Toki.app
-make scan    # 执行一次命令行增量扫描并输出 JSON
-make run     # 启动菜单栏应用
+make test    # Run Swift, Go, and frontend unit tests
+make build   # Compile bin/decade with cgo enabled (SQLite + Cocoa)
+make app     # Build and ad-hoc sign dist/Toki.app
+make scan    # Run a CLI incremental scan and print JSON output
+make run     # Launch the menu bar app directly
 ```
 
-### 数据目录与调试命令
+### Local Data Directory & CLI Options
 
-默认本机数据目录：
+By default, Toki stores local data in:
 
 ```text
 ~/Library/Application Support/Decade/
 ```
 
-开发和测试时可通过环境变量 `DECADE_DATA_DIR` 指向隔离目录。
+Set `DECADE_DATA_DIR` to point development or test runs to an isolated directory.
 
-常用调试参数：
+Useful CLI & diagnostic options:
 
-- `./bin/decade serve`：仅启动本地 Web 界面用于接口与前端调试。
-- `./bin/decade rebuild`：丢弃已存历史分片，按当前本机日志重新生成。
-- `./bin/decade --check`：检查 ProxyBridge/Gemini 签名、TUN、SOCKS5 握手与认证时间可读性。
-- `./bin/decade --render /绝对路径/已有空目录`：渲染四张模拟代理状态预览图。
-- `./bin/decade --test-cycle`：执行一次完整的规则加载与撤销自检（需先退出其他代理控制程序）。
-- `./bin/decade --start --background --diagnose`：启动菜单栏、开启代理并输出脱敏诊断日志。
+- `./bin/decade serve` — Start only the local web server for UI/API debugging.
+- `./bin/decade rebuild` — Discard stored monthly shards and rebuild from logs currently on disk.
+- `./bin/decade --check` — Check ProxyBridge/Gemini signatures, TUN state, SOCKS5 handshake, and auth log readability.
+- `./bin/decade --render /abs/path/to/empty-dir` — Render four mock proxy state previews.
+- `./bin/decade --test-cycle` — Run a live load-and-unload rule cycle (quit other proxy managers first).
+- `./bin/decade --start --background --diagnose` — Launch the menu bar app, enable the proxy, and emit sanitized diagnostics.
 
-原生界面集成验证（需在已登录的 macOS 桌面会话中运行）：
+Native desktop integration checks (run inside a logged-in macOS desktop session):
 
 ```bash
-bash scripts/check_menubar.sh  # 验证原生状态项、图标、点击与重启流程
-make test-native               # 验证菜单栏与默认/经典界面的代理入口及交互
+bash scripts/check_menubar.sh  # Verify native NSStatusItem, template icon, click & restart
+make test-native               # Verify menu bar and default/classic UI proxy integration
 ```
 
-## 许可
+## Privacy & Security
 
-Apache License 2.0，见 [LICENSE](LICENSE)；第三方组件说明见 [NOTICE](NOTICE)。
+- **Strict Host Allowlist**: Every public provider HTTP client uses `internal/security.AllowlistTransport` (HTTPS-only, fixed hosts, re-validated on redirects).
+- **Proxy-Aware**: Honors standard environment proxies (`HTTPS_PROXY`) and macOS System Proxy settings (polled every 30 seconds).
+- **Credential Isolation**: Access tokens remain in memory and are never logged, exposed to the UI API, or written to `quota-cache.json`.
+- **No Content Persistence**: Only normalized counts and metadata are stored; prompts and responses are never written to disk.
+
+## Documentation
+
+- [Architecture & Development Guide](docs/DEVELOPMENT_PLAN.md)
+- [Supported Sources & Counting Rules](docs/SOURCE_SUPPORT.md)
+- [Local Data Format](docs/DATA_FORMAT.md)
+- [Network & Security Policy](docs/NETWORK_POLICY.md)
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). Third-party font and dependency notices are listed in [NOTICE](NOTICE).
