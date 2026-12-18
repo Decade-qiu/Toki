@@ -4,132 +4,90 @@
 
 # Toki
 
-**A local-first macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional Gemini proxy management.**
+**A local-first native macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional per-app AI proxy management.**
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6.0%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
 [![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[Features](#features) · [Supported Agents](#supported-agents--quotas) · [Proxy Management](#proxy-management-optional-gemini-proxy) · [Build & Run](#build--run) · [Privacy & Security](#privacy--security) · [Documentation](#documentation)
+[Why Toki](#why-toki) · [Supported AI Tools](#supported-ai-tools) · [Proxy Management](#proxy-management-optional) · [Build & Run](#build--run) · [Documentation](#documentation) · [License](#license)
 
+</div>
+
+<br />
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/overview-dark.png" width="260" alt="Overview (Dark)" /><br /><sub><b>Overview</b> (Dark)</sub></td>
+    <td align="center"><img src="docs/assets/insights-light.png" width="260" alt="Insights (Light)" /><br /><sub><b>Insights</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/settings-light.png" width="260" alt="Settings (Light)" /><br /><sub><b>Settings</b> (Light)</sub></td>
+  </tr>
+</table>
 </div>
 
 ---
 
+## What is Toki?
+
+Toki lives in your macOS menu bar and gives you a unified, private dashboard for all your AI coding tools. It parses local agent logs into cumulative usage history, monitors live subscription plan quotas across providers, and offers an optional per-app proxy controller for routing AI desktop tools cleanly through your local proxy gateway.
+
 ## Why Toki
 
-- **100% Local-First**: Usage history, aggregations, and analytics snapshots live strictly on your Mac—no account, no server database, no cloud dashboard.
-- **Zero Telemetry**: Prompts, assistant replies, tool arguments, and cross-agent analytics never leave your machine.
-- **Allowlisted Quota Checks**: Outbound HTTPS requests are restricted to explicit provider hosts for fetching plan quotas (and Cursor's official usage CSV).
-- **Loopback-Only UI Bridge**: The native menu bar WebView communicates with the local Go server exclusively over `127.0.0.1` protected by a per-process session cookie.
+- **Local-First & Zero Telemetry**: All usage history, monthly JSON shards, and caches stay strictly on your Mac—no account, no cloud backend, and zero analytics telemetry. Prompts, replies, and tool payloads are never uploaded or persisted. Outbound traffic is restricted to an explicit HTTPS host allowlist for quota checks.
+- **Lightweight & Native macOS**: Built directly with SwiftUI and AppKit (`NSStatusItem` + `NSPanel`)—no Electron, no WebView, and no resident HTTP server. The bundled Go collector runs on demand, updates the local snapshot atomically, and exits immediately.
+- **Polished UI & Complete Analytics**: Thoughtful native design with **System / Light / Dark** appearance, **8 visual themes**, **11 languages**, and both anchored popover and floating window modes. Tracks tokens (input, output, cache read/write, reasoning), estimated cost, 365-day activity heatmaps, and breakdowns by model, agent, project, skill, MCP server, and messages—with one-click full PNG export (`⇧⌘C`).
 
-## Features
-
-### Local Usage Analytics & Insights
-
-- **Broad Local Log Parsing**: Built-in parsers (`internal/agents`) collect normalized token usage, sessions, skills, and MCP calls across major AI coding agents with no external daemon.
-- **Overview & Insights Views**: Switch between **Overview** and **Insights** (plus an optional **Classic** layout) across **Today**, **7 Days**, **30 Days**, and **All Time**. Full-panel screenshot export captures both views seamlessly.
-- **Granular Metrics**: Tracks total tokens, uncached input, regular output, cache read/creation, separately reported reasoning tokens, estimated cost, a 365-day activity heatmap, and breakdowns by model, project, agent, skill, MCP server, and user messages.
-- **Cumulative Storage with Fast Incremental Scans**: Persists monthly JSON shards (`0700` directory, `0600` files, atomic `fsync` replacement) paired with a local SQLite scan cache. Repeated scans merge by deterministic event ID using per-column maximums, preserving history even after rolling upstream windows expire.
-
-### Plan Quota Monitoring
-
-- Fetches live subscription tier, usage percentage, remaining quota, and reset windows for **Claude Code** (via local statusline snapshot), **Codex**, **Cursor**, **Grok**, **AntiGravity** (local loopback only), and **Kimi Code**.
-- Displays two primary meters per provider by default (weekly first, then 5-hour window) with one-click expansion, custom provider ordering/visibility, and configurable menu bar title metrics.
-- Uses stale-while-revalidate caching so the popover opens instantly and stays resilient when offline or when a single provider fails.
-
-### Native macOS Menu Bar Experience
-
-- Built with native AppKit `NSStatusItem` and `NSPanel + WKWebView`, supporting both anchored popover and persistent desktop floating modes, global keyboard shortcuts, auto-refresh, and one-click full screenshot copy.
-- Supports **System / Light / Dark** appearance and **8 built-in visual themes** (Default, Cobalt, Warm Paper, Twilight, Sakura, Forest Mist, Nordic Frost, Minimal Slate) with live swatch previews synced across both the main UI and the SwiftUI Proxy Manager.
-- Master app icon lives at `packaging/Toki.png`; regenerate the `.icns` bundle and web icon anytime with `bash scripts/build_icon.sh`. The menu bar uses the monochrome template `ui/assets/toki-template.png`.
-
-## Supported Agents & Quotas
+## Supported AI Tools
 
 | Category | Supported Tools / Providers |
 |---|---|
 | **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed |
 | **Plan Quotas** | Claude Code (local statusline), Codex, Cursor, Grok, AntiGravity (local loopback), Kimi Code |
 
-See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for detailed parsing and counting semantics.
+See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for collection methods and counting semantics.
 
-## Proxy Management (Optional Gemini Proxy)
+## Proxy Management (Optional)
 
-Toki includes a dedicated multi-tab SwiftUI **Proxy Manager** accessible from the top toolbar (**Proxy**), the Settings drawer (**Proxy Management**), or the menu bar right-click menu (**Proxy Management…**). Closing the popover does not stop an active proxy.
+Toki includes an optional **Proxy** manager (`⌘3`) for routing AI desktop tools through a local upstream gateway (such as a local SOCKS5 proxy) on a per-app basis—without enabling system-wide TUN mode or modifying global system proxy settings.
 
-- **Overview**: Master switch, one-click proxy start + Gemini launch, per-app TCP 443 rule status, live forwarding counters, Gemini authentication status, and local SOCKS5/TUN health summary.
-- **Config**: Local upstream gateway inspection (with SOCKS5 handshake test), active rule profile (`GeminiProxy-Phase1`), **Auto-toggle with Gemini** automation, and live environment checks (ProxyBridge signature, Gemini signature, Clash TUN, and SOCKS5 handshake).
-- **Logs**: Inspect and clear the in-memory buffer of the latest 40 proxy events.
+- **Per-App Forwarding**: Applies scoped forwarding rules via [ProxyBridge](https://github.com/InterceptSuite/ProxyBridge) so only selected AI apps route through your local gateway, while leaving other apps and loopback traffic untouched.
+- **Built-In Diagnostics & Controls**: Provides a master switch, live forwarding status, upstream SOCKS5 handshake checks, signature/environment verification, optional auto-toggle when launching the target app, and an in-memory event log.
+- **Extensible Profiles**: Currently ships with a ready-to-use macOS AI desktop profile (Gemini app TCP 443 forwarding), with additional customizable AI tool profiles planned.
 
 > [!NOTE]
-> Installing proxy components is completely optional if you only use Toki for usage analytics and plan quotas.
-
-### Proxy Prerequisites
-
-1. Keep **Clash Party** running with **TUN disabled** and its local mixed port set to `7890`.
-2. Ensure `/Applications/Gemini.app` and `/Applications/ProxyBridge.app` (verified with ProxyBridge 4.3.0) are installed and approve the ProxyBridge network extension in System Settings. Avoid running the ProxyBridge GUI app or another CLI controlling the same extension simultaneously.
-3. Click **Start Proxy & Open Gemini** in the **Overview** tab—Toki verifies app signatures, local SOCKS5 handshake, and TUN state before loading the single TCP 443 forwarding rule and launching Gemini.
-4. Turning off the proxy switch or quitting Toki cleanly terminates its managed child process and removes the forwarding rule.
+> Proxy components are completely optional. If you only use Toki for usage analytics and quota tracking, no proxy setup is required.
 
 ## Build & Run
 
 ### Requirements
 
 - **macOS 13** or later
-- **Go 1.26.3+**
-- **Xcode** with **Swift 5.9+** toolchain (the Swift module in [proxy/](proxy) is statically linked into the main binary)
+- **Xcode 16+** (Swift 6 toolchain)
+- **Go 1.26.3+** (bundled into `Toki.app` at build time; end users do not need Go)
 
 ### Commands
 
 ```bash
-make test    # Run Swift, Go, and frontend unit tests
-make build   # Compile bin/decade with cgo enabled (SQLite + Cocoa)
-make app     # Build and ad-hoc sign dist/Toki.app
-make scan    # Run a CLI incremental scan and print JSON output
-make run     # Launch the menu bar app directly
+make app          # Build and verify dist/Toki.app
+make run          # Build (if needed) and launch dist/Toki.app
+make test         # Run Swift package tests and Go unit tests
+make smoke        # Run native UI smoke checks with synthetic sample data
+make release      # Build universal Release archive + checksum ZIP
+make scan         # Run an incremental collection and print JSON
 ```
 
-### Local Data Directory & CLI Options
-
-By default, Toki stores local data in:
-
-```text
-~/Library/Application Support/Decade/
-```
-
-Set `DECADE_DATA_DIR` to point development or test runs to an isolated directory.
-
-Useful CLI & diagnostic options:
-
-- `./bin/decade serve` — Start only the local web server for UI/API debugging.
-- `./bin/decade rebuild` — Discard stored monthly shards and rebuild from logs currently on disk.
-- `./bin/decade --check` — Check ProxyBridge/Gemini signatures, TUN state, SOCKS5 handshake, and auth log readability.
-- `./bin/decade --render /abs/path/to/empty-dir` — Render four mock proxy state previews.
-- `./bin/decade --test-cycle` — Run a live load-and-unload rule cycle (quit other proxy managers first).
-- `./bin/decade --start --background --diagnose` — Launch the menu bar app, enable the proxy, and emit sanitized diagnostics.
-
-Native desktop integration checks (run inside a logged-in macOS desktop session):
-
-```bash
-bash scripts/check_menubar.sh  # Verify native NSStatusItem, template icon, click & restart
-make test-native               # Verify menu bar and default/classic UI proxy integration
-```
-
-## Privacy & Security
-
-- **Strict Host Allowlist**: Every public provider HTTP client uses `internal/security.AllowlistTransport` (HTTPS-only, fixed hosts, re-validated on redirects).
-- **Proxy-Aware**: Honors standard environment proxies (`HTTPS_PROXY`) and macOS System Proxy settings (polled every 30 seconds).
-- **Credential Isolation**: Access tokens remain in memory and are never logged, exposed to the UI API, or written to `quota-cache.json`.
-- **No Content Persistence**: Only normalized counts and metadata are stored; prompts and responses are never written to disk.
+- **Sample Mode**: Run with `TOKI_SAMPLE=1` to explore the UI with synthetic data and isolated temporary settings.
+- **Custom Data Dir**: Local data defaults to `~/Library/Application Support/Decade/` and can be overridden with `DECADE_DATA_DIR`.
+- **Signing & Notarization**: Local builds default to ad hoc signing (`SIGN_IDENTITY=-`). For distribution, pass `SIGN_IDENTITY` and `NOTARY_PROFILE` to `make release`.
 
 ## Documentation
 
-- [Architecture & Development Guide](docs/DEVELOPMENT_PLAN.md)
 - [Supported Sources & Counting Rules](docs/SOURCE_SUPPORT.md)
-- [Local Data Format](docs/DATA_FORMAT.md)
 - [Network & Security Policy](docs/NETWORK_POLICY.md)
+- [Architecture Overview](docs/ARCHITECTURE.md)
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Third-party font and dependency notices are listed in [NOTICE](NOTICE).
+Licensed under the [Apache License 2.0](LICENSE). Third-party notices are listed in [NOTICE](NOTICE).
