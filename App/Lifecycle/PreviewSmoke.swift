@@ -1,0 +1,217 @@
+#if DEBUG
+import AppKit
+import TokiCore
+
+/// Exercises the actual status item and window without screen recording or accessibility access.
+/// Only export views populated by the built-in synthetic fixture.
+@MainActor
+func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws {
+    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, snapshot, periodPicker, navigation, settings }
+    func picker(in view: NSView) -> NSPopUpButton? {
+        if let selector = view as? NSPopUpButton, selector.numberOfItems == 4 { return selector }
+        for child in view.subviews {
+            if let match = picker(in: child) { return match }
+        }
+        return nil
+    }
+    guard let button = status.item.button, button.image?.isTemplate == true, status.makeMenu().items.count >= 5
+    else { throw Failure.statusItem }
+
+    try await Task.sleep(for: .milliseconds(650))
+    guard status.panel?.isVisible == false else { throw Failure.earlyShow }
+    button.performClick(nil)
+    try await Task.sleep(for: .milliseconds(400))
+    guard status.panel?.isVisible == true, let window = NSApp.windows.first(where: { $0 is NSPanel && $0.title == AppModel.name }),
+          let view = window.contentView else { throw Failure.missingWindow }
+    for _ in 0..<20 where !window.isKeyWindow {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    guard window.isKeyWindow else {
+        print("Focus check", type(of: window), "active", NSApp.isActive, "visible", window.isVisible, "key eligible", window.canBecomeKey, "key", NSApp.keyWindow != nil, "size", window.frame.size)
+        throw Failure.focus
+    }
+    guard view.bounds.width == 372, view.bounds.height > 0 else { throw Failure.layout }
+    guard model.dashboard != nil else { throw Failure.snapshot }
+    if ProcessInfo.processInfo.environment["TOKI_OFFLINE_FIXTURE"] == "1" {
+        guard model.dashboard?.snapshot.periods["all"]?.totals.total == 168,
+              model.settings.refreshSeconds == 600 else { throw Failure.snapshot }
+    }
+
+    if model.sample, let path = ProcessInfo.processInfo.environment["TOKI_RENDER_DIR"] {
+        func command(_ digit: String, key: UInt16) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: digit,
+                charactersIgnoringModifiers: digit, isARepeat: false, keyCode: key),
+                window.performKeyEquivalent(with: event) else { throw Failure.shortcut }
+        }
+        try command("2", key: 19)
+        try await Task.sleep(for: .milliseconds(100))
+        guard model.page == .insights else { throw Failure.shortcut }
+        try command("1", key: 18)
+        try await Task.sleep(for: .milliseconds(100))
+        guard model.page == .overview else { throw Failure.shortcut }
+        let root = URL(fileURLWithPath: path)
+        for (name, period) in [("overview", Period.month), ("week", .week), ("day", .day), ("all", .all)] {
+            guard let control = picker(in: view), let index = Period.allCases.firstIndex(of: period)
+            else { throw Failure.periodPicker }
+            control.selectItem(at: index)
+            guard control.sendAction(control.action, to: control.target), model.period == period
+            else { throw Failure.periodPicker }
+            if period == .week {
+                model.expanded.insert("antigravity")
+                model.change { $0.theme = "light"; $0.language = "zh" }
+            }
+            try await capture(name)
+        }
+        model.period = .month
+        for dark in [true, false] {
+            let suffix = dark ? "" : "-light"
+            model.change {
+                $0.theme = dark ? "dark" : "light"
+                $0.language = dark ? "en" : "zh"
+                $0.visualTheme = dark ? "default" : "cobalt"
+                $0.titleMode = "plan"
+            }
+            model.navigate(.overview)
+            try await Task.sleep(for: .milliseconds(300))
+            try await captureBottom("activity" + suffix)
+            if dark {
+                func horizontal(in parent: NSView) -> NSScrollView? {
+                    if let scroll = parent as? NSScrollView,
+                       (scroll.documentView?.bounds.width ?? 0) > scroll.contentSize.width + 200 { return scroll }
+                    for child in parent.subviews {
+                        if let match = horizontal(in: child) { return match }
+                    }
+                    return nil
+                }
+                guard let scroll = horizontal(in: view), let document = scroll.documentView else { throw Failure.layout }
+                let recent = scroll.contentView.bounds.origin
+                guard recent.x > 300, abs(document.bounds.width - scroll.contentSize.width - recent.x) < 2
+                else { throw Failure.layout }
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                try await captureBottom("activity-start")
+                guard scroll.contentView.bounds.origin.x < 1 else { throw Failure.layout }
+                scroll.contentView.scroll(to: recent)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                model.activityRange = 90
+                try await Task.sleep(for: .milliseconds(200))
+                try await captureBottom("activity-quarter")
+                model.activityRange = 365
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            if dark {
+                try export("overview-full")
+                model.change { $0.visualDesign = "legacy" }
+                try await capture("classic")
+                model.change { $0.visualDesign = "default" }
+            }
+            model.navigate(.insights)
+            try await capture("insights" + suffix)
+            model.breakdowns = ["models", "cost"]
+            try await capture("expanded" + suffix)
+            try export("insights-full" + suffix)
+            model.breakdowns = []
+            try await captureBottom("insights-detail" + suffix)
+            model.navigate(.settings)
+            try await capture("settings" + suffix)
+            try await captureBottom("settings-detail" + suffix)
+            model.change {
+                $0.providerOrder = ["codex", "antigravity"]
+                $0.warningPercent = 60
+                $0.planValueSemantics = "used"
+            }
+            guard model.dashboard?.providers.first?.id == "codex", model.settings.warningPercent == 60,
+                  model.settings.used else { throw Failure.settings }
+            model.navigate(.proxy)
+            try await capture("proxy" + suffix)
+            model.navigate(.proxy, tab: .config)
+            try await capture("proxy-config" + suffix)
+            model.navigate(.proxy, tab: .logs)
+            try await capture("proxy-logs" + suffix)
+            window.cancelOperation(nil)
+            guard model.page == .settings else { throw Failure.navigation }
+            model.back()
+            guard model.page == .insights else { throw Failure.navigation }
+        }
+        model.navigate(.overview)
+        model.change { $0.language = "ja" }
+        guard model.counted("Active days", 9, "{count} active days", "{count} 个活跃日").contains("9") else { throw Failure.settings }
+        guard model.t("Overview", "概览") == "概要", model.t("Insights", "分析") == "分析"
+        else { throw Failure.settings }
+        model.change { $0.surfaceMode = "desktop_floating" }
+        guard window.isMovableByWindowBackground, window.level == .normal else { throw Failure.settings }
+        model.change { $0.surfaceMode = "popover" }
+        guard !window.isMovableByWindowBackground, window.level == .statusBar else { throw Failure.settings }
+        model.change {
+            $0.popoverHotkey = "invalid"
+            $0.popoverHotkeyEnabled = true
+        }
+        guard model.settingsError != nil, model.settings.popoverHotkeyEnabled == false else { throw Failure.settings }
+
+        func export(_ name: String) throws {
+            guard let png = PageExport.png(model: model, scheme: .dark),
+                  let image = NSBitmapImageRep(data: png), image.pixelsHigh > 1200, image.pixelsWide == 744
+            else { throw Failure.image }
+            try png.write(to: root.appending(path: "\(name).png"), options: .atomic)
+        }
+
+        func captureBottom(_ name: String) async throws {
+            func findScrollView(_ parent: NSView) -> NSScrollView? {
+                if let scroll = parent as? NSScrollView, scroll.hasVerticalScroller ||
+                    (scroll.documentView?.bounds.height ?? 0) > scroll.bounds.height { return scroll }
+                for child in parent.subviews {
+                    if let result = findScrollView(child) { return result }
+                }
+                return nil
+            }
+            guard let scroll = findScrollView(view), let doc = scroll.documentView,
+                  doc.bounds.height > scroll.contentSize.height else { throw Failure.layout }
+            let origin = scroll.contentView.bounds.origin
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: doc.bounds.height - scroll.contentSize.height))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await capture(name)
+            scroll.contentView.scroll(to: origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+
+        func capture(_ name: String) async throws {
+            try await Task.sleep(for: .milliseconds(250))
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.image }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }
+            try png.write(to: root.appending(path: "\(name).png"), options: .atomic)
+        }
+    }
+
+    button.performClick(nil)
+    guard status.panel?.isVisible == false else { throw Failure.dismissal }
+    status.show()
+    window.cancelOperation(nil)
+    guard status.panel?.isVisible == false else { throw Failure.dismissal }
+    // Closing in the same event turn must cancel pending key acquisition.
+    try await Task.sleep(for: .milliseconds(80))
+    guard !window.isKeyWindow, !window.isVisible else { throw Failure.lingeringKey }
+    if model.sample, let controller = status.panel {
+        model.navigate(.insights)
+        model.period = .week
+        controller.show()
+        try await Task.sleep(for: .milliseconds(150))
+        controller.setMemoryPressure(true)
+        guard window.isVisible, window.contentView === view else { throw Failure.eviction }
+        controller.hide()
+        guard window.contentView == nil else { throw Failure.eviction }
+        controller.setMemoryPressure(false)
+        controller.show()
+        try await Task.sleep(for: .milliseconds(200))
+        guard let fresh = NSApp.keyWindow, fresh !== window, fresh.isVisible,
+              model.page == .insights, model.period == .week else { throw Failure.eviction }
+        controller.hide()
+        controller.setMemoryPressure(true)
+        guard fresh.contentView == nil else { throw Failure.eviction }
+        controller.setMemoryPressure(false)
+    }
+}
+#endif

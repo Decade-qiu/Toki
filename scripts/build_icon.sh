@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the checked-in macOS and WebKit icons from the 1024px master.
+# Regenerate the checked-in app and panel icons from the 1024px master.
 set -euo pipefail
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 iconset="${project_dir}/bin/Toki.iconset"
@@ -13,4 +13,4 @@ for size in 16 32 128 256 512; do
   done
 done
 iconutil -c icns "$iconset" -o "$project_dir/packaging/Toki.icns"
-install -m 0644 "$iconset/icon_128x128.png" "$project_dir/ui/assets/toki.png"
+install -m 0644 "$iconset/icon_128x128.png" "$project_dir/App/Resources/toki.png"

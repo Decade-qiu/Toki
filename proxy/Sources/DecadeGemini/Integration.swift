@@ -1,8 +1,7 @@
 import AppKit
-import SwiftUI
 
-// One instance per Toki process. Only the AppKit menu bar calls these entry points.
-@MainActor @objc(DecadeGeminiController) final class Integration: NSObject {
+// One proxy session per application, independent of the SwiftUI view lifetime.
+@MainActor final class Integration: NSObject {
     static let shared = Integration()
     static let diagnosticLogging = ProcessInfo.processInfo.environment["DECADE_PROXY_DIAGNOSTICS"] == "1"
         || CommandLine.arguments.contains("--diagnose")
@@ -11,16 +10,15 @@ import SwiftUI
     static let probeInterval: TimeInterval = 180
     private var inspectTimer: Timer?
     private var probeTimer: Timer?
-    private weak var page: NSView?
+    var nativePageVisible = false
     private var stopping = false
 
-    @objc static func boot() { shared.bootIfNeeded() }
+    static func boot() { shared.bootIfNeeded() }
 
     private func bootIfNeeded() {
         guard inspectTimer == nil && !stopping else { return }
         model.onChange = { [weak self] in
             guard let self else { return }
-            NotificationCenter.default.post(name:.init("DecadeGeminiStatus"), object:nil)
             if Integration.diagnosticLogging {
                 NSLog("Toki proxy: %@", self.model.headline)
             }
@@ -59,7 +57,7 @@ import SwiftUI
 
     private func inspectIfNeeded() {
         guard !stopping else { return }
-        if model.enabled || model.openWithGemini || page != nil { model.inspect() }
+        if model.enabled || model.openWithGemini || nativePageVisible { model.inspect() }
     }
 
     private func probeIfNeeded() {
@@ -67,63 +65,13 @@ import SwiftUI
         if model.enabled { model.probe() }
     }
 
-    @objc static func stateCode() -> Int {
-        let m = shared.model
-        if m.needsAttention { return m.enabled ? 4 : 3 }
-        if m.phase.busy { return 2 }
-        return m.phase == .running ? 1 : 0
-    }
-
-    @objc static func toggleProxy() {
+    static func toggleProxy() {
         let m = shared.model
         if m.enabled { m.stop() }
         else if !m.phase.busy { m.start() }
     }
 
-    @objc static func configureVisualTheme(_ visualTheme: String, language: String) {
-        let owner = shared
-        owner.model.visualTheme = ProxyVisualTheme.resolve(visualTheme)
-        if !language.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            owner.model.language = language
-        }
-    }
-
-    @objc static func showIn(_ container:NSView) {
-        showIn(container, tab: "")
-    }
-
-    @objc static func showIn(_ container:NSView, tab: String) {
-        let owner = shared
-        owner.bootIfNeeded()
-        owner.dismiss()
-        owner.model.inspect()
-        owner.model.probe()
-        let resolvedTab = ProxyTab.resolve(tab)
-        owner.model.selectedTab = resolvedTab
-        if resolvedTab == .config {
-            owner.model.checkEnvironment()
-        }
-        let root = Panel(m:owner.model) { [weak owner] in owner?.dismiss() }
-        let host = NSHostingView(rootView:root)
-        host.sizingOptions = []
-        host.frame = container.bounds
-        host.autoresizingMask = [.width,.height]
-        host.identifier = .init("DecadeGeminiPage")
-        container.addSubview(host, positioned:.above, relativeTo:nil)
-        owner.page = host
-        container.window?.makeFirstResponder(host)
-    }
-
-    private func dismiss() {
-        let old = page
-        page = nil
-        old?.removeFromSuperview()
-        model.selectedTab = .overview
-    }
-
-    @objc static func hidePage() { shared.dismiss() }
-
-    @objc static func shutdown() {
+    static func shutdown() {
         let owner = shared
         guard !owner.stopping else { return }
         owner.stopping = true
@@ -131,7 +79,6 @@ import SwiftUI
         owner.inspectTimer = nil
         owner.probeTimer?.invalidate()
         owner.probeTimer = nil
-        owner.dismiss()
         NSWorkspace.shared.notificationCenter.removeObserver(owner)
         let child = owner.model.child
         owner.model.stop()
@@ -140,4 +87,3 @@ import SwiftUI
         child?.awaitExit()
     }
 }
-

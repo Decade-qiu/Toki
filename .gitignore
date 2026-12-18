@@ -17,3 +17,9 @@ snapshot-cache.json
 *.tar.gz
 *.zip
 .local/
+
+# Native macOS build products and per-user state
+/Packages/TokiKit/.build/
+/Packages/TokiKit/.swiftpm/
+xcuserdata/
+*.xcuserstate

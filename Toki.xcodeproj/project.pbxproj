@@ -1,0 +1,145 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000001 = {isa = PBXBuildFile; fileRef = 200000000000000000000001; };
+		100000000000000000000004 = {isa = PBXBuildFile; productRef = 800000000000000000000002; };
+		100000000000000000000005 = {isa = PBXBuildFile; productRef = 800000000000000000000003; };
+		100000000000000000000006 = {isa = PBXBuildFile; fileRef = 200000000000000000000006; };
+		100000000000000000000007 = {isa = PBXBuildFile; productRef = 800000000000000000000004; };
+		100000000000000000000008 = {isa = PBXBuildFile; productRef = 800000000000000000000005; };
+		100000000000000000000009 = {isa = PBXBuildFile; productRef = 800000000000000000000007; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = image.icns; path = packaging/Toki.icns; sourceTree = SOURCE_ROOT; };
+		200000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Preview.xcconfig; sourceTree = SOURCE_ROOT; };
+		200000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Toki.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Packages/TokiKit/Tests/TokiKitTests/DashboardTests.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TokiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = SOURCE_ROOT; };
+        200000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Toki.xcconfig; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+        400000000000000000000006 = {
+            isa = PBXShellScriptBuildPhase;
+            alwaysOutOfDate = 1;
+            buildActionMask = 2147483647;
+            files = ();
+            name = "Build and sign TokiCollector";
+            outputPaths = ("$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/TokiCollector",);
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/bash;
+            shellScript = "bash scripts/build_collector.sh";
+        };
+
+		300000000000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		300000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				300000000000000000000001,
+				300000000000000000000003,
+				200000000000000000000004,
+				200000000000000000000008,
+				200000000000000000000009,
+				200000000000000000000006,
+				300000000000000000000004,
+			);
+			sourceTree = "<group>";
+		};
+		300000000000000000000003 = {isa = PBXGroup; children = (200000000000000000000001,); name = Resources; sourceTree = "<group>"; };
+		300000000000000000000004 = {isa = PBXGroup; children = (200000000000000000000005, 200000000000000000000007,); name = Products; sourceTree = "<group>"; };
+
+		400000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000002 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000004, 100000000000000000000005, 100000000000000000000009,); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
+
+		400000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000007, 100000000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
+
+		500000000000000000000003 /* TokiTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 700000000000000000000003;
+			buildPhases = (400000000000000000000004, 400000000000000000000005,);
+			buildRules = ();
+			dependencies = ();
+			name = TokiTests;
+			packageProductDependencies = (800000000000000000000004, 800000000000000000000005,);
+			productName = TokiTests;
+			productReference = 200000000000000000000007;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		500000000000000000000001 /* Toki */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 700000000000000000000002;
+			buildPhases = (400000000000000000000001, 400000000000000000000002, 400000000000000000000003, 400000000000000000000006,);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (300000000000000000000001,);
+			name = Toki;
+			packageProductDependencies = (800000000000000000000002, 800000000000000000000003, 800000000000000000000007,);
+			productName = Toki;
+			productReference = 200000000000000000000005;
+			productType = "com.apple.product-type.application";
+		};
+		500000000000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2620; };
+			buildConfigurationList = 700000000000000000000001;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, "zh-Hans", "zh-Hant", ja, ko, es, fr, de, pt, ru, it,);
+			mainGroup = 300000000000000000000002;
+			packageReferences = (800000000000000000000001, 800000000000000000000006,);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 300000000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (500000000000000000000001, 500000000000000000000003,);
+		};
+		600000000000000000000001 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				ENABLE_TESTABILITY = YES;
+				CLANG_ENABLE_MODULES = YES;
+			};
+			name = Debug;
+		};
+		600000000000000000000002 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				CLANG_ENABLE_MODULES = YES;
+			};
+			name = Release;
+		};
+		600000000000000000000003 = {isa = XCBuildConfiguration; baseConfigurationReference = 200000000000000000000004; buildSettings = {}; name = Debug; };
+		600000000000000000000004 = {isa = XCBuildConfiguration; baseConfigurationReference = 200000000000000000000009; buildSettings = {}; name = Release; };
+		600000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_NAME = TokiTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-"; }; name = Debug; };
+		600000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_NAME = TokiTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-"; }; name = Release; };
+		700000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000005, 600000000000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		800000000000000000000004 = {isa = XCSwiftPackageProductDependency; productName = TokiCore; };
+		800000000000000000000005 = {isa = XCSwiftPackageProductDependency; productName = TokiData; };
+		700000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000001, 600000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		700000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000003, 600000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		800000000000000000000006 = {isa = XCLocalSwiftPackageReference; relativePath = proxy; };
+		800000000000000000000007 = {isa = XCSwiftPackageProductDependency; productName = DecadeGemini; };
+		800000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/TokiKit; };
+		800000000000000000000002 = {isa = XCSwiftPackageProductDependency; productName = TokiCore; };
+		800000000000000000000003 = {isa = XCSwiftPackageProductDependency; productName = TokiData; };
+	};
+	rootObject = 500000000000000000000002;
+}

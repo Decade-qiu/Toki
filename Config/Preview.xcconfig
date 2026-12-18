@@ -1,0 +1,3 @@
+#include "Toki.xcconfig"
+PRODUCT_NAME = Toki Preview
+PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview

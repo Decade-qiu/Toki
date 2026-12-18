@@ -5,11 +5,6 @@ public enum ProxyTab: String, CaseIterable {
     case overview
     case config
     case logs
-
-    public static func resolve(_ raw: String?) -> ProxyTab {
-        guard let raw else { return .overview }
-        return ProxyTab(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ?? .overview
-    }
 }
 
 enum NoticeKind {
@@ -57,12 +52,16 @@ struct Notice: Identifiable {
     @Published var language: String = "zh"
     @Published var envCheck = EnvironmentCheck()
     @Published var checkingEnvironment = false
-    var showLog: Bool {
-        get { selectedTab == .logs }
-        set { selectedTab = newValue ? .logs : .overview }
+    let simulated: Bool
+
+    init(simulated: Bool = false) {
+        self.simulated = simulated
+        self.openWithGemini = !simulated && UserDefaults.standard.bool(forKey: "GeminiProxy.follow")
     }
-    @Published var openWithGemini = UserDefaults.standard.bool(forKey:"GeminiProxy.follow") {
+
+    @Published var openWithGemini: Bool {
         didSet {
+            guard !simulated else { return }
             UserDefaults.standard.set(openWithGemini, forKey:"GeminiProxy.follow")
             if openWithGemini && gemini {
                 if phase == .stopped { start(auto:true) }
@@ -100,6 +99,7 @@ struct Notice: Identifiable {
     }
 
     func checkEnvironment() {
+        guard !simulated else { return }
         guard !checkingEnvironment else { return }
         checkingEnvironment = true
         probe(user: false)
@@ -116,6 +116,7 @@ struct Notice: Identifiable {
     }
 
     func inspect() {
+        guard !simulated else { return }
         guard !inspecting else { return }
         inspecting = true
         let wasOpen = gemini
@@ -143,6 +144,7 @@ struct Notice: Identifiable {
     }
 
     func probe(user: Bool = false) {
+        guard !simulated else { return }
         guard !probing else { return }
         probing = true
         Handshake().run { [weak self] ok, elapsed in
@@ -156,6 +158,7 @@ struct Notice: Identifiable {
     }
 
     func start(open: Bool = false, auto: Bool = false) {
+        guard !simulated else { return }
         guard child == nil, !phase.busy else { return }
         phase = .checking
         info = nil
@@ -266,6 +269,7 @@ struct Notice: Identifiable {
     }
 
     func openGemini() {
+        guard !simulated else { return }
         guard phase == .running else { start(open:true, auto:openWithGemini); return }
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath:"/Applications/Gemini.app"), configuration:.init()) { [weak self] _, error in
             if error != nil {

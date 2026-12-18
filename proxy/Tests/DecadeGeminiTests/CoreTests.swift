@@ -73,12 +73,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(ProxyVisualTheme.resolve(nil), .default)
     }
 
-    func testProxyTabAndShowLogCompatibility() {
-        XCTAssertEqual(ProxyTab.resolve("overview"), .overview)
-        XCTAssertEqual(ProxyTab.resolve("config"), .config)
-        XCTAssertEqual(ProxyTab.resolve("logs"), .logs)
-        XCTAssertEqual(ProxyTab.resolve("invalid"), .overview)
-        XCTAssertEqual(ProxyTab.resolve(""), .overview)
+    @MainActor
+    func testSampleTabSelection() {
+        let proxy = NativeProxy()
+        for tab in ProxyTab.allCases {
+            proxy.show(tab, sample: true)
+            XCTAssertEqual(proxy.status, .off)
+            XCTAssertFalse(proxy.enabled)
+            proxy.hide()
+        }
     }
 
     func testProxyCopyLocalization() {
@@ -88,5 +91,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(ProxyCopy.forLanguage("ja").tabLogs, "ログ")
         XCTAssertEqual(ProxyCopy.forLanguage("ko").tabConfig, "설정")
         XCTAssertEqual(ProxyCopy.forLanguage("de").title, "Proxy Manager")
+    }
+}
+
+extension CoreTests {
+    @MainActor
+    func testSampleDoesNotStartProxy() async {
+        let model = Model(simulated: true)
+        model.checkEnvironment()
+        model.inspect()
+        model.probe(user: true)
+        model.start(open: true)
+        XCTAssertFalse(model.enabled)
+        XCTAssertFalse(model.openWithGemini)
+        XCTAssertFalse(model.checkingEnvironment)
+        XCTAssertNil(model.child)
+        XCTAssertNil(model.envCheck.checkedAt)
     }
 }

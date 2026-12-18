@@ -17,6 +17,10 @@ struct Panel: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            if m.simulated {
+                Text(m.language.hasPrefix("zh") ? "示例 · 不会启动或更改代理" : "Sample · Proxy controls are disabled")
+                    .font(.caption).foregroundStyle(palette.textSecondary).padding(.bottom, 4)
+            }
             tabBar
             Rectangle().fill(palette.divider).frame(height: 1)
             Group {
@@ -89,7 +93,7 @@ struct Panel: View {
                     .frame(width: 26, height: 28)
                     .contentShape(Rectangle())
             }
-            .disabled(m.probing || m.checkingEnvironment)
+            .disabled(m.simulated || m.probing || m.checkingEnvironment)
             .help(copy.refreshHelp)
             .accessibilityLabel(copy.refreshHelp)
         }
@@ -170,7 +174,7 @@ struct Panel: View {
                     if m.phase.busy { ProgressView().controlSize(.small) }
                     Toggle(copy.title, isOn: Binding(get: { m.enabled }, set: { $0 ? m.start() : m.stop() }))
                         .labelsHidden()
-                        .disabled(m.phase == .stopping)
+                        .disabled(m.simulated || m.phase == .stopping)
                 }
 
                 if let tip = m.info ?? warning {
@@ -202,7 +206,7 @@ struct Panel: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(m.phase.busy)
+                .disabled(m.simulated || m.phase.busy)
                 .opacity(m.phase.busy ? 0.5 : 1)
             }
             .padding(13)
@@ -382,7 +386,7 @@ struct Panel: View {
                                 .background(palette.accent.opacity(dark ? 0.16 : 0.1), in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .disabled(m.probing)
+                        .disabled(m.simulated || m.probing)
                     }
                     .font(.system(size: 12))
                     .frame(height: 34)
@@ -442,7 +446,7 @@ struct Panel: View {
                         Text(copy.followGemini)
                             .font(.system(size: 12, weight: .medium))
                         Spacer()
-                        Toggle(copy.followGemini, isOn: $m.openWithGemini)
+                        Toggle(copy.followGemini, isOn: $m.openWithGemini).disabled(m.simulated)
                             .controlSize(.small)
                             .labelsHidden()
                     }
@@ -468,7 +472,7 @@ struct Panel: View {
                             .foregroundStyle(palette.accent)
                     }
                     .buttonStyle(.plain)
-                    .disabled(m.checkingEnvironment)
+                    .disabled(m.simulated || m.checkingEnvironment)
                 }
                 VStack(spacing: 0) {
                     diagnosticRow("ProxyBridge.app", ok: m.envCheck.proxyBridgeOK, detail: m.envCheck.proxyBridgeError)

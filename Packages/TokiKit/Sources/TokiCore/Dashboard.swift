@@ -1,0 +1,251 @@
+import Foundation
+
+public enum Period: String, CaseIterable, Sendable {
+    case day, week, month, all
+}
+
+// File schema from internal/analytics/snapshot.go.
+// Go encodes nil slices as null and UTC instants with up to nine fractional digits.
+public struct Snapshot: Decodable, Sendable {
+    public let schemaVersion: Int
+    public let generatedAt: Date
+    public let periods: [String: Report]
+    public let heatmap: [Point]?
+    public let quotas: [Provider]?
+}
+
+public struct Report: Decodable, Sendable {
+    public let totals: Totals
+    public let deltaTokensPercent: Double?
+    public let daily: [Point]?
+    public let userMessages: Int?
+    public let byModel: [Breakdown]?
+    public let bySource: [Breakdown]?
+    public var sessions: Int?
+    public var messages: Int?
+    public var skills: [Skill]?
+    public var mcpTools: [CallCount]?
+}
+
+public struct Skill: Decodable, Sendable {
+    public let name: String
+    public let tokens: Int64
+    public let invocations: Int64
+}
+
+public struct CallCount: Decodable, Sendable {
+    public let name: String
+    public let count: Int64
+}
+
+public struct Totals: Decodable, Sendable {
+    public let total: Int64
+    public let cached: Int64
+    public let cacheCreation: Int64
+    public let costCents: Int64
+    public let input: Int64
+    public let output: Int64
+    public let reasoning: Int64
+
+    public var cacheTotal: Int64 {
+        let read = min(max(0, cached), max(0, total))
+        return read + min(max(0, cacheCreation), max(0, total) - read)
+    }
+    public var cacheShare: Double { total > 0 ? Double(cacheTotal) / Double(total) : 0 }
+    public var cost: String { String(format: "$%.2f", Double(costCents) / 100) }
+    public var headline: String {
+        total >= 999_995_000 ? String(format: "%.2fB", Double(total) / 1e9)
+            : String(format: "%.2fM", Double(total) / 1e6)
+    }
+}
+
+public struct Point: Decodable, Sendable {
+    public let date: String
+    public let tokens: Int64
+    public var costCents: Int64?
+    public var messages: Int?
+    public var sessions: Int?
+}
+
+public struct Breakdown: Decodable, Sendable {
+    public var costCents: Int64?
+    public var sessions: Int64?
+    public let name: String
+    public let tokens: Int64
+}
+
+public struct Provider: Decodable, Sendable {
+    public let provider: String
+    public let displayName: String
+    public let status: String
+    public let plan: String?
+    public let beta: Bool?
+    public let stale: Bool?
+    public let quotas: [Meter]?
+
+    public var id: String {
+        switch provider {
+        case "claude", "claude-code": "claude_code"
+        case "kimi", "kimi-code": "kimi_code"
+        default: provider.replacingOccurrences(of: "-", with: "_")
+        }
+    }
+
+    // Keep each model's weekly and 5h windows together, in first-seen model order.
+    public var meters: [Meter] {
+        var groups: [String] = []
+        let visible = (quotas ?? []).filter {
+            if id == "codex" || id == "claude_code" {
+                return ["seven_day", "five_hour"].contains($0.canonicalKey)
+            }
+            return $0.key != "code_review"
+        }
+        for meter in visible where !groups.contains(meter.group) { groups.append(meter.group) }
+        return groups.flatMap { group in
+            visible.filter { $0.group == group }.sorted { $0.weekly && !$1.weekly }
+        }
+    }
+}
+
+public struct Meter: Decodable, Sendable {
+    public let key: String
+    public let label: String
+    public let usedPercent: Double
+    public let remainingPercent: Double
+    public let resetsAt: Date?
+    public let stale: Bool?
+
+    public var canonicalKey: String {
+        switch key {
+        case "weekly", "usage_weekly", "tmux_usage_weekly": "seven_day"
+        case "usage_5hour", "tmux_usage_5hour": "five_hour"
+        default: key
+        }
+    }
+    var weekly: Bool { canonicalKey == "seven_day" || key.hasSuffix("-weekly") }
+    var group: String {
+        if ["seven_day", "five_hour"].contains(canonicalKey) { return "" }
+        for suffix in ["-weekly", "-5h"] where key.hasSuffix(suffix) {
+            return String(key.dropLast(suffix.count))
+        }
+        return key
+    }
+    public var name: String {
+        switch canonicalKey {
+        case "seven_day": "7d"
+        case "five_hour": "5h"
+        default: label.isEmpty ? key : label
+        }
+    }
+    public func value(used: Bool) -> Double { min(100, max(0, used ? usedPercent : remainingPercent)) }
+}
+
+public struct Preferences: Codable, Sendable, Equatable {
+    public var visualDesign: String?
+    public var visualTheme: String?
+    public var providerOrder: [String]?
+    public var refreshSeconds: Int?
+    public var surfaceMode: String?
+    public var popoverHotkeyEnabled: Bool?
+    public var popoverHotkey: String?
+    public var theme: String?
+    public var language: String?
+    public var homeHeatmapEnabled: Bool?
+    public var visibleProviders: [String]?
+    public var planValueSemantics: String?
+    public var warningPercent: Int?
+    public var criticalPercent: Int?
+    public var titleMode: String?
+    public var widthMode: String?
+    public var tokenShortMetric: String?
+    public var tokenLongMetrics: [String]?
+    public var planTitleShowProvider: Bool?
+    public var planShortSelection: Selection?
+    public var planLongSelections: [Selection]?
+
+    public struct Selection: Codable, Sendable, Hashable {
+        public let provider: String
+        public let quota: String
+
+        public init(provider: String, quota: String) {
+            self.provider = provider
+            self.quota = quota
+        }
+    }
+    public init() {}
+    public var used: Bool { planValueSemantics == "used" }
+}
+
+public struct Dashboard: Sendable {
+    public let snapshot: Snapshot
+    public let settings: Preferences
+
+    public init(snapshot: Snapshot, settings: Preferences) {
+        self.snapshot = snapshot
+        self.settings = settings
+    }
+
+    public var providers: [Provider] {
+        let visible = (snapshot.quotas ?? []).filter { settings.visibleProviders?.contains($0.id) ?? ($0.status == "available") }
+        guard let order = settings.providerOrder else { return visible }
+        return visible.sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+    }
+
+    public var title: String {
+        let usage = settings.statusMetrics.compactMap { metric -> String? in
+            let key = metric.hasPrefix("seven_day") ? "week" : (metric == "all_time_tokens" ? "all" : "day")
+            guard let totals = snapshot.periods[key]?.totals else { return nil }
+            return metric.hasSuffix("_cost") ? totals.cost : compact(totals.total, status: true)
+        }.joined(separator: " · ")
+
+        switch settings.titleMode {
+        case "icon_only": return ""
+        case "alerts":
+            let count = providers.filter { $0.status == "available" }.flatMap(\.meters)
+                .filter { $0.usedPercent >= Double(settings.warningPercent ?? 70) }.count
+            return count == 0 ? "✓" : "\(count) alerts"
+        case "combined", "plan":
+            let combined = settings.titleMode == "combined"
+            var parts = settings.statusQuotas.compactMap(planTitle)
+            if combined && !usage.isEmpty { parts.insert(usage, at: 0) }
+            return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+        default: return usage
+        }
+    }
+
+    private func planTitle(_ selection: Preferences.Selection) -> String? {
+        let available = selection.provider == "auto" ? providers :
+            (snapshot.quotas ?? []).filter { $0.id == selection.provider }
+        var best: (Provider, Meter)?
+        for plan in available where plan.status == "available" {
+            for meter in plan.meters {
+                let key = selection.quota
+                let match = key == "auto" || key == meter.canonicalKey ||
+                    (key == "seven_day" && meter.weekly) || (key == "five_hour" && meter.key.hasSuffix("-5h")) ||
+                    (["gemini_pro", "gemini_flash"].contains(key) && meter.group == "gemini") ||
+                    (key == "combined" && meter.group == "3p")
+                if match && meter.usedPercent > (best?.1.usedPercent ?? -1) { best = (plan, meter) }
+            }
+        }
+        guard let (plan, meter) = best else { return nil }
+        let prefix = settings.planTitleShowProvider == true ? plan.displayName + " " : ""
+        return prefix + "\(Int(meter.value(used: settings.used).rounded()))%"
+    }
+}
+
+public func compact(_ value: Int64, status: Bool = false) -> String {
+    let scale: Double
+    let suffix: String
+    switch value {
+    case 999_950_000...: (scale, suffix) = (1e9, "B")
+    case 1_000_000...: (scale, suffix) = (1e6, "M")
+    case 1_000...: (scale, suffix) = (1e3, "K")
+    default: return String(value)
+    }
+    let number = Double(value) / scale
+    if status { return String(format: "%.1f", number) + suffix }
+    var text = String(format: number >= 10 ? "%.1f" : "%.2f", number)
+    while text.last == "0" { text.removeLast() }
+    if text.last == "." { text.removeLast() }
+    return text + suffix
+}

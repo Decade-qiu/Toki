@@ -1,0 +1,317 @@
+import SwiftUI
+import ServiceManagement
+import TokiCore
+import TokiData
+import DecadeGemini
+
+enum Page { case overview, insights, settings, proxy }
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var dashboard: Dashboard?
+    @Published private(set) var settings = Preferences()
+    @Published private(set) var loading = false
+    @Published private(set) var failure: SourceError?
+    @Published var period: Period = .month
+    @Published private(set) var page: Page = .overview
+    @Published var activityRange = 365
+    @Published var expanded = Set<String>()
+    @Published var breakdowns = Set<String>()
+    @Published private(set) var sample = ProcessInfo.processInfo.environment["TOKI_SAMPLE"] == "1"
+    @Published private(set) var proxyStatus: NativeProxy.Status = .off
+    @Published var settingsError: String?
+    var onUpdate: (() -> Void)?
+    var registerShortcut: ((String?) -> Bool)?
+    let proxy = NativeProxy()
+    let charts = ChartCache()
+    private let source: any DashboardSource
+    private let defaults: UserDefaults
+    private let storageKey = NativePreferences.key
+    @Published private(set) var collection: CollectionResult?
+    @Published private(set) var loginStatus = SMAppService.mainApp.status
+    private let coordinator = RefreshCoordinator(collector: .bundled)
+    private var shuttingDown = false
+    private var started = false
+    static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Toki"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    static let production = Bundle.main.bundleIdentifier == "io.github.decade-app.decade"
+    let readOnly = CommandLine.arguments.contains("--smoke") || !AppModel.production ||
+        ProcessInfo.processInfo.environment["TOKI_READ_ONLY"] == "1"
+    var live: Bool { !sample && !readOnly }
+    var refreshLabel: String { readOnly ? t("Reload snapshot", "重新读取快照") : t("Refresh now", "立即刷新") }
+    private var local: Preferences
+    private var demo = Preferences()
+    private var original = Preferences()
+    private var history: [Page] = []
+    private var task: Task<Void, Never>?
+    private var clock: Task<Void, Never>?
+    private var scheduled: Int?
+    private let testing = CommandLine.arguments.contains("--smoke")
+
+    init(source: any DashboardSource = SnapshotFileSource.local, defaults: UserDefaults = .standard) {
+        self.source = source
+        self.defaults = defaults
+        local = defaults.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
+        if testing { local = Preferences() }
+        settings = original.applying(sample ? demo : local, inheritWindow: live)
+        proxy.onChange = { [weak self] in self?.proxyStatus = $0 }
+    }
+
+    static let languages = [
+        ("en", "English"), ("zh", "简体中文"), ("zh-hant", "繁體中文"), ("ja", "日本語"), ("ko", "한국어"),
+        ("es", "Español"), ("fr", "Français"), ("de", "Deutsch"), ("pt", "Português"), ("ru", "Русский"), ("it", "Italiano")
+    ]
+    private static let translations: [String: Bundle] = {
+        var bundles: [String: Bundle] = [:]
+        for (code, _) in languages {
+            let name = code == "zh-hant" ? "zh-Hant" : code
+            if let url = Bundle.main.url(forResource: name, withExtension: "lproj") {
+                bundles[code] = Bundle(url: url)
+            }
+        }
+        return bundles
+    }()
+    var language: String {
+        let raw = (settings.language ?? Locale.preferredLanguages.first ?? "en").lowercased()
+        if raw.hasPrefix("zh-hant") || raw == "zh-tw" || raw == "zh-hk" { return "zh-hant" }
+        return Self.languages.first { raw.hasPrefix($0.0) }?.0 ?? "en"
+    }
+    var chinese: Bool { language.hasPrefix("zh") }
+    var pinned: Bool { settings.surfaceMode == "desktop_floating" }
+    var theme: ProxyVisualTheme { .resolve(settings.visualTheme) }
+    func t(_ en: String, _ zh: String) -> String {
+        let fallback = chinese ? zh : en
+        return Self.translations[language]?.localizedString(forKey: en, value: fallback, table: "Native") ?? fallback
+    }
+
+    func counted(_ key: String, _ count: Int, _ english: String, _ chinese: String) -> String {
+        let template = t(key, chinese)
+        return (template == key ? english : template).replacingOccurrences(of: "{count}", with: String(count))
+    }
+
+    func more(_ count: Int) -> String {
+        let template = t("More", "+{count} 更多")
+        return template == "More" ? "+\(count) more" : template.replacingOccurrences(of: "{count}", with: String(count))
+    }
+
+    var colorScheme: ColorScheme? {
+        switch settings.theme {
+        case "light": .light
+        case "dark": .dark
+        default: nil
+        }
+    }
+
+    var periodName: String {
+        switch period {
+        case .day: t("Today", "今日")
+        case .week: t("7 Days", "近 7 天")
+        case .month: t("30 Days", "近 30 天")
+        case .all: t("All Time", "全部")
+        }
+    }
+
+    var message: String {
+        switch collection {
+        case .busy: return t("Another refresh is running", "已有其他进程在刷新")
+        case .partial: return t("Some sources could not refresh", "部分来源刷新失败")
+        case .failed: return t("Refresh failed", "刷新失败")
+        case .timeout: return t("Refresh timed out", "刷新超时")
+        case .incompatible: return t("Check data file versions and contents", "请检查数据文件版本及内容")
+        case .backupFailed: return t("Backup failed. Check disk space and permissions.", "备份失败，请检查磁盘空间和权限。")
+        default: break
+        }
+        return snapshotMessage
+    }
+
+    private var snapshotMessage: String {
+        switch failure {
+        case .missing: t("No snapshot yet", "未找到本地快照")
+        case .unsupported(let version): t("Unsupported snapshot v\(version)", "暂不支持快照版本 v\(version)")
+        case .invalid: t("Could not read snapshot", "快照读取失败")
+        case nil: ""
+        }
+    }
+
+    func navigate(_ next: Page, tab: ProxyTab = .overview) {
+        if next == .settings || next == .proxy {
+            if history.last == next { history.removeLast() }
+            else if page != next { history.append(page) }
+        } else { history.removeAll() }
+        if page == .proxy { proxy.hide() }
+        page = next
+        if next == .proxy { proxy.show(tab, sample: sample) }
+    }
+
+    func back() {
+        if page == .proxy { proxy.hide() }
+        page = history.popLast() ?? .overview
+        if page == .proxy && !sample { proxy.resume() }
+    }
+
+    func change(_ edit: (inout Preferences) -> Void) {
+        var update = sample ? demo : local
+        edit(&update)
+        let next = original.applying(update, inheritWindow: live)
+        settingsError = nil
+        if next.popoverHotkeyEnabled != settings.popoverHotkeyEnabled || next.popoverHotkey != settings.popoverHotkey {
+            let key = next.popoverHotkeyEnabled == true ? next.popoverHotkey : nil
+            guard registerShortcut?(key) != false else {
+                settingsError = t("Shortcut unavailable. Choose another combination.", "快捷键不可用，请更换组合。")
+                return
+            }
+        }
+        if sample { demo = update }
+        else {
+            local = update
+            if !testing, let encoded = try? JSONEncoder().encode(local) { defaults.set(encoded, forKey: storageKey) }
+        }
+        apply(next)
+    }
+
+    private func apply(_ preferences: Preferences) {
+        settings = preferences
+        if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
+        proxy.configure(theme: theme.rawValue, language: language, sample: sample)
+        let seconds = sample || testing ? 0 : settings.refreshSeconds ?? 300
+        if scheduled != seconds {
+            scheduled = seconds
+            clock?.cancel()
+            if seconds > 0 {
+                clock = Task { [weak self] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(2)) }
+                        catch { return }
+                        guard let self else { return }
+                        if !loading { refresh() }
+                    }
+                }
+            }
+        }
+        onUpdate?()
+    }
+
+    func reload(useSample: Bool? = nil) {
+        guard !shuttingDown else { return }
+        if let useSample, useSample != sample {
+            if page == .proxy || history.contains(.proxy) { navigate(.overview) }
+            charts.clear()
+            dashboard = nil
+            original = Preferences()
+            activityRange = 365
+            expanded.removeAll()
+            breakdowns.removeAll()
+            sample = useSample
+            started = false
+            collection = nil
+            clock?.cancel()
+            scheduled = nil
+        }
+        task?.cancel()
+        loading = dashboard == nil || (live && coordinator.running)
+        task = Task {
+            await readSnapshot()
+            guard !Task.isCancelled, !started else { return }
+            started = true
+            if live {
+                if defaults.bool(forKey: "GeminiProxy.follow") ||
+                    CommandLine.arguments.contains("--start") ||
+                    ProcessInfo.processInfo.environment["DECADE_GEMINI_START"] == "1" { proxy.boot() }
+                if CommandLine.arguments.contains("--refresh") { refresh() }
+                else { refreshIfStale() }
+            }
+        }
+    }
+
+    private func readSnapshot() async {
+        do {
+            let result = sample ? Dashboard.sample() : try await source.load()
+            guard !Task.isCancelled else { return }
+            failure = nil
+            original = result.settings
+            dashboard = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = error as? SourceError ?? .invalid
+            if dashboard == nil, let file = source as? SnapshotFileSource {
+                let base = await file.preferences()
+                guard !Task.isCancelled else { return }
+                original = base
+            }
+        }
+        loading = live && coordinator.running
+        var effective = original.applying(sample ? demo : local, inheritWindow: live)
+        let key = effective.popoverHotkeyEnabled == true ? effective.popoverHotkey : nil
+        if registerShortcut?(key) == false {
+            effective.popoverHotkeyEnabled = false
+            settingsError = t("Shortcut unavailable", "快捷键不可用")
+        }
+        apply(effective)
+    }
+
+    func refreshIfStale() {
+        guard live else { return }
+        guard started else { return }
+        if let date = dashboard?.snapshot.generatedAt, Calendar.current.isDateInToday(date),
+           (0..<Double(settings.refreshSeconds ?? 300)).contains(-date.timeIntervalSinceNow) { return }
+        refresh()
+    }
+
+    // All triggers enter on MainActor. A running job satisfies repeated requests.
+    func refresh() {
+        guard !shuttingDown else { return }
+        guard live else { reload(); return }
+        guard !coordinator.running else { return }
+        loading = true
+        collection = nil
+        coordinator.start { [weak self] result in
+            guard let self, live else { return }
+            collection = result
+            loading = false
+            if result == .success || result == .partial { reload() }
+            else { onUpdate?() }
+        }
+    }
+
+    func stop() {
+        shuttingDown = true
+        clock?.cancel()
+        task?.cancel()
+        coordinator.stop()
+    }
+
+    func setLogin(_ enabled: Bool) {
+        guard live else { return }
+        settingsError = nil
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+        } catch {
+            settingsError = t("Could not update login item", "无法修改登录项")
+        }
+        updateLoginStatus()
+        if loginStatus == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    func updateLoginStatus() { loginStatus = SMAppService.mainApp.status }
+
+    func step(by amount: Int) {
+        guard page == .overview || page == .insights else { return }
+        let items = Period.allCases
+        guard let index = items.firstIndex(of: period) else { return }
+        period = items[(index + amount + items.count) % items.count]
+    }
+}
+
+extension AppModel {
+    var proxyLabel: String {
+        if sample { return t("Sample", "示例") }
+        switch proxyStatus {
+        case .off: return t("Off", "关闭")
+        case .busy: return t("Checking", "处理中")
+        case .running: return t("Running", "运行中")
+        case .warning: return t("Check", "需检查")
+        }
+    }
+}
