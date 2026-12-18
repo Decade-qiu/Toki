@@ -108,3 +108,42 @@ func TestAntigravityDaemonDiscoveryRequiresLiveListener(t *testing.T) {
 		t.Fatal("did not discover exactly the verified HTTPS listener")
 	}
 }
+
+func TestAntigravityDaemonDiscoverySupportsHTTPOnlyAndDualPorts(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"hub_51361.json": `{"pid":200,"httpsPort":0,"httpPort":51361,"csrfToken":"http-only-token"}`,
+		"hub_51362.json": `{"pid":200,"httpsPort":0,"httpPort":51362,"csrfToken":"stale-http-token"}`,
+		"hub_51370.json": `{"pid":201,"httpsPort":51370,"httpPort":51371,"csrfToken":"dual-token"}`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uid := os.Getuid()
+	processList := fmt.Sprintf("%d 200 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone\n"+
+		"%d 201 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone", uid, uid)
+	candidates := antigravityDaemonConnections(context.Background(), dir, processList, uid, func(_ context.Context, pid int) []int {
+		switch pid {
+		case 200:
+			return []int{51361}
+		case 201:
+			return []int{51370, 51371}
+		default:
+			return nil
+		}
+	})
+	if len(candidates) != 3 {
+		t.Fatalf("expected 3 verified candidates, got %+v", candidates)
+	}
+	if candidates[0].Port != 51361 || !candidates[0].HTTPOnly || candidates[0].HTTPSOnly || candidates[0].CSRFToken != "http-only-token" {
+		t.Fatalf("unexpected HTTP-only candidate: %+v", candidates[0])
+	}
+	if candidates[1].Port != 51370 || !candidates[1].HTTPSOnly || candidates[1].HTTPOnly {
+		t.Fatalf("expected HTTPS candidate first for dual-port descriptor, got %+v", candidates[1])
+	}
+	if candidates[2].Port != 51371 || !candidates[2].HTTPOnly || candidates[2].HTTPSOnly {
+		t.Fatalf("expected HTTP fallback candidate second for dual-port descriptor, got %+v", candidates[2])
+	}
+}

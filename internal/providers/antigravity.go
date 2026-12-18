@@ -81,6 +81,7 @@ type antigravityConnectionCandidate struct {
 	Port      int
 	CSRFToken string
 	HTTPSOnly bool
+	HTTPOnly  bool
 }
 
 const antigravityLanguageServerPath = "/exa.language_server_pb.LanguageServerService"
@@ -254,6 +255,8 @@ func fetchAntigravityHTTPWithSource(ctx context.Context, opts AntigravityPlanOpt
 		schemes := []string{"https", "http"}
 		if candidate.HTTPSOnly {
 			schemes = schemes[:1]
+		} else if candidate.HTTPOnly {
+			schemes = schemes[1:]
 		}
 		for _, scheme := range schemes {
 			base := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, candidate.Port, antigravityLanguageServerPath)
@@ -755,7 +758,7 @@ func dedupeAntigravityCandidates(in []antigravityConnectionCandidate) []antigrav
 		if candidate.Port <= 0 {
 			continue
 		}
-		key := fmt.Sprintf("%d/%s", candidate.Port, candidate.CSRFToken)
+		key := fmt.Sprintf("%d/%s/%t/%t", candidate.Port, candidate.CSRFToken, candidate.HTTPSOnly, candidate.HTTPOnly)
 		if seen[key] {
 			continue
 		}

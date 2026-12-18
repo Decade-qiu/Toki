@@ -14,6 +14,7 @@ import (
 type antigravityDaemonDescriptor struct {
 	PID       int    `json:"pid"`
 	HTTPSPort int    `json:"httpsPort"`
+	HTTPPort  int    `json:"httpPort"`
 	CSRFToken string `json:"csrfToken"`
 }
 
@@ -54,14 +55,25 @@ func antigravityDaemonConnections(ctx context.Context, dir, processList string, 
 			continue
 		}
 		var hub antigravityDaemonDescriptor
-		if json.Unmarshal(raw, &hub) != nil || !active[hub.PID] || hub.HTTPSPort < 1 || hub.HTTPSPort > 65535 || hub.CSRFToken == "" {
+		if json.Unmarshal(raw, &hub) != nil || !active[hub.PID] || hub.CSRFToken == "" {
 			continue
 		}
-		// Stale descriptors can outlive a process. Check that the HTTPS port
+		validHTTPS := hub.HTTPSPort >= 1 && hub.HTTPSPort <= 65535
+		validHTTP := hub.HTTPPort >= 1 && hub.HTTPPort <= 65535
+		if !validHTTPS && !validHTTP {
+			continue
+		}
+		// Stale descriptors can outlive a process. Check that the port
 		// still belongs to that process before sending its local credential.
-		if slices.Contains(portFinder(ctx, hub.PID), hub.HTTPSPort) {
+		ports := portFinder(ctx, hub.PID)
+		if validHTTPS && slices.Contains(ports, hub.HTTPSPort) {
 			candidates = append(candidates, antigravityConnectionCandidate{
 				Port: hub.HTTPSPort, CSRFToken: hub.CSRFToken, HTTPSOnly: true,
+			})
+		}
+		if validHTTP && slices.Contains(ports, hub.HTTPPort) {
+			candidates = append(candidates, antigravityConnectionCandidate{
+				Port: hub.HTTPPort, CSRFToken: hub.CSRFToken, HTTPOnly: true,
 			})
 		}
 	}
