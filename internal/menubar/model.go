@@ -335,10 +335,24 @@ func buildTitle(day, week, all analytics.PeriodStats, plans []PlanCard, settings
 		}
 		return tokenTitle()
 	case "alerts":
+		threshold := float64(clampInteger(settings["warning_percent"], 1, 99, 70))
+		visible, hasVisible := settings["visible_providers"].([]any)
+		visibleSet := make(map[string]bool, len(visible))
+		for _, item := range visible {
+			if name, ok := item.(string); ok {
+				visibleSet[providerID(name)] = true
+			}
+		}
 		alerts := 0
 		for _, plan := range plans {
+			if plan.Status != "supported" {
+				continue
+			}
+			if hasVisible && !visibleSet[plan.Provider] {
+				continue
+			}
 			for _, quota := range plan.Quotas {
-				if quota.UsedPercent >= 70 {
+				if quota.UsedPercent >= threshold {
 					alerts++
 				}
 			}
@@ -347,10 +361,6 @@ func buildTitle(day, week, all analytics.PeriodStats, plans []PlanCard, settings
 			return "✓"
 		}
 		return fmt.Sprintf("%d alerts", alerts)
-	case "tpm":
-		return "0 TPM"
-	case "tps":
-		return "0 TPS"
 	default:
 		return tokenTitle()
 	}

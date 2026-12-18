@@ -32,6 +32,10 @@ func (s Settings) Bool(key string, fallback bool) bool {
 	return fallback
 }
 
+func (s Settings) Int(key string, fallback int) int {
+	return clampInteger(s[key], -1<<31, 1<<31-1, fallback)
+}
+
 type SettingsStore struct {
 	path     string
 	mu       sync.RWMutex
@@ -67,10 +71,6 @@ func (s *SettingsStore) Get() Settings {
 
 func (s *SettingsStore) Put(next Settings) (Settings, error) {
 	normalized := normalizeSettings(next)
-	// AntiGravity's CSRF token is an operational secret. It may be used in
-	// memory by a future provider adapter, but is never persisted.
-	delete(normalized, "plan_antigravity_csrf_token")
-	normalized["plan_antigravity_csrf_token_set"] = false
 	if s.path == "" {
 		s.mu.Lock()
 		s.settings = normalized
@@ -99,57 +99,55 @@ func (s *SettingsStore) Put(next Settings) (Settings, error) {
 
 func DefaultSettings() Settings {
 	return Settings{
-		"schema_version":                   14,
-		"enabled":                          true,
-		"width_mode":                       "short",
-		"title_mode":                       "token",
-		"token_short_metric":               "today_tokens",
-		"token_long_metrics":               []any{"today_tokens", "seven_day_tokens"},
-		"plan_value_semantics":             "remaining",
-		"plan_title_show_provider":         false,
-		"plan_short_selection":             map[string]any{"provider": "auto", "quota": "auto"},
-		"plan_long_selections":             []any{map[string]any{"provider": "auto", "quota": "seven_day"}},
-		"status_icon_heat_quota_selection": map[string]any{"provider": "auto", "quota": "auto"},
-		"status_icon_heat_enabled":         false,
-		"status_icon_heat_color_mode":      "theme",
-		"status_icon_heat_color_scale": map[string]any{
-			"low": "#34C759", "medium": "#FFCC00", "high": "#FF3B30",
-		},
-		"status_icon_animation_enabled": false,
-		"status_icon_animation_curve": []any{
-			map[string]any{"tpm": 50, "fps": 1.5},
-			map[string]any{"tpm": 1057, "fps": 4.59},
-			map[string]any{"tpm": 22361, "fps": 8.55},
-			map[string]any{"tpm": 472871, "fps": 14.55},
-			map[string]any{"tpm": 10000000, "fps": 24.0},
-		},
-		"provider_order":                   []any{"claude_code", "codex", "grok", "antigravity", "cursor", "kimi_code"},
-		"visible_providers":                []any{"claude_code", "codex", "grok"},
-		"provider_visible_base":            []any{"claude_code", "codex", "grok"},
-		"provider_visibility_overrides":    map[string]any{},
-		"plan_codex_live_fetch":            true,
-		"plan_codex_live_fetch_consent":    true,
-		"plan_cursor_live_fetch":           true,
-		"plan_cursor_live_fetch_consent":   true,
-		"plan_grok_live_fetch":             true,
-		"plan_grok_live_fetch_consent":     true,
-		"plan_kimi_live_fetch":             true,
-		"plan_kimi_live_fetch_consent":     true,
-		"plan_antigravity_local_discovery": true,
-		"plan_claude_api_mode":             "off",
-		"warning_percent":                  70,
-		"critical_percent":                 90,
-		"refresh_seconds":                  300,
-		"theme":                            "system",
-		"visual_design":                    "default",
-		"visual_theme":                     "default",
-		"language":                         "en",
-		"home_heatmap_enabled":             true,
-		"surface_mode":                     "popover",
-		"launch_at_login":                  false,
-		"popover_hotkey_enabled":           false,
-		"popover_hotkey":                   "Cmd+Shift+K",
+		"schema_version":                14,
+		"width_mode":                    "short",
+		"title_mode":                    "token",
+		"token_short_metric":            "today_tokens",
+		"token_long_metrics":            []any{"today_tokens", "seven_day_tokens"},
+		"plan_value_semantics":          "remaining",
+		"plan_title_show_provider":      false,
+		"plan_short_selection":          map[string]any{"provider": "auto", "quota": "auto"},
+		"plan_long_selections":          []any{map[string]any{"provider": "auto", "quota": "seven_day"}},
+		"provider_order":                []any{"claude_code", "codex", "grok", "antigravity", "cursor", "kimi_code"},
+		"visible_providers":             []any{"claude_code", "codex", "grok"},
+		"provider_visible_base":         []any{"claude_code", "codex", "grok"},
+		"provider_visibility_overrides": map[string]any{},
+		"warning_percent":               70,
+		"critical_percent":              90,
+		"refresh_seconds":               300,
+		"theme":                         "system",
+		"visual_design":                 "default",
+		"visual_theme":                  "default",
+		"language":                      "en",
+		"home_heatmap_enabled":          true,
+		"surface_mode":                  "popover",
+		"popover_hotkey_enabled":        false,
+		"popover_hotkey":                "Cmd+Shift+K",
 	}
+}
+
+var obsoleteSettingKeys = []string{
+	"enabled",
+	"launch_at_login",
+	"plan_antigravity_base_url",
+	"plan_antigravity_csrf_token",
+	"plan_antigravity_csrf_token_set",
+	"plan_antigravity_local_discovery",
+	"plan_claude_api_mode",
+	"plan_codex_live_fetch",
+	"plan_codex_live_fetch_consent",
+	"plan_cursor_live_fetch",
+	"plan_cursor_live_fetch_consent",
+	"plan_grok_live_fetch",
+	"plan_grok_live_fetch_consent",
+	"plan_kimi_live_fetch",
+	"plan_kimi_live_fetch_consent",
+	"status_icon_animation_curve",
+	"status_icon_animation_enabled",
+	"status_icon_heat_color_mode",
+	"status_icon_heat_color_scale",
+	"status_icon_heat_enabled",
+	"status_icon_heat_quota_selection",
 }
 
 func normalizeSettings(saved Settings) Settings {
@@ -157,16 +155,16 @@ func normalizeSettings(saved Settings) Settings {
 	for key, value := range saved {
 		out[key] = value
 	}
+	for _, key := range obsoleteSettingKeys {
+		delete(out, key)
+	}
 	out["schema_version"] = 14
-	out["plan_codex_live_fetch"] = true
-	out["plan_codex_live_fetch_consent"] = true
-	out["plan_cursor_live_fetch"] = true
-	out["plan_cursor_live_fetch_consent"] = true
-	out["plan_grok_live_fetch"] = true
-	out["plan_grok_live_fetch_consent"] = true
-	out["plan_kimi_live_fetch"] = true
-	out["plan_kimi_live_fetch_consent"] = true
-	out["launch_at_login"] = false
+	out["visual_design"] = "default"
+	switch settingString(out, "title_mode", "token") {
+	case "token", "plan", "combined", "alerts", "icon_only":
+	default:
+		out["title_mode"] = "token"
+	}
 	out["refresh_seconds"] = clampInteger(out["refresh_seconds"], 30, 86400, 300)
 	out["warning_percent"] = clampInteger(out["warning_percent"], 1, 99, 70)
 	out["critical_percent"] = clampInteger(out["critical_percent"], 2, 100, 90)

@@ -163,8 +163,11 @@ func runMenubar(service *application.Service, settingsStore *menubar.SettingsSto
 			stopServer(instance)
 		})
 	}
+	refreshIntervalChanged := make(chan struct{}, 1)
+	done := make(chan struct{})
+	defer close(done)
 	go refreshWithTimeout(service)
-	go autoRefresh(service)
+	go autoRefresh(service, settingsStore, refreshIntervalChanged, done)
 	cookieName, cookieValue := instance.SessionCookie()
 	iconSource, _ := ui.Asset("toki-template.png")
 	currentSettings := settingsStore.Get()
@@ -176,6 +179,10 @@ func runMenubar(service *application.Service, settingsStore *menubar.SettingsSto
 			settings.Bool("popover_hotkey_enabled", false),
 			settings.String("popover_hotkey", "Cmd+Shift+K"),
 		)
+		select {
+		case refreshIntervalChanged <- struct{}{}:
+		default:
+		}
 		if snapshot, err := service.Snapshot(context.Background()); err == nil {
 			macos.SetTitle(menubar.Build(snapshot, settings, "").Title.Text)
 		}
@@ -183,8 +190,6 @@ func runMenubar(service *application.Service, settingsStore *menubar.SettingsSto
 	// Normal termination should also remove the redirect rules we own.
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	done := make(chan struct{})
-	defer close(done)
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -226,11 +231,46 @@ func refreshWithTimeout(service *application.Service) {
 	}
 }
 
-func autoRefresh(service *application.Service) {
-	ticker := time.NewTicker(10 * time.Minute)
-	defer ticker.Stop()
-	for range ticker.C {
-		refreshWithTimeout(service)
+func autoRefreshInterval(settingsStore *menubar.SettingsStore) time.Duration {
+	seconds := settingsStore.Get().Int("refresh_seconds", 300)
+	if seconds < 30 {
+		seconds = 30
+	}
+	if seconds > 86400 {
+		seconds = 86400
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func autoRefresh(service *application.Service, settingsStore *menubar.SettingsStore, changed <-chan struct{}, done <-chan struct{}) {
+	interval := autoRefreshInterval(settingsStore)
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-changed:
+			next := autoRefreshInterval(settingsStore)
+			if next == interval {
+				continue
+			}
+			interval = next
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(interval)
+		case <-timer.C:
+			refreshWithTimeout(service)
+			if snapshot, err := service.Snapshot(context.Background()); err == nil {
+				macos.SetTitle(menubar.Build(snapshot, settingsStore.Get(), "").Title.Text)
+			}
+			interval = autoRefreshInterval(settingsStore)
+			timer.Reset(interval)
+		}
 	}
 }
 

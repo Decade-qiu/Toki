@@ -11,7 +11,6 @@ const TOKEN_METRICS = [
 const PLAN_PROVIDERS = [
   { value: "auto", label: "Auto (most constrained)" },
   { value: "claude_code", label: "Claude Code" },
-  { value: "claude_code_api", label: "Claude Code (API)" },
   { value: "codex", label: "Codex" },
   { value: "grok", label: "Grok" },
   { value: "antigravity", label: "AntiGravity" },
@@ -21,7 +20,6 @@ const PLAN_PROVIDERS = [
 
 const REAL_PLAN_PROVIDERS = [
   { value: "claude_code", label: "Claude Code", hintKey: "providerHint.claude_code" },
-  { value: "claude_code_api", label: "Claude Code (API)", hintKey: "providerHint.claude_code_api" },
   { value: "codex", label: "Codex", hintKey: "providerHint.codex" },
   { value: "grok", label: "Grok", hintKey: "providerHint.grok" },
   { value: "antigravity", label: "AntiGravity", hintKey: "providerHint.antigravity" },
@@ -41,9 +39,6 @@ const PLAN_QUOTAS_BY_PROVIDER = {
     { value: "auto", label: "Auto" },
     { value: "five_hour", label: "5h window" },
     { value: "seven_day", label: "7d window" },
-  ],
-  claude_code_api: [
-    { value: "auto", label: "Auto" },
   ],
   codex: [
     { value: "auto", label: "Auto" },
@@ -83,11 +78,33 @@ const STATUS_BAR_MODES = [
   { value: "token", title: "Token usage", detail: "Shows selected Toki usage metrics." },
   { value: "plan", title: "Multi-provider", detail: "Select up to three quota indicators." },
   { value: "combined", title: "Token + subscription", detail: "Shows Toki usage metrics and subscription quotas together." },
-  { value: "tpm", title: "Live TPM", detail: "Shows the same live token rate used by icon motion." },
-  { value: "tps", title: "Live TPS", detail: "Shows the trailing three-minute output-token rate." },
   { value: "alerts", title: "Alert count", detail: "Shows warning and critical quota count." },
   { value: "icon_only", title: "Icon only", detail: "Shows only the tray icon." },
 ];
+
+const REFRESH_INTERVAL_OPTIONS = [
+  { value: 30, unit: "sec", count: 30 },
+  { value: 60, unit: "min", count: 1 },
+  { value: 300, unit: "min", count: 5 },
+  { value: 600, unit: "min", count: 10 },
+  { value: 900, unit: "min", count: 15 },
+  { value: 1800, unit: "min", count: 30 },
+  { value: 3600, unit: "hour", count: 1 },
+];
+
+const PERIOD_PICKER_LABELS = {
+  en: { day: "Today", week: "7 Days", month: "30 Days", all: "All Time", shortAll: "All" },
+  zh: { day: "今日", week: "近 7 天", month: "近 30 天", all: "全部时间", shortAll: "全部" },
+  "zh-hant": { day: "今日", week: "近 7 天", month: "近 30 天", all: "全部時間", shortAll: "全部" },
+  ja: { day: "今日", week: "7日間", month: "30日間", all: "全期間", shortAll: "全期間" },
+  ko: { day: "오늘", week: "7일", month: "30일", all: "전체 기간", shortAll: "전체" },
+  es: { day: "Hoy", week: "7 días", month: "30 días", all: "Todo", shortAll: "Todo" },
+  fr: { day: "Aujourd'hui", week: "7 jours", month: "30 jours", all: "Tout", shortAll: "Tout" },
+  de: { day: "Heute", week: "7 Tage", month: "30 Tage", all: "Gesamt", shortAll: "Alle" },
+  pt: { day: "Hoje", week: "7 dias", month: "30 dias", all: "Tudo", shortAll: "Tudo" },
+  ru: { day: "Сегодня", week: "7 дней", month: "30 дней", all: "Всё время", shortAll: "Все" },
+  it: { day: "Oggi", week: "7 giorni", month: "30 giorni", all: "Tutto", shortAll: "Tutto" },
+};
 
 const VISUAL_DESIGNS = [
   { value: "default", labelKey: "visualTheme.default" },
@@ -2564,6 +2581,200 @@ for (const [code, entries] of Object.entries(LIVE_SETTINGS_LOCALE_PATCHES)) {
   Object.assign(I18N[code] || I18N.en, entries);
 }
 
+const SETTINGS_V2_LOCALE_PATCHES = {
+  en: {
+    "settings.windowSync": "Window & Refresh",
+    "settings.refreshInterval": "Auto-refresh",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} min",
+    "settings.refreshHour": "{count} hr",
+    "settings.modeCombined": "Both",
+    "settings.modeAlerts": "Alerts",
+    "settings.modeIcon": "Icon",
+    "settings.colorTheme": "Accent",
+    "settings.alertThresholds": "Alert thresholds",
+    "settings.warningShort": "Warning (%)",
+    "settings.criticalShort": "Critical (%)",
+    "settings.providers": "Providers",
+    "settings.alertsInfo": "Shows ✓ when healthy, or the count of quotas at or above {percent}% used.",
+    "settings.iconOnlyInfo": "Shows only the Toki icon in the macOS menu bar.",
+  },
+  zh: {
+    "settings.windowSync": "窗口与刷新",
+    "settings.refreshInterval": "自动刷新",
+    "settings.refreshSec": "{count} 秒",
+    "settings.refreshMin": "{count} 分钟",
+    "settings.refreshHour": "{count} 小时",
+    "settings.modeCombined": "组合",
+    "settings.modeAlerts": "告警",
+    "settings.modeIcon": "仅图标",
+    "settings.colorTheme": "配色主题",
+    "settings.alertThresholds": "告警阈值",
+    "settings.warningShort": "警告 (%)",
+    "settings.criticalShort": "严重 (%)",
+    "settings.providers": "服务商",
+    "settings.alertsInfo": "状态正常时显示 ✓，否则显示已用达到 {percent}% 的额度数量。",
+    "settings.iconOnlyInfo": "在 macOS 菜单栏中仅显示 Toki 图标。",
+  },
+  "zh-hant": {
+    "settings.windowSync": "視窗與重新整理",
+    "settings.refreshInterval": "自動重新整理",
+    "settings.refreshSec": "{count} 秒",
+    "settings.refreshMin": "{count} 分鐘",
+    "settings.refreshHour": "{count} 小時",
+    "settings.modeCombined": "組合",
+    "settings.modeAlerts": "告警",
+    "settings.modeIcon": "僅圖示",
+    "settings.colorTheme": "配色主題",
+    "settings.alertThresholds": "告警門檻",
+    "settings.warningShort": "警告 (%)",
+    "settings.criticalShort": "嚴重 (%)",
+    "settings.providers": "服務商",
+    "settings.alertsInfo": "狀態正常時顯示 ✓，否則顯示已用達 {percent}% 的額度數量。",
+    "settings.iconOnlyInfo": "在 macOS 選單列中僅顯示 Toki 圖示。",
+  },
+  ja: {
+    "settings.windowSync": "ウィンドウと更新",
+    "settings.refreshInterval": "自動更新",
+    "settings.refreshSec": "{count} 秒",
+    "settings.refreshMin": "{count} 分",
+    "settings.refreshHour": "{count} 時間",
+    "settings.modeCombined": "両方",
+    "settings.modeAlerts": "警告",
+    "settings.modeIcon": "アイコン",
+    "settings.colorTheme": "配色テーマ",
+    "settings.alertThresholds": "警告しきい値",
+    "settings.warningShort": "警告 (%)",
+    "settings.criticalShort": "重大 (%)",
+    "settings.providers": "プロバイダー",
+    "settings.alertsInfo": "正常時は ✓、使用率が {percent}% 以上のクォータ数を表示します。",
+    "settings.iconOnlyInfo": "macOS メニューバーに Toki アイコンのみを表示します。",
+  },
+  ko: {
+    "settings.windowSync": "창 및 새로고침",
+    "settings.refreshInterval": "자동 새로고침",
+    "settings.refreshSec": "{count}초",
+    "settings.refreshMin": "{count}분",
+    "settings.refreshHour": "{count}시간",
+    "settings.modeCombined": "함께",
+    "settings.modeAlerts": "경고",
+    "settings.modeIcon": "아이콘",
+    "settings.colorTheme": "색상 테마",
+    "settings.alertThresholds": "경고 임계값",
+    "settings.warningShort": "경고 (%)",
+    "settings.criticalShort": "심각 (%)",
+    "settings.providers": "제공자",
+    "settings.alertsInfo": "정상일 때는 ✓, 사용량 {percent}% 이상인 할당량 수를 표시합니다.",
+    "settings.iconOnlyInfo": "macOS 메뉴 막대에 Toki 아이콘만 표시합니다.",
+  },
+  es: {
+    "settings.windowSync": "Ventana y actualización",
+    "settings.refreshInterval": "Actualización",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} min",
+    "settings.refreshHour": "{count} h",
+    "settings.modeCombined": "Ambos",
+    "settings.modeAlerts": "Alertas",
+    "settings.modeIcon": "Icono",
+    "settings.colorTheme": "Tema de color",
+    "settings.alertThresholds": "Umbrales de alerta",
+    "settings.warningShort": "Aviso (%)",
+    "settings.criticalShort": "Crítico (%)",
+    "settings.providers": "Proveedores",
+    "settings.alertsInfo": "Muestra ✓ si todo está bien o el número de cuotas con ≥ {percent}% usado.",
+    "settings.iconOnlyInfo": "Muestra solo el icono de Toki en la barra de menús.",
+  },
+  fr: {
+    "settings.windowSync": "Fenêtre et actualisation",
+    "settings.refreshInterval": "Actualisation",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} min",
+    "settings.refreshHour": "{count} h",
+    "settings.modeCombined": "Les 2",
+    "settings.modeAlerts": "Alertes",
+    "settings.modeIcon": "Icône",
+    "settings.colorTheme": "Couleur",
+    "settings.alertThresholds": "Seuils d'alerte",
+    "settings.warningShort": "Alerte (%)",
+    "settings.criticalShort": "Critique (%)",
+    "settings.providers": "Fournisseurs",
+    "settings.alertsInfo": "Affiche ✓ si tout va bien, ou le nombre de quotas utilisés à ≥ {percent}%.",
+    "settings.iconOnlyInfo": "Affiche uniquement l'icône Toki dans la barre des menus.",
+  },
+  de: {
+    "settings.windowSync": "Fenster & Aktualisierung",
+    "settings.refreshInterval": "Aktualisierung",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} Min.",
+    "settings.refreshHour": "{count} Std.",
+    "settings.modeCombined": "Beide",
+    "settings.modeAlerts": "Warnung",
+    "settings.modeIcon": "Symbol",
+    "settings.colorTheme": "Farbthema",
+    "settings.alertThresholds": "Warnschwellen",
+    "settings.warningShort": "Warnung (%)",
+    "settings.criticalShort": "Kritisch (%)",
+    "settings.providers": "Anbieter",
+    "settings.alertsInfo": "Zeigt ✓ oder die Anzahl der Kontingente ab {percent}% Nutzung.",
+    "settings.iconOnlyInfo": "Zeigt nur das Toki-Symbol in der Menüleiste.",
+  },
+  pt: {
+    "settings.windowSync": "Janela e atualização",
+    "settings.refreshInterval": "Atualização",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} min",
+    "settings.refreshHour": "{count} h",
+    "settings.modeCombined": "Ambos",
+    "settings.modeAlerts": "Alertas",
+    "settings.modeIcon": "Ícone",
+    "settings.colorTheme": "Tema de cor",
+    "settings.alertThresholds": "Limites de alerta",
+    "settings.warningShort": "Aviso (%)",
+    "settings.criticalShort": "Crítico (%)",
+    "settings.providers": "Provedores",
+    "settings.alertsInfo": "Mostra ✓ quando normal, ou a quantidade de cotas em ≥ {percent}%.",
+    "settings.iconOnlyInfo": "Mostra apenas o ícone do Toki na barra de menus.",
+  },
+  ru: {
+    "settings.windowSync": "Окно и обновление",
+    "settings.refreshInterval": "Автообновление",
+    "settings.refreshSec": "{count} с",
+    "settings.refreshMin": "{count} мин",
+    "settings.refreshHour": "{count} ч",
+    "settings.modeCombined": "Оба",
+    "settings.modeAlerts": "Сигналы",
+    "settings.modeIcon": "Значок",
+    "settings.colorTheme": "Цветовая тема",
+    "settings.alertThresholds": "Пороги оповещений",
+    "settings.warningShort": "Предупр. (%)",
+    "settings.criticalShort": "Критич. (%)",
+    "settings.providers": "Провайдеры",
+    "settings.alertsInfo": "Показывает ✓ или число квот с расходом ≥ {percent}%.",
+    "settings.iconOnlyInfo": "Показывать только значок Toki в строке меню.",
+  },
+  it: {
+    "settings.windowSync": "Finestra e aggiornamento",
+    "settings.refreshInterval": "Aggiornamento",
+    "settings.refreshSec": "{count}s",
+    "settings.refreshMin": "{count} min",
+    "settings.refreshHour": "{count} h",
+    "settings.modeCombined": "Entrambi",
+    "settings.modeAlerts": "Avvisi",
+    "settings.modeIcon": "Icona",
+    "settings.colorTheme": "Colore",
+    "settings.alertThresholds": "Soglie di avviso",
+    "settings.warningShort": "Avviso (%)",
+    "settings.criticalShort": "Critico (%)",
+    "settings.providers": "Provider",
+    "settings.alertsInfo": "Mostra ✓ se tutto è ok, oppure il numero di quote usate ≥ {percent}%.",
+    "settings.iconOnlyInfo": "Mostra solo l'icona di Toki nella barra menu.",
+  },
+};
+
+for (const [code, entries] of Object.entries(SETTINGS_V2_LOCALE_PATCHES)) {
+  Object.assign(I18N[code] || I18N.en, entries);
+}
+
 const VISUAL_THEME_LOCALE_NAMES = {
   zh: {
     default: "默认",
@@ -2646,23 +2857,13 @@ const state = {
   settingsSavePromise: null,
   inflight: false,
   settingsSaving: false,
-  iconAnimationPreviewActive: false,
-  iconAnimationPreviewBusy: false,
-  iconAnimationPreviewTimer: null,
   refreshTimer: null,
   openRefreshTimer: null,
   drawerOpen: false,
-  integrationsOpen: false,
-  iconMotionCurveOpen: false,
-  iconColorScaleOpen: false,
+  periodMenuOpen: false,
   collapsedProviders: new Set(),
   expandedQuotaProviders: new Set(),
   toastTimer: null,
-  screenshotTimer: null,
-  screenshotSuccessTimer: null,
-  screenshotRestore: null,
-  screenshotSeq: 0,
-  activeScreenshotSeq: 0,
   snapshotRetryTimer: null,
   snapshotRetryAttempt: 0,
   dashboardPeriodRetryTimer: null,
@@ -2812,9 +3013,6 @@ function applyStaticText(settings = state.settings) {
   const refreshBtn = document.querySelector('[data-action="refresh"]');
   if (refreshBtn && !refreshBtn.classList.contains("is-loading")) refreshBtn.title = t("action.refresh", {}, settings);
   if (refreshBtn) refreshBtn.setAttribute("aria-label", t("action.refresh", {}, settings));
-  const screenshotBtn = document.querySelector('[data-action="copy-screenshot"]');
-  if (screenshotBtn && !screenshotBtn.classList.contains("is-loading")) screenshotBtn.title = t("action.screenshot", {}, settings);
-  if (screenshotBtn) screenshotBtn.setAttribute("aria-label", t("action.screenshot", {}, settings));
   const dailyBtn = document.querySelector('[data-action="daily"]');
   if (dailyBtn && !dailyBtn.classList.contains("is-loading")) dailyBtn.title = t("action.daily", {}, settings);
   if (dailyBtn) dailyBtn.setAttribute("aria-label", t("action.daily", {}, settings));
@@ -3890,149 +4088,6 @@ function removeInlineStyleProperty(style, name) {
   delete style[name];
 }
 
-const SCREENSHOT_CAMERA_ICON_HTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 13 3h-2L9.5 5H6.8A2.8 2.8 0 0 0 4 7.8v9.4A2.8 2.8 0 0 0 6.8 20h10.4a2.8 2.8 0 0 0 2.8-2.8V7.8A2.8 2.8 0 0 0 17.2 5h-2.7Z"/><circle cx="12" cy="12.5" r="3.4"/></svg>';
-const SCREENSHOT_CHECK_ICON_HTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-
-function setScreenshotButtonIcon(kind) {
-  const btn = document.querySelector('[data-action="copy-screenshot"]');
-  if (!btn) return;
-  btn.innerHTML = kind === "success" ? SCREENSHOT_CHECK_ICON_HTML : SCREENSHOT_CAMERA_ICON_HTML;
-}
-
-function clearScreenshotButtonSuccess() {
-  if (state.screenshotSuccessTimer) {
-    window.clearTimeout(state.screenshotSuccessTimer);
-    state.screenshotSuccessTimer = null;
-  }
-  const btn = document.querySelector('[data-action="copy-screenshot"]');
-  btn?.classList.remove("is-success");
-  if (btn && !btn.classList.contains("is-loading")) {
-    btn.disabled = false;
-    btn.removeAttribute("aria-disabled");
-    btn.removeAttribute("disabled");
-  }
-  setScreenshotButtonIcon("camera");
-}
-
-function setScreenshotButtonBusy(active) {
-  const btn = document.querySelector('[data-action="copy-screenshot"]');
-  if (!btn) return;
-  btn.classList.toggle("is-loading", active);
-  btn.disabled = Boolean(active);
-  if (active) {
-    clearScreenshotButtonSuccess();
-    btn.setAttribute("aria-busy", "true");
-    btn.setAttribute("aria-disabled", "true");
-    btn.setAttribute("disabled", "");
-    return;
-  }
-  btn.removeAttribute("aria-busy");
-  btn.removeAttribute("aria-disabled");
-  btn.removeAttribute("disabled");
-  btn.title = t("action.screenshot");
-}
-
-function finishScreenshotCopy(ok, options = {}) {
-  const seq = Number(options.seq || 0);
-  if (seq > 0 && state.activeScreenshotSeq > 0 && seq !== state.activeScreenshotSeq) {
-    return false;
-  }
-  if (state.screenshotTimer) {
-    window.clearTimeout(state.screenshotTimer);
-    state.screenshotTimer = null;
-  }
-  state.activeScreenshotSeq = 0;
-  setScreenshotButtonBusy(false);
-  restoreAfterScreenshotCapture();
-  if (options.suppressFeedback || !state.popoverVisible) {
-    clearScreenshotButtonSuccess();
-    return true;
-  }
-  const btn = document.querySelector('[data-action="copy-screenshot"]');
-  if (ok) {
-    setScreenshotButtonIcon("success");
-    btn?.classList.add("is-success");
-    btn?.removeAttribute("aria-busy");
-    btn?.setAttribute("aria-disabled", "true");
-    btn?.setAttribute("disabled", "");
-    if (btn) btn.disabled = true;
-    state.screenshotSuccessTimer = window.setTimeout(() => {
-      clearScreenshotButtonSuccess();
-    }, 1600);
-    showToast(t("toast.screenshotCopied"), 1800, "success");
-    return true;
-  }
-  clearScreenshotButtonSuccess();
-  showToast(t("toast.screenshotFailed"), 3200, "error");
-  return true;
-}
-
-function prepareFullScreenshotCapture() {
-  const body = document.querySelector('[data-region="body-scroll"]');
-  const drawer = document.querySelector('[data-region="settings"]');
-  state.screenshotRestore = {
-    bodyScrollTop: body?.scrollTop || 0,
-    bodyScrollLeft: body?.scrollLeft || 0,
-    drawerOpen: Boolean(state.drawerOpen),
-    drawerScrollTop: drawer?.scrollTop || 0,
-    drawerScrollLeft: drawer?.scrollLeft || 0,
-    integrationsOpen: Boolean(state.integrationsOpen),
-    iconMotionCurveOpen: Boolean(state.iconMotionCurveOpen),
-    iconColorScaleOpen: Boolean(state.iconColorScaleOpen),
-  };
-  hideHeatmapTooltip();
-  hideContextMenu();
-}
-
-function restoreAfterScreenshotCapture() {
-  const restore = state.screenshotRestore;
-  state.screenshotRestore = null;
-  if (!restore) return;
-  const root = document.documentElement;
-  delete root.dataset.screenshotting;
-  removeInlineStyleProperty(root.style, "--decade-screenshot-panel-height");
-  removeInlineStyleProperty(root.style, "--decade-screenshot-body-height");
-  document.querySelector('[data-decade-screenshot-clone="1"]')?.remove?.();
-  state.drawerOpen = Boolean(restore.drawerOpen);
-  state.integrationsOpen = Boolean(restore.integrationsOpen);
-  state.iconMotionCurveOpen = Boolean(restore.iconMotionCurveOpen);
-  state.iconColorScaleOpen = Boolean(restore.iconColorScaleOpen);
-  const body = document.querySelector('[data-region="body-scroll"]');
-  const drawer = document.querySelector('[data-region="settings"]');
-  const restoreScroll = () => {
-    if (body) {
-      body.scrollTop = restore.bodyScrollTop || 0;
-      body.scrollLeft = restore.bodyScrollLeft || 0;
-    }
-    if (restore.drawerOpen && drawer) {
-      drawer.scrollTop = restore.drawerScrollTop || 0;
-      drawer.scrollLeft = restore.drawerScrollLeft || 0;
-    }
-  };
-  restoreScroll();
-  window.requestAnimationFrame?.(restoreScroll);
-}
-
-function copyFullScreenshot() {
-  if (state.screenshotTimer || state.screenshotSuccessTimer) return;
-  if (!nativeBridgeAvailable("decadeAction")) {
-    showToast(t("toast.screenshotUnavailable"), 2600, "warning");
-    return;
-  }
-  const seq = ++state.screenshotSeq;
-  state.activeScreenshotSeq = seq;
-  prepareFullScreenshotCapture();
-  setScreenshotButtonBusy(true);
-  state.screenshotTimer = window.setTimeout(() => {
-    finishScreenshotCopy(false, { seq, suppressFeedback: !state.popoverVisible });
-  }, 12000);
-  if (window.requestAnimationFrame) {
-    window.requestAnimationFrame(() => postDecadeAction(`copy_full_screenshot:${seq}`));
-    return;
-  }
-  postDecadeAction(`copy_full_screenshot:${seq}`);
-}
-
 function postDecadeResize(height) {
   if (!nativeBridgeAvailable("decadeResize")) return;
   try { window.webkit.messageHandlers.decadeResize.postMessage({ height }); }
@@ -4123,7 +4178,7 @@ function renderDefaultHeader(snapshot, agg) {
   if (!periodRail) return;
   if (subtitle) subtitle.textContent = headerSubtitleText(snapshot, agg);
   periodRail.innerHTML = "";
-  periodRail.appendChild(renderDashboardPeriodTabs());
+  periodRail.appendChild(renderDashboardPeriodTabs(snapshot));
 }
 
 function renderLegacyHeader(snapshot, agg) {
@@ -4404,27 +4459,138 @@ function dashboardPresentationSignature(snapshot) {
   return stableStringify(payload);
 }
 
+function periodPickerLocale() {
+  return PERIOD_PICKER_LABELS[languageId()] || PERIOD_PICKER_LABELS.en;
+}
+
+function periodTriggerLabel(periodValue) {
+  const labels = periodPickerLocale();
+  if (periodValue === "all") return labels.shortAll || labels.all;
+  return labels[periodValue] || dashboardPeriodLabel({ value: periodValue, label: periodValue });
+}
+
+function periodOptionLabel(periodValue) {
+  const labels = periodPickerLocale();
+  return labels[periodValue] || dashboardPeriodLabel({ value: periodValue, label: periodValue });
+}
+
+function periodOptionTokenPreview(snapshot, periodValue) {
+  const report = dashboardReport(snapshot, periodValue);
+  if (!report?.stats) return "—";
+  return report.stats.token_display || formatTokenDisplay(report.stats.tokens || 0);
+}
+
+function setPeriodMenuOpen(open, options = {}) {
+  const next = Boolean(open);
+  state.periodMenuOpen = next;
+  const picker = document.querySelector('[data-region="period-picker"]');
+  const trigger = picker?.querySelector?.('[data-action="toggle-period-menu"]');
+  const menu = picker?.querySelector?.(".period-picker-menu");
+  picker?.classList?.toggle("is-open", next);
+  trigger?.setAttribute("aria-expanded", next ? "true" : "false");
+  if (menu) {
+    menu.classList.toggle("hidden", !next);
+    menu.toggleAttribute?.("hidden", !next);
+  }
+  if (!next && options.restoreFocus) {
+    trigger?.focus?.();
+  }
+  return next;
+}
+
 function renderDashboardPeriodTabs(snapshot = state.snapshot) {
   const active = currentDashboardPeriod(snapshot);
-  return el("div", { class: "tokenscope-segmented", role: "tablist", "aria-label": t("dashboard.usageRange") },
+  const open = Boolean(state.periodMenuOpen);
+  const activePending = dashboardPeriodMissing(snapshot, active);
+  const trigger = el("button", {
+    type: "button",
+    class: `period-picker-trigger${activePending ? " is-pending" : ""}`,
+    "aria-haspopup": "listbox",
+    "aria-expanded": open ? "true" : "false",
+    "aria-label": `${t("dashboard.usageRange")}: ${periodOptionLabel(active)}`,
+    title: `${t("dashboard.usageRange")} · ${periodOptionLabel(active)}`,
+    dataset: { action: "toggle-period-menu", value: active },
+  },
+    svgEl("svg", {
+      class: "period-picker-icon",
+      width: "12",
+      height: "12",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+      svgEl("circle", { cx: "12", cy: "12", r: "9" }),
+      svgEl("path", { d: "M12 7v5l3 2" }),
+    ),
+    el("span", { class: "period-picker-label" }, periodTriggerLabel(active)),
+    svgEl("svg", {
+      class: "period-picker-chevron",
+      width: "10",
+      height: "10",
+      viewBox: "0 0 12 12",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.7",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+      svgEl("path", { d: "m3 4.5 3 3 3-3" }),
+    ),
+  );
+
+  const menu = el("div", {
+    class: `period-picker-menu${open ? "" : " hidden"}`,
+    role: "listbox",
+    "aria-label": t("dashboard.usageRange"),
+    hidden: open ? null : true,
+  },
     DASHBOARD_PERIODS.map((period) => {
+      const isActive = period.value === active;
       const missing = dashboardPeriodMissing(snapshot, period.value);
-      const pending = missing && period.value === active;
+      const pending = missing && isActive;
       return el("button", {
         type: "button",
         class: [
-          period.value === active ? "is-active" : "",
+          "period-picker-option",
+          isActive ? "is-active" : "",
           missing ? "is-missing" : "",
           pending ? "is-pending" : "",
         ].filter(Boolean).join(" "),
-        role: "tab",
+        role: "option",
         "aria-disabled": "false",
-        "aria-selected": period.value === active ? "true" : "false",
+        "aria-selected": isActive ? "true" : "false",
         "aria-busy": pending ? "true" : null,
         dataset: { action: "dashboard-period", value: period.value },
-      }, dashboardPeriodLabel(period));
+      },
+        el("span", { class: "period-picker-check", "aria-hidden": "true" },
+          svgEl("svg", {
+            width: "12",
+            height: "12",
+            viewBox: "0 0 16 16",
+            fill: "none",
+            stroke: "currentColor",
+            "stroke-width": "2.2",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          },
+            svgEl("path", { d: "m3.5 8.5 3 3 6-6.5" }),
+          ),
+        ),
+        el("span", { class: "period-picker-option-label" }, periodOptionLabel(period.value)),
+        el("span", { class: "period-picker-option-meta" }, periodOptionTokenPreview(snapshot, period.value)),
+      );
     }),
   );
+
+  return el("div", {
+    class: `period-picker${open ? " is-open" : ""}`,
+    dataset: { region: "period-picker" },
+  }, trigger, menu);
 }
 
 function selectDashboardPeriod(next) {
@@ -7360,28 +7526,77 @@ function buildSegment(name, value, label) {
   return btn;
 }
 
+function formatRefreshIntervalLabel(seconds) {
+  const n = Math.max(MIN_REFRESH_SECONDS, Math.min(MAX_REFRESH_SECONDS, Math.trunc(Number(seconds) || 300)));
+  if (n % 3600 === 0) return t("settings.refreshHour", { count: n / 3600 });
+  if (n % 60 === 0) return t("settings.refreshMin", { count: n / 60 });
+  return t("settings.refreshSec", { count: n });
+}
+
+function normalizedTitleMode(settings = state.settings) {
+  const raw = String(settings?.title_mode || "token");
+  return STATUS_BAR_MODES.some((mode) => mode.value === raw) ? raw : "token";
+}
+
+function renderMenuBarPreview(settings) {
+  const mode = normalizedTitleMode(settings);
+  const text = statusPreviewText(settings);
+  return el("div", { class: "menubar-preview-bar", dataset: { region: "menubar-preview" } },
+    el("span", { class: "menubar-preview-caption" }, t("settings.preview")),
+    el("span", { class: `menubar-preview-chip${mode === "icon_only" ? " is-icon-only" : ""}` },
+      el("span", { class: "menubar-preview-glyph", "aria-hidden": "true" }),
+      mode === "icon_only"
+        ? el("span", { class: "menubar-preview-muted" }, t("settings.iconOnly"))
+        : el("strong", { class: "menubar-preview-text" }, text),
+    ),
+  );
+}
+
 function renderStatusBarQuickControls(settings) {
-  const titleMode = settings.title_mode || "token";
-  return el("section", { class: "drawer-section status-quick-section" },
+  const titleMode = normalizedTitleMode(settings);
+  const showWidthToggle = titleMode === "token" || titleMode === "plan";
+  const showTokens = titleModeIncludesTokens(Object.assign({}, settings, { title_mode: titleMode }));
+  const showPlans = titleModeIncludesPlans(Object.assign({}, settings, { title_mode: titleMode }));
+  const thresholds = alertThresholds(settings);
+
+  return el("section", { class: "drawer-section settings-group", dataset: { section: "menubar" } },
     el("h3", {}, t("settings.statusBar")),
-    el("div", { class: "settings-card status-quick-card" },
+    el("div", { class: "settings-card settings-group-card" },
+      renderMenuBarPreview(settings),
       el("nav", { class: "segmented", role: "tablist", "aria-label": t("settings.titleMode"), dataset: { segmented: "title-mode" } },
         buildSegment("title-mode", "token", t("settings.token")),
         buildSegment("title-mode", "plan", t("settings.plan")),
-        buildSegment("title-mode", "combined", t("settings.combined")),
-        buildSegment("title-mode", "tpm", "TPM"),
-        buildSegment("title-mode", "tps", "TPS"),
+        buildSegment("title-mode", "combined", t("settings.modeCombined")),
+        buildSegment("title-mode", "alerts", t("settings.modeAlerts")),
+        buildSegment("title-mode", "icon_only", t("settings.modeIcon")),
       ),
-      titleMode === "combined"
-        ? null
-        : el("nav", { class: "segmented", role: "tablist", "aria-label": t("settings.widthMode"), dataset: { segmented: "width-mode" } },
-          buildSegment("width-mode", "short", t("settings.short")),
-          buildSegment("width-mode", "long", t("settings.long")),
-        ),
-      el("div", { class: "settings-preview" },
-        el("span", {}, t(titleMode === "tpm" || titleMode === "tps" ? "settings.preview" : "settings.current")),
-        el("strong", {}, statusPreviewText(settings)),
-      ),
+      showWidthToggle
+        ? el("div", { class: "settings-control-row" },
+          el("strong", {}, t("settings.widthMode")),
+          el("nav", { class: "segmented compact-segmented", role: "tablist", "aria-label": t("settings.widthMode"), dataset: { segmented: "width-mode" } },
+            buildSegment("width-mode", "short", t("settings.short")),
+            buildSegment("width-mode", "long", t("settings.long")),
+          ),
+        )
+        : null,
+      showTokens ? el("div", { class: "settings-divider" }) : null,
+      showTokens ? renderTokenMetricPicker(settings) : null,
+      showPlans ? el("div", { class: "settings-divider" }) : null,
+      showPlans ? renderPlanQuotaPicker(settings) : null,
+      showPlans
+        ? renderSettingsToggle(
+          "plan_title_show_provider",
+          settings?.plan_title_show_provider === true,
+          "settings.planTitleShowProvider",
+          "settings.planTitleShowProviderHelp",
+        )
+        : null,
+      titleMode === "alerts"
+        ? el("p", { class: "settings-help settings-mode-note" }, t("settings.alertsInfo", { percent: thresholds.warning }))
+        : null,
+      titleMode === "icon_only"
+        ? el("p", { class: "settings-help settings-mode-note" }, t("settings.iconOnlyInfo"))
+        : null,
     ),
   );
 }
@@ -7638,44 +7853,46 @@ function antigravityQuotaMatchesSelection(key, selection) {
 }
 
 function statusPreviewText(settings) {
-  const titleMode = settings.title_mode || "token";
+  const titleMode = normalizedTitleMode(settings);
   if (titleMode === "icon_only") return t("settings.iconOnly");
-  if (titleMode === "tpm") return formatLiveTPMPreview(12_345, settings.width_mode || "short");
-  if (titleMode === "tps") return formatLiveTPSPreview(123.4, settings.width_mode || "short");
   if (titleMode === "alerts") {
-    const agg = aggregateStatus((state.snapshot && state.snapshot.plans) || [], settings);
-    return t("settings.alerts", { count: (agg.warnings || 0) + (agg.critical || 0) });
+    const visiblePlans = visiblePlansForSettings((state.snapshot && state.snapshot.plans) || [], settings);
+    const agg = aggregateStatus(visiblePlans, settings);
+    const count = (agg.warnings || 0) + (agg.critical || 0);
+    return count === 0 ? "✓" : t("settings.alerts", { count });
   }
+  const showProvider = settings?.plan_title_show_provider === true;
+  const formatPlanPart = (match, semantics) => {
+    const value = quotaMetricDisplay(match.quota, semantics);
+    const name = match.plan?.display_name || providerLabel(match.plan?.provider || "");
+    return showProvider && name ? `${name} ${value}` : value;
+  };
   if (titleMode === "plan") {
     const semantics = planValueSemantics(settings);
     const parts = statusPlanPreviewSelections(settings).map((sel) => {
       const match = findQuotaForSelection(sel, state.snapshot, settings);
       if (!match) return "";
-      return quotaMetricDisplay(match.quota, semantics);
+      return formatPlanPart(match, semantics);
     }).filter(Boolean);
-    return parts.length ? parts.join("·") : "—";
+    return parts.length ? parts.join(" · ") : "—";
   }
   if (titleMode === "combined") {
-    const tokenParts = titleTokenMetrics(settings).map((metric) => {
-      const value = tokenMetricPreview(metric, state.snapshot);
-      if (!value || value === "—") return "";
-      if (metric === "today_tokens") return `1D ${value}`;
-      if (metric === "seven_day_tokens") return `7D ${value}`;
-      if (metric === "all_time_tokens") return `All ${value}`;
-      if (metric === "seven_day_cost") return `7D ${value}`;
-      return value;
-    }).filter(Boolean);
+    const tokenParts = titleTokenMetrics(settings)
+      .map((metric) => tokenMetricPreview(metric, state.snapshot))
+      .filter((value) => value && value !== "—");
     const semantics = planValueSemantics(settings);
     const planParts = statusPlanPreviewSelections(settings).map((sel) => {
       const match = findQuotaForSelection(sel, state.snapshot, settings);
       if (!match) return "";
-      return `${quotaDisplayLabel(match.quota)} ${quotaMetricDisplay(match.quota, semantics)}`;
+      return formatPlanPart(match, semantics);
     }).filter(Boolean);
     const parts = tokenParts.concat(planParts);
-    return parts.length ? parts.join("·") : "—";
+    return parts.length ? parts.join(" · ") : "—";
   }
-  const parts = titleTokenMetrics(settings).map((metric) => tokenMetricPreview(metric, state.snapshot)).filter(Boolean);
-  return parts.length ? parts.join("·") : "—";
+  const parts = titleTokenMetrics(settings)
+    .map((metric) => tokenMetricPreview(metric, state.snapshot))
+    .filter((value) => value && value !== "—");
+  return parts.length ? parts.join(" · ") : "—";
 }
 
 function formatLiveTPMPreview(rateTPM, widthMode = "short") {
@@ -7719,253 +7936,92 @@ function statusPlanPreviewSelections(settings) {
   return [defaultPlanSelection(settings, sel.provider || "auto")];
 }
 
-function statusIconHeatQuotaOptions(snapshot = state.snapshot) {
-  const options = [{
-    provider: "auto",
-    quota: "auto",
-    label: t("settings.iconHeatAuto"),
-  }];
-  const seen = new Set([selectionKey(options[0])]);
-  for (const plan of (snapshot && snapshot.plans) || []) {
-    if (plan.status !== "supported") continue;
-    const provider = String(plan.provider || "").trim();
-    if (!provider) continue;
-    for (const quota of plan.quotas || []) {
-      const quotaKey = String(quota && quota.key || "").trim();
-      if (!quotaKey) continue;
-      const option = { provider, quota: quotaKey };
-      const key = selectionKey(option);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      option.label = `${plan.display_name || providerLabel(provider)} - ${quota.label || quotaLabel(quotaKey)}`;
-      options.push(option);
-    }
-  }
-  return options;
-}
-
-function statusIconHeatColorScale(settings = state.settings || {}) {
-  const source = settings.status_icon_heat_color_scale || {};
-  return {
-    low: normalizeStatusIconHeatColor(source.low) || DEFAULT_STATUS_ICON_HEAT_COLOR_SCALE.low,
-    medium: normalizeStatusIconHeatColor(source.medium) || DEFAULT_STATUS_ICON_HEAT_COLOR_SCALE.medium,
-    high: normalizeStatusIconHeatColor(source.high) || DEFAULT_STATUS_ICON_HEAT_COLOR_SCALE.high,
-  };
-}
-
-function normalizeStatusIconHeatColor(value) {
-  const color = String(value || "").trim();
-  return /^#[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : "";
-}
-
-function renderStatusIconHeatQuotaSelect(settings, disabled = false) {
-  const selected = Object.assign(
-    { provider: "auto", quota: "auto" },
-    settings.status_icon_heat_quota_selection || {},
-  );
-  const selectedKey = selectionKey(selected);
-  const options = statusIconHeatQuotaOptions(state.snapshot);
-  if (!options.some((option) => selectionKey(option) === selectedKey)) {
-    options.push({
-      provider: selected.provider,
-      quota: selected.quota,
-      disabled: true,
-      label: t("settings.iconHeatUnavailable", {
-        selection: `${providerLabel(selected.provider)} - ${quotaLabel(selected.quota)}`,
-      }),
-    });
-  }
-  const select = el("select", {
-    dataset: { setting: "status_icon_heat_quota_selection" },
-    disabled,
-  },
-    options.map((option) => el("option", {
-      value: selectionKey(option),
-      disabled: option.disabled === true,
-    }, option.label)),
-  );
-  select.value = selectedKey;
-  return select;
-}
-
-function renderStatusIconSettings(settings) {
-  const enabled = settings.status_icon_heat_enabled === true;
-  const mode = settings.status_icon_heat_color_mode === "custom" ? "custom" : "theme";
-  const scale = statusIconHeatColorScale(settings);
-  const quotaSelect = renderStatusIconHeatQuotaSelect(settings, !enabled);
-  const modeSelect = el("select", {
-    dataset: { setting: "status_icon_heat_color_mode" },
-    disabled: !enabled,
-  },
-    el("option", { value: "theme" }, t("settings.iconHeatColorModeTheme")),
-    el("option", { value: "custom" }, t("settings.iconHeatColorModeCustom")),
-  );
-  modeSelect.value = mode;
-
-  const customControls = mode === "custom"
-    ? el("div", {
-      class: "status-icon-heat-colors",
-      dataset: { region: "status-icon-heat-colors" },
-    },
-      [
-        ["low", "settings.iconHeatColorLow"],
-        ["medium", "settings.iconHeatColorMedium"],
-        ["high", "settings.iconHeatColorHigh"],
-      ].map(([stop, label]) => {
-        const input = el("input", {
-          type: "color",
-          value: scale[stop],
-          disabled: !enabled,
-          dataset: { setting: `status_icon_heat_color_${stop}` },
-          "aria-label": t(label),
-        });
-        input.value = scale[stop];
-        return el("label", { class: "field field-color" },
-          el("span", {}, t(label)),
-          input,
-        );
-      }),
-      el("div", {
-        class: "status-icon-heat-preview",
-        "aria-hidden": "true",
-        style: {
-          "--heat-low": scale.low,
-          "--heat-medium": scale.medium,
-          "--heat-high": scale.high,
-        },
-      }),
-    )
-    : null;
-
-  return el("div", { class: "status-icon-settings" },
-    el("label", { class: "field field-checkbox" },
-      el("input", {
-        type: "checkbox",
-        dataset: { setting: "status_icon_heat_enabled" },
-        checked: enabled,
-      }),
-      el("span", {},
-        el("strong", {}, t("settings.iconHeatEnabled")),
-        el("small", {}, t("settings.iconHeatEnabledHelp")),
-      ),
-    ),
-    el("div", {
-      class: "status-icon-heat-dependent",
-      "aria-disabled": enabled ? "false" : "true",
-    },
-      quotaSelect ? el("label", { class: "field" },
-        el("span", {}, t("settings.iconHeatQuota")),
-        quotaSelect,
-      ) : null,
-      el("label", { class: "field" },
-        el("span", {}, t("settings.iconHeatColorMode")),
-        modeSelect,
-      ),
-      customControls,
-      el("p", { class: "settings-help" }, t("settings.iconHeatHelp")),
-    ),
-  );
-}
-
-function renderStatusModeOption(settings, mode) {
-  const active = (settings.title_mode || "token") === mode.value;
-  const detail = mode.value === "alerts"
-    ? t("settings.alertDetail", { preview: statusPreviewText(Object.assign({}, settings, { title_mode: "alerts" })) })
-    : t(`statusMode.${mode.value}.detail`) || mode.detail;
-  return el("button", {
-    type: "button",
-    class: `settings-option${active ? " is-active" : ""}`,
-    "aria-pressed": active ? "true" : "false",
-    dataset: { statusMode: mode.value },
-  },
-    el("span", { class: "settings-radio", "aria-hidden": "true" }),
-    el("span", { class: "settings-option-copy" },
-      el("strong", {}, t(`statusMode.${mode.value}.title`) || mode.title),
-      el("small", {}, detail),
-    ),
-  );
-}
-
 function renderTokenMetricPicker(settings) {
   const selected = new Set(titleTokenMetrics(settings));
-  const rows = TOKEN_METRICS.map((metric) => el("label", { class: "settings-check-item" },
+  const combined = normalizedTitleMode(settings) === "combined";
+  const maxCount = combined ? 1 : MAX_LONG_SELECTIONS;
+  const rows = TOKEN_METRICS.map((metric) => el("label", { class: "settings-check-item settings-metric-row" },
     el("input", {
       type: "checkbox",
       class: "settings-choice-input",
       checked: selected.has(metric.value),
-      disabled: selected.size >= MAX_LONG_SELECTIONS && !selected.has(metric.value),
+      disabled: !combined && selected.size >= MAX_LONG_SELECTIONS && !selected.has(metric.value),
       value: metric.value,
       dataset: { role: "status-token-metric" },
     }),
     el("span", { class: "settings-radio settings-check-indicator", "aria-hidden": "true" }),
-    el("span", {},
+    el("span", { class: "settings-check-inline" },
       el("strong", {}, tokenMetricLabel(metric.value)),
-      el("small", {}, tokenMetricPreview(metric.value, state.snapshot)),
+      el("small", { class: "settings-metric-value" }, tokenMetricPreview(metric.value, state.snapshot)),
     ),
   ));
   return el("div", { class: "settings-subsection" },
     el("div", { class: "settings-subhead" },
-      el("span", {}, t("settings.selectMetrics", { count: selected.size, max: MAX_LONG_SELECTIONS })),
+      el("span", {}, t("settings.selectMetrics", { count: selected.size, max: maxCount })),
     ),
-    el("p", { class: "settings-help" }, t("settings.metricsHelp")),
     el("div", { class: "settings-checklist" }, rows),
   );
 }
 
 function renderQuotaSemanticsPicker(settings) {
   const semantics = planValueSemantics(settings);
-  return el("div", { class: "settings-subsection quota-semantics-section" },
-    el("div", { class: "settings-control-row quota-semantics-row" },
-      el("strong", {}, t("settings.displayValue")),
-      el("nav", { class: "segmented compact-segmented", role: "tablist", "aria-label": t("settings.quotaValue") },
-        el("button", {
-          type: "button",
-          class: "segment",
-          role: "tab",
-          "aria-pressed": semantics === "remaining" ? "true" : "false",
-          dataset: { setting: "plan_value_semantics", value: "remaining" },
-        }, t("settings.remaining")),
-        el("button", {
-          type: "button",
-          class: "segment",
-          role: "tab",
-          "aria-pressed": semantics === "used" ? "true" : "false",
-          dataset: { setting: "plan_value_semantics", value: "used" },
-        }, t("settings.used")),
-      ),
-    ),
-    renderSettingsToggle(
-      "plan_title_show_provider",
-      settings?.plan_title_show_provider === true,
-      "settings.planTitleShowProvider",
-      "settings.planTitleShowProviderHelp",
+  return el("div", { class: "settings-control-row quota-semantics-row" },
+    el("strong", {}, t("settings.displayValue")),
+    el("nav", { class: "segmented compact-segmented", role: "tablist", "aria-label": t("settings.quotaValue") },
+      el("button", {
+        type: "button",
+        class: "segment",
+        role: "tab",
+        "aria-pressed": semantics === "remaining" ? "true" : "false",
+        dataset: { setting: "plan_value_semantics", value: "remaining" },
+      }, t("settings.remaining")),
+      el("button", {
+        type: "button",
+        class: "segment",
+        role: "tab",
+        "aria-pressed": semantics === "used" ? "true" : "false",
+        dataset: { setting: "plan_value_semantics", value: "used" },
+      }, t("settings.used")),
     ),
   );
 }
 
 function renderPlanQuotaPicker(settings) {
-  const selected = new Set(titlePlanSelections(settings).map(selectionKey));
+  const combined = normalizedTitleMode(settings) === "combined";
+  const maxCount = combined ? MAX_COMBINED_PLAN_SELECTIONS : MAX_LONG_SELECTIONS;
+  const semantics = planValueSemantics(settings);
   const options = quotaSelectionOptions(settings);
-  const rows = options.map((opt) => el("label", { class: "settings-check-item" },
-    el("input", {
-      type: "checkbox",
-      class: "settings-choice-input",
-      checked: selected.has(selectionKey(opt)),
-      disabled: selected.size >= MAX_LONG_SELECTIONS && !selected.has(selectionKey(opt)),
-      value: selectionKey(opt),
-      dataset: { role: "status-plan-quota" },
-    }),
-    el("span", { class: "settings-radio settings-check-indicator", "aria-hidden": "true" }),
-    el("span", {},
-      el("strong", {}, opt.title),
-      el("small", {}, opt.detail),
-    ),
-  ));
+  const autoKey = options[0] && options[0].provider === "auto" ? selectionKey(options[0]) : "";
+  const optionKeys = new Set(options.map(selectionKey));
+  const selected = new Set(statusPlanPreviewSelections(settings).map((sel) => {
+    const key = selectionKey(sel);
+    if (optionKeys.has(key)) return key;
+    if ((sel.provider || "auto") === "auto" && autoKey) return autoKey;
+    return key;
+  }));
+  const rows = options.map((opt) => {
+    const match = findQuotaForSelection(opt, state.snapshot, settings);
+    const previewValue = match ? quotaMetricDisplay(match.quota, semantics) : "—";
+    return el("label", { class: "settings-check-item settings-metric-row" },
+      el("input", {
+        type: "checkbox",
+        class: "settings-choice-input",
+        checked: selected.has(selectionKey(opt)),
+        disabled: !combined && selected.size >= MAX_LONG_SELECTIONS && !selected.has(selectionKey(opt)),
+        value: selectionKey(opt),
+        dataset: { role: "status-plan-quota" },
+      }),
+      el("span", { class: "settings-radio settings-check-indicator", "aria-hidden": "true" }),
+      el("span", { class: "settings-check-inline" },
+        el("strong", {}, opt.title),
+        el("small", { class: "settings-metric-value" }, previewValue),
+      ),
+    );
+  });
   return el("div", { class: "settings-subsection" },
     el("div", { class: "settings-subhead" },
-      el("span", {}, t("settings.selectQuotas", { count: selected.size, max: MAX_LONG_SELECTIONS })),
+      el("span", {}, t("settings.selectQuotas", { count: selected.size, max: maxCount })),
     ),
-    el("p", { class: "settings-help" }, t("settings.quotasHelp")),
     el("div", { class: "settings-checklist" }, rows),
   );
 }
@@ -7973,6 +8029,7 @@ function renderPlanQuotaPicker(settings) {
 function renderProviderOrder(settings) {
   const order = selectedProviderOrder(settings);
   const visible = visibleProviderSet(settings);
+  const thresholds = alertThresholds(settings);
   const rows = order.map((provider, index) => {
     return el("div", {
       class: `provider-order-row${visible.has(provider) ? "" : " is-hidden-provider"}`,
@@ -7998,326 +8055,52 @@ function renderProviderOrder(settings) {
         el("label", { class: "provider-visible-toggle", title: t("settings.showProvider") },
           el("input", {
             type: "checkbox",
+            class: "settings-switch settings-switch-sm",
             checked: visible.has(provider),
             value: provider,
+            "aria-label": `${t("settings.showProvider")}: ${providerLabel(provider)}`,
             dataset: { role: "provider-visible" },
           }),
-          el("span", {}, t("settings.show")),
         ),
       ),
     );
   });
-  return el("section", { class: "drawer-section" },
+  return el("section", { class: "drawer-section settings-group", dataset: { section: "providers" } },
     el("h3", {}, t("settings.providerQuota")),
-    el("div", { class: "settings-card" },
+    el("div", { class: "settings-card settings-group-card" },
       renderQuotaSemanticsPicker(settings),
-      el("div", { class: "settings-inline-fields" },
-        el("label", { class: "field" },
-          el("span", {}, t("settings.warningPercent")),
-          (() => { const i = el("input", { type: "number", min: 1, max: 99, step: 1, dataset: { setting: "warning_percent" } }); i.value = settings.warning_percent || 70; return i; })(),
+      el("div", { class: "settings-divider" }),
+      el("div", { class: "settings-threshold-grid" },
+        el("label", { class: "field settings-threshold-field" },
+          el("span", { class: "settings-threshold-label" },
+            el("i", { class: "settings-threshold-dot is-warning", "aria-hidden": "true" }),
+            t("settings.warningShort"),
+          ),
+          (() => {
+            const i = el("input", { type: "number", min: 1, max: 99, step: 1, dataset: { setting: "warning_percent" } });
+            i.value = thresholds.warning;
+            return i;
+          })(),
         ),
-        el("label", { class: "field" },
-          el("span", {}, t("settings.criticalPercent")),
-          (() => { const i = el("input", { type: "number", min: 2, max: 100, step: 1, dataset: { setting: "critical_percent" } }); i.value = settings.critical_percent || 90; return i; })(),
+        el("label", { class: "field settings-threshold-field" },
+          el("span", { class: "settings-threshold-label" },
+            el("i", { class: "settings-threshold-dot is-critical", "aria-hidden": "true" }),
+            t("settings.criticalShort"),
+          ),
+          (() => {
+            const i = el("input", { type: "number", min: 2, max: 100, step: 1, dataset: { setting: "critical_percent" } });
+            i.value = thresholds.critical;
+            return i;
+          })(),
         ),
       ),
       el("div", { class: "settings-divider" }),
       el("div", { class: "settings-subhead" },
-        el("span", {}, t("settings.providerOrder")),
+        el("span", {}, t("settings.providers")),
       ),
       el("div", { class: "provider-order-list", role: "list" }, rows),
     ),
   );
-}
-
-function iconAnimationCurvePosition(point) {
-  const chart = {
-    width: 300,
-    height: 170,
-    left: 34,
-    right: 290,
-    top: 12,
-    bottom: 142,
-  };
-  return {
-    chart,
-    x: chart.left + iconAnimationTPMToRatio(point.tpm) * (chart.right - chart.left),
-    y: chart.top + ((ICON_ANIMATION_MAX_FPS - point.fps) / (ICON_ANIMATION_MAX_FPS - ICON_ANIMATION_MIN_FPS)) * (chart.bottom - chart.top),
-  };
-}
-
-function renderIconAnimationCurveEditor(settings, options = {}) {
-  let curve = normalizeIconAnimationCurve(settings.status_icon_animation_curve);
-  const chart = iconAnimationCurvePosition(curve[0]).chart;
-  const svg = svgEl("svg", {
-    class: "icon-animation-curve-plot",
-    viewBox: `0 0 ${chart.width} ${chart.height}`,
-    role: "group",
-    "aria-label": t("settings.speedCurve"),
-    dataset: { region: "icon-animation-curve-plot" },
-  });
-
-  for (const tickTPM of ICON_ANIMATION_TPM_TICKS) {
-    const x = chart.left + iconAnimationTPMToRatio(tickTPM) * (chart.right - chart.left);
-    svg.appendChild(svgEl("line", { class: "icon-animation-curve-grid", x1: x, y1: chart.top, x2: x, y2: chart.bottom }));
-  }
-  for (let index = 0; index < ICON_ANIMATION_POINT_COUNT; index += 1) {
-    const ratio = index / (ICON_ANIMATION_POINT_COUNT - 1);
-    const y = chart.top + ratio * (chart.bottom - chart.top);
-    svg.appendChild(svgEl("line", { class: "icon-animation-curve-grid", x1: chart.left, y1: y, x2: chart.right, y2: y }));
-  }
-  svg.appendChild(svgEl("line", { class: "icon-animation-curve-axis", x1: chart.left, y1: chart.bottom, x2: chart.right, y2: chart.bottom }));
-  svg.appendChild(svgEl("line", { class: "icon-animation-curve-axis", x1: chart.left, y1: chart.top, x2: chart.left, y2: chart.bottom }));
-  svg.appendChild(svgEl("text", { class: "icon-animation-curve-axis-label", x: 8, y: 19 }, "FPS"));
-  svg.appendChild(svgEl("text", { class: "icon-animation-curve-axis-label", x: chart.right, y: 165, "text-anchor": "end" }, "TPM · LOG"));
-  svg.appendChild(svgEl("text", { class: "icon-animation-curve-tick", x: chart.left - 5, y: chart.top + 3, "text-anchor": "end" }, ICON_ANIMATION_MAX_FPS.toFixed(1)));
-  svg.appendChild(svgEl("text", { class: "icon-animation-curve-tick", x: chart.left - 5, y: chart.bottom + 3, "text-anchor": "end" }, ICON_ANIMATION_MIN_FPS.toFixed(1)));
-  for (const tickTPM of ICON_ANIMATION_TPM_TICKS) {
-    const x = chart.left + iconAnimationTPMToRatio(tickTPM) * (chart.right - chart.left);
-    const anchor = tickTPM === ICON_ANIMATION_MIN_TPM
-      ? "start"
-      : tickTPM === ICON_ANIMATION_MAX_TPM ? "end" : "middle";
-    svg.appendChild(svgEl("text", {
-      class: "icon-animation-curve-tick",
-      x,
-      y: chart.bottom + 15,
-      "text-anchor": anchor,
-    }, formatIconAnimationTPM(tickTPM)));
-  }
-
-  const line = svgEl("polyline", { class: "icon-animation-curve-line", points: "" });
-  svg.appendChild(line);
-  const handles = [];
-  const readouts = curve.map((point, index) => el("span", {
-    class: "icon-animation-curve-readout",
-    dataset: { curveReadoutIndex: String(index) },
-  },
-    el("strong", {}, point.fps.toFixed(1)),
-    el("small", { title: `${point.tpm} TPM` }, `${formatIconAnimationTPM(point.tpm)} TPM`),
-  ));
-
-  let activeIndex = -1;
-  let activePointerID = null;
-  const paint = () => {
-    const positions = curve.map(iconAnimationCurvePosition);
-    line.setAttribute("points", positions.map((position) => `${position.x.toFixed(1)},${position.y.toFixed(1)}`).join(" "));
-    handles.forEach((handle, index) => {
-      const point = curve[index];
-      const position = positions[index];
-      handle.setAttribute("transform", `translate(${position.x.toFixed(1)} ${position.y.toFixed(1)})`);
-      handle.setAttribute("aria-valuenow", point.fps.toFixed(1));
-      handle.setAttribute("aria-valuetext", `${point.tpm} TPM, ${point.fps.toFixed(1)} FPS`);
-      handle.setAttribute("aria-label", t("settings.curvePointAria", {
-        index: index + 1,
-        tpm: point.tpm,
-        fps: point.fps.toFixed(1),
-      }));
-      handle.classList.toggle("is-active", index === activeIndex);
-      readouts[index].children[0].textContent = point.fps.toFixed(1);
-      readouts[index].children[1].textContent = `${formatIconAnimationTPM(point.tpm)} TPM`;
-      readouts[index].children[1].setAttribute("title", `${point.tpm} TPM`);
-      readouts[index].classList.toggle("is-active", index === activeIndex);
-    });
-  };
-
-  const updateFromPointer = (event) => {
-    if (activeIndex < 0) return;
-    const rect = svg.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return;
-    const x = (event.clientX - rect.left) * (chart.width / rect.width);
-    const y = (event.clientY - rect.top) * (chart.height / rect.height);
-    const nextTPM = iconAnimationRatioToTPM((x - chart.left) / (chart.right - chart.left));
-    const nextFPS = ICON_ANIMATION_MAX_FPS
-      - ((y - chart.top) / (chart.bottom - chart.top)) * (ICON_ANIMATION_MAX_FPS - ICON_ANIMATION_MIN_FPS);
-    curve = iconAnimationCurvePointDraft(curve, activeIndex, nextTPM, nextFPS);
-    paint();
-  };
-
-  const finishPointer = (event) => {
-    if (activeIndex < 0) return;
-    const handle = handles[activeIndex];
-    if (activePointerID !== null && typeof handle?.releasePointerCapture === "function") {
-      try {
-        handle.releasePointerCapture(activePointerID);
-      } catch (_) {
-        // Pointer capture can already be released when WebKit sends cancel.
-      }
-    }
-    activeIndex = -1;
-    activePointerID = null;
-    paint();
-    persistSettings({ status_icon_animation_curve: curve.map((point) => ({ ...point })) });
-    event?.preventDefault?.();
-  };
-
-  curve.forEach((point, index) => {
-    const handle = svgEl("g", {
-      class: "icon-animation-curve-point",
-      tabindex: "0",
-      role: "slider",
-      "aria-valuemin": ICON_ANIMATION_MIN_FPS,
-      "aria-valuemax": ICON_ANIMATION_MAX_FPS,
-      dataset: { curvePointIndex: String(index) },
-    },
-      svgEl("circle", { class: "icon-animation-curve-hit", cx: 0, cy: 0, r: 14 }),
-      svgEl("circle", { class: "icon-animation-curve-dot", cx: 0, cy: 0, r: 5.5 }),
-    );
-    handle.addEventListener("pointerdown", (event) => {
-      activeIndex = index;
-      activePointerID = event.pointerId;
-      if (typeof handle.setPointerCapture === "function") handle.setPointerCapture(event.pointerId);
-      updateFromPointer(event);
-      paint();
-      event.preventDefault();
-    });
-    handle.addEventListener("keydown", (event) => {
-      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-      const tpmRatioStep = event.shiftKey ? 0.05 : 0.01;
-      const fpsStep = event.shiftKey ? 0.5 : 0.1;
-      let nextTPM = curve[index].tpm;
-      let nextFPS = curve[index].fps;
-      if (event.key === "ArrowLeft") {
-        nextTPM = iconAnimationRatioToTPM(iconAnimationTPMToRatio(nextTPM) - tpmRatioStep);
-      }
-      if (event.key === "ArrowRight") {
-        nextTPM = iconAnimationRatioToTPM(iconAnimationTPMToRatio(nextTPM) + tpmRatioStep);
-      }
-      if (event.key === "ArrowUp") nextFPS += fpsStep;
-      if (event.key === "ArrowDown") nextFPS -= fpsStep;
-      curve = iconAnimationCurvePointDraft(curve, index, nextTPM, nextFPS);
-      activeIndex = index;
-      paint();
-      persistSettings({ status_icon_animation_curve: curve.map((item) => ({ ...item })) });
-      event.preventDefault();
-    });
-    handles.push(handle);
-    svg.appendChild(handle);
-  });
-  svg.addEventListener("pointermove", (event) => {
-    if (activeIndex < 0 || (activePointerID !== null && event.pointerId !== activePointerID)) return;
-    updateFromPointer(event);
-    event.preventDefault();
-  });
-  svg.addEventListener("pointerup", finishPointer);
-  svg.addEventListener("pointercancel", finishPointer);
-  paint();
-
-  return el("div", { class: "icon-animation-curve-editor", dataset: { region: "icon-animation-curve" } },
-    el("div", { class: "icon-animation-curve-header" },
-      options.showTitle === false ? null : el("strong", {}, t("settings.speedCurve")),
-      el("button", {
-        type: "button",
-        class: "icon-animation-curve-reset",
-        onClick: () => persistSettings({ status_icon_animation_curve: defaultIconAnimationCurve() }),
-      }, t("settings.resetCurve")),
-    ),
-    el("p", { class: "settings-help" }, t("settings.speedCurveHelp")),
-    svg,
-    el("div", { class: "icon-animation-curve-readouts" }, readouts),
-    el("button", {
-      type: "button",
-      class: `icon-animation-curve-preview${state.iconAnimationPreviewActive ? " is-active" : ""}`,
-      disabled: state.iconAnimationPreviewBusy,
-      "aria-pressed": state.iconAnimationPreviewActive ? "true" : "false",
-      "aria-busy": state.iconAnimationPreviewBusy ? "true" : null,
-      dataset: { action: "preview-icon-animation" },
-      onClick: () => setIconAnimationPreview(!state.iconAnimationPreviewActive),
-    }, t(state.iconAnimationPreviewActive ? "settings.stopPreview" : "settings.previewCurve")),
-    el("p", { class: "settings-help icon-animation-curve-preview-help" }, t("settings.previewCurveHelp")),
-  );
-}
-
-function renderStatusIconAnimationSettings(settings) {
-  return renderSettingsToggle(
-    "status_icon_animation_enabled",
-    settings.status_icon_animation_enabled === true,
-    "settings.iconMotion",
-    "settings.iconShakeHelp",
-  );
-}
-
-function renderIntegrationSubmodule(key, titleKey, open, content, onToggle) {
-  const module = el("details", {
-    class: "settings-nested-disclosure",
-    open,
-    dataset: { settingsSubDisclosure: key },
-  },
-    el("summary", { class: "settings-nested-disclosure-summary" }, t(titleKey)),
-    el("div", { class: "settings-nested-disclosure-content" }, content),
-  );
-  module.addEventListener("toggle", () => onToggle(module.open));
-  return module;
-}
-
-function renderIntegrationsSection(settings) {
-  const motionCurve = renderIntegrationSubmodule(
-    "icon-motion-curve",
-    "settings.speedCurve",
-    state.iconMotionCurveOpen,
-    renderIconAnimationCurveEditor(settings, { showTitle: false }),
-    (open) => {
-      state.iconMotionCurveOpen = open;
-    },
-  );
-  const colorScale = renderIntegrationSubmodule(
-    "icon-color-scale",
-    "settings.iconHeatColorMode",
-    state.iconColorScaleOpen,
-    renderStatusIconSettings(settings),
-    (open) => {
-      state.iconColorScaleOpen = open;
-    },
-  );
-  const section = el("details", {
-    class: "drawer-section settings-disclosure",
-    open: state.integrationsOpen,
-    dataset: { settingsDisclosure: "integrations" },
-  },
-    el("summary", { class: "settings-disclosure-summary" },
-      el("span", { class: "settings-disclosure-title" }, t("settings.integrations")),
-    ),
-    el("div", { class: "settings-card settings-disclosure-content" },
-      motionCurve,
-      el("div", { class: "settings-divider" }),
-      colorScale,
-      el("div", { class: "settings-divider" }),
-      el("label", { class: "field" },
-        el("span", {}, t("settings.claudeApiMode")),
-        (() => {
-          const s = el("select", { dataset: { setting: "plan_claude_api_mode" } },
-            el("option", { value: "off" }, t("settings.off")),
-            el("option", { value: "env" }, t("settings.envToken")),
-          );
-          s.value = settings.plan_claude_api_mode || "off";
-          return s;
-        })(),
-      ),
-      el("p", { class: "settings-help" }, t("settings.envModeHelp")),
-      el("label", { class: "field" },
-        el("span", {}, t("settings.antigravityBaseUrl")),
-        (() => { const i = el("input", { type: "url", placeholder: "https://127.0.0.1:27015", dataset: { setting: "plan_antigravity_base_url" } }); i.value = settings.plan_antigravity_base_url || ""; return i; })(),
-      ),
-      el("label", { class: "field" },
-        el("span", {}, t("settings.antigravityCsrf")),
-        (() => { const i = el("input", { type: "password", autocomplete: "off", placeholder: settings.plan_antigravity_csrf_token_set ? t("settings.activeToken") : t("settings.manualToken"), dataset: { setting: "plan_antigravity_csrf_token" } }); i.value = ""; return i; })(),
-      ),
-      settings.plan_antigravity_csrf_token_set
-        ? el("button", { type: "button", class: "settings-command-btn", dataset: { action: "clear-antigravity-csrf" } }, t("settings.clearAntigravityCsrf"))
-        : null,
-      el("p", { class: "settings-help" }, t("settings.antigravityManualHelp")),
-      renderSettingsToggle(
-        "plan_antigravity_local_discovery",
-        settings.plan_antigravity_local_discovery !== false,
-        "settings.antigravityDiscovery",
-        "settings.antigravityDiscoveryHelp",
-      ),
-      el("button", { type: "button", class: "settings-command-btn", dataset: { action: "open-diagnostics" } }, t("settings.openDiagnostics")),
-    ),
-  );
-  section.addEventListener("toggle", () => {
-    state.integrationsOpen = section.open;
-  });
-  return section;
 }
 
 function renderThemeSwatchPicker(settings) {
@@ -8360,7 +8143,7 @@ function renderProxySettingsSection() {
   if (document.documentElement?.dataset?.proxyAvailable !== "1") return null;
   const status = document.documentElement?.dataset?.proxyStatus ?? "0";
   const stateLabel = t(`proxy.state.${status}`) || t("proxy.state.0");
-  return el("section", { class: "drawer-section", dataset: { section: "proxy-manager" } },
+  return el("section", { class: "drawer-section settings-group", dataset: { section: "proxy-manager" } },
     el("h3", {}, t("settings.proxy")),
     el("div", { class: "settings-card" },
       el("button", {
@@ -8393,65 +8176,48 @@ function renderProxySettingsSection() {
   );
 }
 
-function renderSettingsDrawer(settings) {
-  if (settings) state.settings = settings;
-  const drawer = document.querySelector('[data-region="settings"]');
-  drawer.innerHTML = "";
-
-  const header = el("div", { class: "settings-header" },
-    el("button", {
-      type: "button",
-      class: "settings-nav-btn",
-      dataset: { action: "close-settings" },
-      title: t("settings.back"),
-      "aria-label": t("settings.back"),
-    }, "‹"),
-    el("strong", {}, t("settings.title")),
-    el("span", {
-      class: `settings-save-status${state.settingsStatus ? "" : " hidden"}`,
-      dataset: { bind: "settings-save-status" },
-    }, state.settingsStatus),
+function renderRefreshIntervalSelect(settings) {
+  const current = Math.max(
+    MIN_REFRESH_SECONDS,
+    Math.min(MAX_REFRESH_SECONDS, Math.trunc(Number(settings?.refresh_seconds) || 300)),
   );
-  drawer.appendChild(header);
+  const values = REFRESH_INTERVAL_OPTIONS.map((item) => item.value);
+  if (!values.includes(current)) {
+    values.push(current);
+    values.sort((a, b) => a - b);
+  }
+  const select = el("select", { dataset: { setting: "refresh_seconds" } },
+    values.map((seconds) => el("option", { value: String(seconds) }, formatRefreshIntervalLabel(seconds))),
+  );
+  select.value = String(current);
+  return select;
+}
 
-  drawer.appendChild(renderStatusBarQuickControls(settings));
-
-  drawer.appendChild(el("section", { class: "drawer-section" },
+function renderAppearanceSection(settings) {
+  const theme = settings.theme || "system";
+  return el("section", { class: "drawer-section settings-group", dataset: { section: "appearance" } },
     el("h3", {}, t("settings.appearance")),
-    el("div", { class: "settings-card appearance-settings-card" },
-      el("label", { class: "field" },
-        el("span", {}, t("settings.appearanceTheme")),
-        (() => {
-          const s = el("select", { dataset: { setting: "theme" } },
-            el("option", { value: "system" }, t("settings.theme.system")),
-            el("option", { value: "light" }, t("settings.theme.light")),
-            el("option", { value: "dark" }, t("settings.theme.dark")),
-          );
-          s.value = settings.theme || "system";
-          return s;
-        })(),
+    el("div", { class: "settings-card settings-group-card appearance-settings-card" },
+      el("div", { class: "settings-control-row" },
+        el("strong", {}, t("settings.appearanceTheme")),
+        el("nav", { class: "segmented compact-segmented theme-segmented", role: "tablist", "aria-label": t("settings.appearanceTheme") },
+          ["system", "light", "dark"].map((value) => el("button", {
+            type: "button",
+            class: "segment",
+            role: "tab",
+            "aria-pressed": theme === value ? "true" : "false",
+            dataset: { setting: "theme", value },
+          }, t(`settings.theme.${value}`))),
+        ),
       ),
-      el("label", { class: "field" },
-        el("span", {}, t("settings.visualDesign")),
-        (() => {
-          const s = el("select", { dataset: { setting: "visual_design" } },
-            VISUAL_DESIGNS.map((design) => el("option", { value: design.value }, visualDesignLabel(design))),
-          );
-          s.value = normalizeVisualDesignId(settings.visual_design, settings.visual_theme);
-          return s;
-        })(),
+      el("div", { class: "settings-divider" }),
+      el("div", { class: "settings-subsection" },
+        el("div", { class: "settings-subhead" },
+          el("span", {}, t("settings.colorTheme")),
+        ),
+        renderThemeSwatchPicker(settings),
       ),
-      el("label", { class: "field" },
-        el("span", {}, t("settings.visualTheme")),
-        (() => {
-          const s = el("select", { dataset: { setting: "visual_theme" } },
-            VISUAL_THEMES.map((theme) => el("option", { value: theme.value }, visualThemeLabel(theme))),
-          );
-          s.value = normalizeVisualThemeId(settings.visual_theme) === "legacy" ? "default" : (settings.visual_theme || "default");
-          return s;
-        })(),
-      ),
-      renderThemeSwatchPicker(settings),
+      el("div", { class: "settings-divider" }),
       el("label", { class: "field" },
         el("span", {}, t("settings.language")),
         (() => {
@@ -8462,25 +8228,28 @@ function renderSettingsDrawer(settings) {
           return s;
         })(),
       ),
+      el("div", { class: "settings-divider" }),
       renderSettingsToggle(
         "home_heatmap_enabled",
         settings.home_heatmap_enabled !== false,
         "settings.dailyHeatmap",
         "settings.dailyHeatmapHelp",
       ),
-      renderStatusIconAnimationSettings(settings),
+    ),
+  );
+}
+
+function renderWindowSyncSection(settings) {
+  return el("section", { class: "drawer-section settings-group", dataset: { section: "window-sync" } },
+    el("h3", {}, t("settings.windowSync")),
+    el("div", { class: "settings-card settings-group-card" },
       renderSettingsToggle(
         "surface_mode",
         surfaceModeKeepsDesktop(settings),
         "settings.keepOnDesktop",
         "settings.keepOnDesktopHelp",
       ),
-      renderSettingsToggle(
-        "launch_at_login",
-        settings.launch_at_login === true,
-        "settings.launchAtLogin",
-        "settings.launchAtLoginHelp",
-      ),
+      el("div", { class: "settings-divider" }),
       renderSettingsToggle(
         "popover_hotkey_enabled",
         settings.popover_hotkey_enabled === true,
@@ -8504,45 +8273,50 @@ function renderSettingsDrawer(settings) {
           })(),
         )
         : null,
-    ),
-  ));
-
-  const statusCard = el("div", { class: "settings-card" },
-    el("div", { class: "settings-options" }, STATUS_BAR_MODES.map((mode) => renderStatusModeOption(settings, mode))),
-    el("div", { class: "settings-divider" }),
-    titleModeIncludesTokens(settings) ? renderTokenMetricPicker(settings) : null,
-    titleModeIncludesPlans(settings) ? renderPlanQuotaPicker(settings) : null,
-    el("div", { class: "settings-preview" },
-      el("span", {}, t("settings.preview")),
-      el("strong", {}, statusPreviewText(settings)),
-    ),
-  );
-  drawer.appendChild(el("section", { class: "drawer-section" },
-    el("h3", {}, t("settings.statusBarDisplay")),
-    statusCard,
-  ));
-
-  drawer.appendChild(renderProviderOrder(settings));
-
-  drawer.appendChild(el("section", { class: "drawer-section" },
-    el("h3", {}, t("settings.data")),
-    el("div", { class: "settings-card" },
+      el("div", { class: "settings-divider" }),
       el("label", { class: "field" },
-        el("span", {}, t("settings.snapshotRefresh")),
-        (() => { const i = el("input", { type: "number", min: MIN_REFRESH_SECONDS, max: MAX_REFRESH_SECONDS, step: 30, dataset: { setting: "refresh_seconds" } }); i.value = settings.refresh_seconds || 300; return i; })(),
+        el("span", {}, t("settings.refreshInterval")),
+        renderRefreshIntervalSelect(settings),
       ),
     ),
-  ));
+  );
+}
+
+function renderSettingsDrawer(settings) {
+  if (settings) state.settings = settings;
+  const drawer = document.querySelector('[data-region="settings"]');
+  drawer.innerHTML = "";
+
+  const header = el("div", { class: "settings-header" },
+    el("button", {
+      type: "button",
+      class: "settings-nav-btn",
+      dataset: { action: "close-settings" },
+      title: t("settings.back"),
+      "aria-label": t("settings.back"),
+    }, "‹"),
+    el("strong", {}, t("settings.title")),
+    el("span", {
+      class: `settings-save-status${state.settingsStatus ? "" : " hidden"}`,
+      dataset: { bind: "settings-save-status" },
+    }, state.settingsStatus),
+  );
+  drawer.appendChild(header);
+
+  drawer.appendChild(renderAppearanceSection(settings));
+  drawer.appendChild(renderStatusBarQuickControls(settings));
+  drawer.appendChild(renderProviderOrder(settings));
+  drawer.appendChild(renderWindowSyncSection(settings));
 
   const proxySection = renderProxySettingsSection();
   if (proxySection) drawer.appendChild(proxySection);
 
-  drawer.appendChild(renderIntegrationsSection(settings));
-
   applyDocumentThemes(settings);
-  document.querySelectorAll('[data-segment]').forEach((btn) => {
+  const activeTitleMode = normalizedTitleMode(settings);
+  const activeWidthMode = settings.width_mode || "short";
+  document.querySelectorAll("[data-segment]").forEach((btn) => {
     const seg = btn.dataset.segment;
-    const target = seg === "title-mode" ? settings.title_mode : settings.width_mode;
+    const target = seg === "title-mode" ? activeTitleMode : activeWidthMode;
     btn.setAttribute("aria-pressed", btn.dataset.value === target ? "true" : "false");
   });
   applySettingsBusyState();
@@ -8577,9 +8351,7 @@ function setDrawerOpen(open) {
   const wasOpen = state.drawerOpen;
   if (open && !wasOpen) {
     state.settingsFocusRestore = document.activeElement;
-    state.integrationsOpen = false;
-    state.iconMotionCurveOpen = false;
-    state.iconColorScaleOpen = false;
+    setPeriodMenuOpen(false);
   }
   state.drawerOpen = open;
   const drawer = document.querySelector('[data-region="settings"]');
@@ -8927,64 +8699,6 @@ function scheduleOpenRefresh(
   }, delay);
 }
 
-function updateIconAnimationPreviewControl() {
-  const button = document.querySelector('[data-action="preview-icon-animation"]');
-  if (!button) return;
-  const active = state.iconAnimationPreviewActive;
-  const busy = state.iconAnimationPreviewBusy || state.settingsSaving;
-  button.textContent = t(active ? "settings.stopPreview" : "settings.previewCurve");
-  button.classList.toggle("is-active", active);
-  button.setAttribute("aria-pressed", active ? "true" : "false");
-  button.toggleAttribute("disabled", busy);
-  if (state.iconAnimationPreviewBusy) {
-    button.setAttribute("aria-busy", "true");
-  } else {
-    button.removeAttribute("aria-busy");
-  }
-}
-
-function clearIconAnimationPreviewTimer() {
-  if (!state.iconAnimationPreviewTimer) return;
-  window.clearTimeout(state.iconAnimationPreviewTimer);
-  state.iconAnimationPreviewTimer = null;
-}
-
-async function setIconAnimationPreview(active) {
-  if (state.iconAnimationPreviewBusy || state.settingsSaving) return false;
-  const previousActive = state.iconAnimationPreviewActive;
-  state.iconAnimationPreviewBusy = true;
-  updateIconAnimationPreviewControl();
-  let ok = false;
-  try {
-    const res = await fetchWithTimeout("./api/icon-animation-preview", {
-      method: active ? "POST" : "DELETE",
-      credentials: "same-origin",
-    }, SETTINGS_TIMEOUT_MS);
-    if (!res.ok) throw statusError("icon animation preview", res.status);
-    const payload = await res.json();
-    state.iconAnimationPreviewActive = Boolean(payload?.active);
-    clearIconAnimationPreviewTimer();
-    if (state.iconAnimationPreviewActive) {
-      const duration = Math.max(1, Number(payload?.duration_ms) || ICON_ANIMATION_PREVIEW_DURATION_MS);
-      state.iconAnimationPreviewTimer = window.setTimeout(() => {
-        state.iconAnimationPreviewTimer = null;
-        state.iconAnimationPreviewActive = false;
-        updateIconAnimationPreviewControl();
-      }, duration);
-    }
-    ok = true;
-  } catch (err) {
-    state.iconAnimationPreviewActive = previousActive;
-    showToast(t("settings.previewUnavailable"), 3000, "error");
-    if (err && err.status) console.warn("icon animation preview failed", err.status);
-    else console.warn("icon animation preview failed");
-  } finally {
-    state.iconAnimationPreviewBusy = false;
-    updateIconAnimationPreviewControl();
-  }
-  return ok;
-}
-
 async function persistSettings(patch) {
   if (!patch || typeof patch !== "object") return false;
   patch = normalizeSettingsPatchForSave(state.settings || {}, patch);
@@ -9082,13 +8796,6 @@ async function persistSettings(patch) {
   return state.settingsSavePromise;
 }
 
-function clearAntigravityCSRF() {
-  return persistSettings({
-    plan_antigravity_csrf_token: "",
-    plan_antigravity_csrf_token_set: false,
-  });
-}
-
 function readSelectMulti(el) {
   return Array.from(el.selectedOptions).map((o) => o.value);
 }
@@ -9096,6 +8803,10 @@ function readSelectMulti(el) {
 function settingsValueFromControl(control) {
   if (control?.dataset?.setting === "surface_mode" && control instanceof HTMLInputElement && control.type === "checkbox") {
     return control.checked ? "desktop_floating" : "popover";
+  }
+  if (control?.dataset?.setting === "refresh_seconds") {
+    const value = Number(control.value);
+    return Number.isFinite(value) ? Math.trunc(value) : 300;
   }
   if (control instanceof HTMLInputElement && control.type === "checkbox") return control.checked;
   if (control instanceof HTMLInputElement && control.type === "number") {
@@ -9121,37 +8832,6 @@ function persistControlSetting(control) {
   if (key === "plan_short_quota") {
     const current = state.settings?.plan_short_selection || { provider: "auto", quota: "auto" };
     return persistSettings({ plan_short_selection: { provider: current.provider || "auto", quota: value } });
-  }
-  if (key === "status_icon_heat_enabled") {
-    if (typeof value !== "boolean") return false;
-    return persistSettings({ status_icon_heat_enabled: value });
-  }
-  if (key === "status_icon_heat_quota_selection") {
-    const rawKey = String(value || "");
-    const next = parseSelectionKey(value);
-    const nextKey = selectionKey(next);
-    if (rawKey !== nextKey) return false;
-    const options = statusIconHeatQuotaOptions(state.snapshot);
-    if (!options.some((option) => selectionKey(option) === nextKey)) return false;
-    return persistSettings({ status_icon_heat_quota_selection: next });
-  }
-  if (key === "status_icon_heat_color_mode") {
-    if (!["theme", "custom"].includes(value)) return false;
-    return persistSettings({ status_icon_heat_color_mode: value });
-  }
-  if (key.startsWith("status_icon_heat_color_")) {
-    const stop = key.slice("status_icon_heat_color_".length);
-    if (!["low", "medium", "high"].includes(stop)) return false;
-    const nextColor = normalizeStatusIconHeatColor(value);
-    if (!nextColor) return false;
-    const scale = statusIconHeatColorScale(state.settings || {});
-    scale[stop] = nextColor;
-    return persistSettings({ status_icon_heat_color_scale: scale });
-  }
-  if (key === "status_icon_animation_enabled" && value === false && state.iconAnimationPreviewActive) {
-    clearIconAnimationPreviewTimer();
-    state.iconAnimationPreviewActive = false;
-    setIconAnimationPreview(false);
   }
   return persistSettings({ [key]: value });
 }
@@ -9180,7 +8860,7 @@ function updateTokenMetricSelection(metric, checked) {
 
 function updatePlanQuotaSelection(key, checked) {
   const combinedMode = state.settings?.title_mode === "combined";
-  let current = titlePlanSelections(state.settings || {});
+  let current = statusPlanPreviewSelections(state.settings || {});
   const tokenModeIncluded = titleModeIncludesTokens(state.settings || {});
   const hasKey = new Set(current.map(selectionKey));
   if (combinedMode && checked) {
@@ -9189,7 +8869,12 @@ function updatePlanQuotaSelection(key, checked) {
     if (current.length >= MAX_LONG_SELECTIONS) return false;
     current = current.concat(parseSelectionKey(key));
   } else if (!checked) {
-    current = current.filter((sel) => selectionKey(sel) !== key);
+    const target = parseSelectionKey(key);
+    current = current.filter((sel) => {
+      if (selectionKey(sel) === key) return false;
+      if (target.provider === "auto" && (sel.provider || "auto") === "auto") return false;
+      return true;
+    });
   }
   if (current.length === 0) {
     if (!tokenModeIncluded) return false;
@@ -9390,6 +9075,7 @@ function markScrollingSurface(surface) {
 function selectDashboardView(view) {
   const panel = document.querySelector(".menubar-panel");
   if (!panel || !["overview", "detail"].includes(view) || panel.dataset.dashboard === view) return;
+  setPeriodMenuOpen(false);
   hideMiniBarTooltip();
   hideHeatmapTooltip();
   panel.dataset.dashboard = view;
@@ -9406,7 +9092,6 @@ function attachHandlers() {
   });
   // Top-level icon buttons.
   document.querySelector('[data-action="settings"]')?.addEventListener("click", () => setDrawerOpen(!state.drawerOpen));
-  document.querySelector('[data-action="copy-screenshot"]')?.addEventListener("click", copyFullScreenshot);
   document.querySelector('[data-action="refresh"]')?.addEventListener("click", () => {
     if (state.inflight || state.settingsSaving) return;
     refreshAndReport().then((ok) => {
@@ -9433,6 +9118,15 @@ function attachHandlers() {
       return;
     }
     hideContextMenu();
+    const periodToggle = target.closest('[data-action="toggle-period-menu"]');
+    if (periodToggle) {
+      event.stopPropagation?.();
+      setPeriodMenuOpen(!state.periodMenuOpen);
+      return;
+    }
+    if (state.periodMenuOpen && !target.closest('[data-region="period-picker"]')) {
+      setPeriodMenuOpen(false);
+    }
     const contextAction = target.closest('[data-action="context-hide-provider"], [data-action="context-reload"], [data-action="context-quit"]');
     if (contextAction?.dataset.action === "context-hide-provider") {
       const provider = state.contextProvider;
@@ -9458,10 +9152,6 @@ function attachHandlers() {
       setDrawerOpen(false);
       return;
     }
-    if (target.dataset.action === "open-diagnostics") {
-      window.open("./diagnostics", "_blank", "noopener");
-      return;
-    }
     const openProxy = target.closest('[data-action="open-proxy-manager"]');
     if (openProxy) {
       if (typeof window.decadeOpenProxyPage === "function") window.decadeOpenProxyPage();
@@ -9472,18 +9162,21 @@ function attachHandlers() {
       const nextTheme = normalizeVisualThemeId(themeSwatch.dataset.visualThemeSwatch);
       const current = normalizeVisualThemeId(state.settings?.visual_theme);
       if (nextTheme === current) return;
-      const select = document.querySelector('[data-setting="visual_theme"]');
-      if (select) select.value = nextTheme;
       persistSettings({ visual_theme: nextTheme });
       return;
     }
-    if (target.dataset.action === "clear-antigravity-csrf") {
-      clearAntigravityCSRF();
+    const themeBtn = target.closest('button[data-setting="theme"]');
+    if (themeBtn) {
+      const nextMode = themeBtn.dataset.value || "system";
+      if (nextMode !== (state.settings?.theme || "system")) {
+        persistSettings({ theme: nextMode });
+      }
       return;
     }
     const dashboardPeriod = target.closest('[data-action="dashboard-period"]');
     if (dashboardPeriod) {
       const next = dashboardPeriod.dataset.value || "week";
+      setPeriodMenuOpen(false);
       selectDashboardPeriod(next);
       return;
     }
@@ -9710,11 +9403,31 @@ function attachHandlers() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       hideContextMenu();
+      if (state.periodMenuOpen) {
+        setPeriodMenuOpen(false, { restoreFocus: true });
+        return;
+      }
       if (state.drawerOpen) setDrawerOpen(false);
       return;
     }
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && target.closest?.('[data-region="period-picker"]')) {
+      event.preventDefault();
+      if (!state.periodMenuOpen) {
+        setPeriodMenuOpen(true);
+      }
+      const options = Array.from(document.querySelectorAll(".period-picker-option"));
+      if (options.length) {
+        const currentIndex = options.indexOf(target);
+        const delta = event.key === "ArrowDown" ? 1 : -1;
+        const nextIndex = currentIndex < 0
+          ? (event.key === "ArrowDown" ? 0 : options.length - 1)
+          : (currentIndex + delta + options.length) % options.length;
+        options[nextIndex]?.focus?.();
+      }
+      return;
+    }
     if (target.dataset.providerDrag && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       moveProviderInSettings(target.dataset.providerDrag, event.key === "ArrowUp" ? "up" : "down");
@@ -9978,14 +9691,7 @@ function stopPopoverTimers() {
     state.heatmapAnimationTimer = null;
   }
   document.documentElement.classList.remove("is-heatmap-animating");
-  clearScreenshotButtonSuccess();
-  if (!state.screenshotTimer) {
-    const screenshotRoot = document.documentElement;
-    delete screenshotRoot.dataset.screenshotting;
-    removeInlineStyleProperty(screenshotRoot.style, "--decade-screenshot-panel-height");
-    removeInlineStyleProperty(screenshotRoot.style, "--decade-screenshot-body-height");
-    document.querySelector('[data-decade-screenshot-clone="1"]')?.remove?.();
-  }
+  setPeriodMenuOpen(false);
   hideToast();
   updateSettingsSaveStatus("");
   if (state.settingsStatusTimer) {
@@ -10060,12 +9766,6 @@ window.addEventListener("decadeSystemThemeChanged", (event) => {
 });
 window.addEventListener("decadeProxyStateChanged", () => {
   if (state.drawerOpen && state.settings) renderSettingsDrawerPreservingPosition(state.settings);
-});
-window.addEventListener("decadeScreenshotCopied", (event) => {
-  finishScreenshotCopy(event?.detail?.ok !== false, {
-    seq: event?.detail?.seq,
-    suppressFeedback: !state.popoverVisible,
-  });
 });
 
 document.addEventListener("DOMContentLoaded", async () => {

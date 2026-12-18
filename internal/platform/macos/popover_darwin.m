@@ -25,7 +25,7 @@
 //     via createWebViewWithConfiguration.
 //   * WKScriptMessageHandler exposes two channels for the embedded HTML:
 //     `decadeResize` (clamped to the current screen) and `decadeAction`
-//     (close, screenshot capture).
+//     (close, first_paint, proxy navigation).
 //
 // Auth model: the Go side passes a process-scoped cookie via
 // decadePopoverConfigure, and we set it on the in-memory WKHTTPCookieStore
@@ -139,8 +139,6 @@ static void DecadeDispatchOnMainSync(dispatch_block_t block) {
 @property (nonatomic, assign) NSUInteger popoverActivationGeneration;
 @property (nonatomic, assign) pid_t openingFrontmostApplicationPID;
 @property (nonatomic, assign) BOOL openingFrontmostActivationPending;
-@property (nonatomic, assign) BOOL screenshotInProgress;
-@property (nonatomic, assign) NSInteger screenshotRequestSeq;
 @property (nonatomic, assign) NSInteger webContentRecoveryAttempts;
 @property (nonatomic, assign) BOOL webContentRecoveryScheduled;
 @property (nonatomic, assign) NSInteger floatingWebContentRecoveryAttempts;
@@ -1472,155 +1470,6 @@ static OSStatus DecadeHotKeyEventHandler(EventHandlerCallRef nextHandler, EventR
     return self.panel;
 }
 
-- (void)dispatchScreenshotResult:(BOOL)ok seq:(NSInteger)seq toWebView:(WKWebView *)web {
-    if (web == nil) return;
-    NSString *script = [NSString stringWithFormat:
-        @"window.dispatchEvent(new CustomEvent('decadeScreenshotCopied', { detail: { ok: %@, seq: %ld } }));",
-        ok ? @"true" : @"false",
-        (long)seq];
-    [web evaluateJavaScript:script completionHandler:nil];
-}
-
-- (void)restoreAfterScreenshotForWebView:(WKWebView *)web oldFrame:(NSRect)oldFrame ok:(BOOL)ok seq:(NSInteger)seq {
-    self.screenshotInProgress = NO;
-    self.screenshotRequestSeq = 0;
-    [web setFrame:oldFrame];
-    __weak typeof(self) weakSelf = self;
-    [web evaluateJavaScript:@"(function(){"
-                         "var root = document.documentElement;"
-                         "delete root.dataset.screenshotting;"
-                         "root.style.removeProperty('--decade-screenshot-panel-height');"
-                         "root.style.removeProperty('--decade-screenshot-body-height');"
-                         "var clone = document.querySelector('[data-decade-screenshot-clone=\"1\"]');"
-                         "if (clone) clone.remove();"
-                         "})();"
-                   completionHandler:^(__unused id result, __unused NSError *error) {
-        __strong typeof(weakSelf) self_ = weakSelf;
-        if (self_ == nil) return;
-        [self_ dispatchScreenshotResult:ok seq:seq toWebView:web];
-    }];
-}
-
-- (BOOL)copyImageToPasteboard:(NSImage *)image {
-    if (image == nil) return NO;
-    CGImageRef cgImage = [image CGImageForProposedRect:NULL context:nil hints:nil];
-    if (cgImage == nil) return NO;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cgImage];
-    NSData *pngData = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    if (pngData.length == 0) return NO;
-    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-    [pasteboard clearContents];
-    BOOL ok = [pasteboard setData:pngData forType:NSPasteboardTypePNG];
-    if (!ok) {
-        ok = [pasteboard writeObjects:@[image]];
-    }
-    return ok;
-}
-
-- (void)copyFullScreenshotToPasteboardForWebView:(WKWebView *)sourceWebView seq:(NSInteger)seq {
-    if (self.screenshotInProgress) {
-        [self dispatchScreenshotResult:NO seq:seq toWebView:sourceWebView];
-        return;
-    }
-    WKWebView *targetWebView = sourceWebView;
-    if (targetWebView == nil) {
-        return;
-    }
-    self.screenshotInProgress = YES;
-    self.screenshotRequestSeq = seq;
-    NSRect oldFrame = targetWebView.frame;
-    NSString *script =
-        @"(function() {"
-        "var root = document.documentElement;"
-        "var oldClone = document.querySelector('[data-decade-screenshot-clone=\"1\"]');"
-        "if (oldClone) oldClone.remove();"
-        "var panel = document.querySelector('.menubar-panel') || document.body;"
-        "var panelRect = panel.getBoundingClientRect();"
-        "var width = Math.ceil(Math.max(panelRect.width, panel.scrollWidth, 372));"
-        "var cloneY = Math.ceil(Math.max(panelRect.height, 600) + 32);"
-        "var clone = panel.cloneNode(true);"
-        "clone.removeAttribute('id');"
-        "clone.dataset.decadeScreenshotClone = '1';"
-        "clone.setAttribute('aria-hidden', 'true');"
-        "if (clone.classList) clone.classList.add('decade-screenshot-clone');"
-        "clone.style.cssText = 'position:absolute;left:0;top:' + cloneY + 'px;width:' + width + 'px;height:auto;max-height:none;overflow:visible;pointer-events:none;transform:none;';"
-        "var cloneBody = clone.querySelector('[data-region=\"body-scroll\"]');"
-        "if (cloneBody) {"
-        "cloneBody.scrollTop = 0;"
-        "cloneBody.scrollLeft = 0;"
-        "cloneBody.style.maxHeight = 'none';"
-        "cloneBody.style.height = 'auto';"
-        "cloneBody.style.overflow = 'visible';"
-        "}"
-        "var cloneDrawer = clone.querySelector('[data-region=\"settings\"]');"
-        "if (clone.classList) clone.classList.remove('is-settings-open');"
-        "if (cloneDrawer) {"
-        "cloneDrawer.classList.add('hidden');"
-        "cloneDrawer.setAttribute('aria-hidden', 'true');"
-        "cloneDrawer.setAttribute('inert', '');"
-        "}"
-        "document.body.appendChild(clone);"
-        "var cloneRect = clone.getBoundingClientRect();"
-        "var drawerHeight = cloneDrawer ? cloneDrawer.scrollHeight : 0;"
-        "var bodyHeight = cloneBody ? cloneBody.scrollHeight : 0;"
-        "var height = Math.ceil(Math.max(clone.scrollHeight, bodyHeight, drawerHeight, 600));"
-        "return { x: Math.floor(cloneRect.left), y: Math.floor(cloneRect.top), width: width, height: height, viewWidth: width, viewHeight: Math.ceil(cloneRect.top + height) };"
-        "})();";
-
-    __weak typeof(self) weakSelf = self;
-    [targetWebView evaluateJavaScript:script completionHandler:^(id result, NSError *error) {
-        __strong typeof(weakSelf) self_ = weakSelf;
-        if (self_ == nil) return;
-        if (error != nil || ![result isKindOfClass:[NSDictionary class]]) {
-            [self_ restoreAfterScreenshotForWebView:targetWebView oldFrame:oldFrame ok:NO seq:seq];
-            return;
-        }
-        NSDictionary *dims = (NSDictionary *)result;
-        CGFloat x = 0.0;
-        CGFloat y = 0.0;
-        CGFloat width = 372.0;
-        CGFloat height = self_.height;
-        CGFloat viewWidth = 372.0;
-        CGFloat viewHeight = self_.height;
-        id xValue = [dims objectForKey:@"x"];
-        id yValue = [dims objectForKey:@"y"];
-        id widthValue = [dims objectForKey:@"width"];
-        id heightValue = [dims objectForKey:@"height"];
-        id viewWidthValue = [dims objectForKey:@"viewWidth"];
-        id viewHeightValue = [dims objectForKey:@"viewHeight"];
-        if ([xValue respondsToSelector:@selector(doubleValue)]) x = [xValue doubleValue];
-        if ([yValue respondsToSelector:@selector(doubleValue)]) y = [yValue doubleValue];
-        if ([widthValue respondsToSelector:@selector(doubleValue)]) width = [widthValue doubleValue];
-        if ([heightValue respondsToSelector:@selector(doubleValue)]) height = [heightValue doubleValue];
-        if ([viewWidthValue respondsToSelector:@selector(doubleValue)]) viewWidth = [viewWidthValue doubleValue];
-        if ([viewHeightValue respondsToSelector:@selector(doubleValue)]) viewHeight = [viewHeightValue doubleValue];
-        viewWidth = MAX(viewWidth, x + width);
-        viewHeight = MAX(viewHeight, y + height);
-        if (x < 0.0 || y < 0.0 || width < 120.0 || height < 120.0 || width > 1200.0 || height > 12000.0 || viewWidth > 2400.0 || viewHeight > 12000.0) {
-            [self_ restoreAfterScreenshotForWebView:targetWebView oldFrame:oldFrame ok:NO seq:seq];
-            return;
-        }
-
-        [targetWebView setFrame:NSMakeRect(0, 0, viewWidth, viewHeight)];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            WKSnapshotConfiguration *snapshotConfig = [[WKSnapshotConfiguration alloc] init];
-            snapshotConfig.rect = NSMakeRect(x, y, width, height);
-            CGFloat scale = 2.0;
-            if (targetWebView.window != nil && targetWebView.window.backingScaleFactor > 0) {
-                scale = targetWebView.window.backingScaleFactor;
-            } else if (NSScreen.mainScreen.backingScaleFactor > 0) {
-                scale = NSScreen.mainScreen.backingScaleFactor;
-            }
-            scale = MIN(MAX(scale, 1.0), 2.0);
-            snapshotConfig.snapshotWidth = @(width * scale);
-            [targetWebView takeSnapshotWithConfiguration:snapshotConfig completionHandler:^(NSImage *image, NSError *snapshotError) {
-                BOOL ok = snapshotError == nil && [self_ copyImageToPasteboard:image];
-                [self_ restoreAfterScreenshotForWebView:targetWebView oldFrame:oldFrame ok:ok seq:seq];
-            }];
-        });
-    }];
-}
-
 #pragma mark - WKNavigationDelegate
 
 - (NSString *)originForURL:(NSURL *)url {
@@ -2079,17 +1928,6 @@ static OSStatus DecadeHotKeyEventHandler(EventHandlerCallRef nextHandler, EventR
         }
         if ([action isEqualToString:@"close"]) {
             [self hide];
-            return;
-        }
-        if ([action hasPrefix:@"copy_full_screenshot"]) {
-            WKWebView *sourceWebView = [self webViewForUserContentController:userContentController];
-            NSInteger seq = 0;
-            NSRange colon = [action rangeOfString:@":"];
-            if (colon.location != NSNotFound && colon.location + 1 < action.length) {
-                NSString *suffix = [action substringFromIndex:(colon.location + 1)];
-                seq = [suffix integerValue];
-            }
-            [self copyFullScreenshotToPasteboardForWebView:sourceWebView seq:seq];
             return;
         }
     }

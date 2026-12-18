@@ -240,3 +240,72 @@ func TestTokenDetailsUseReportedCountsWithoutAddingReasoningTwice(t *testing.T) 
 		t.Fatalf("unexpected token breakdown: %+v", stats)
 	}
 }
+
+func TestAlertsTitleRespectsWarningThresholdAndVisibleProviders(t *testing.T) {
+	t.Parallel()
+	plans := []PlanCard{
+		{
+			Provider: "codex",
+			Status:   "supported",
+			Quotas:   []PlanQuota{{Key: "seven_day", UsedPercent: 75}},
+		},
+		{
+			Provider: "cursor",
+			Status:   "supported",
+			Quotas:   []PlanQuota{{Key: "auto", UsedPercent: 95}},
+		},
+	}
+	var empty analytics.PeriodStats
+
+	got := buildTitle(empty, empty, empty, plans, Settings{
+		"title_mode":        "alerts",
+		"warning_percent":   70,
+		"visible_providers": []any{"codex"},
+	})
+	if got != "1 alerts" {
+		t.Fatalf("alerts title = %q, want 1 alerts", got)
+	}
+
+	got = buildTitle(empty, empty, empty, plans, Settings{
+		"title_mode":        "alerts",
+		"warning_percent":   80,
+		"visible_providers": []any{"codex"},
+	})
+	if got != "✓" {
+		t.Fatalf("alerts title above threshold = %q, want ✓", got)
+	}
+}
+
+func TestNormalizeSettingsStripsObsoleteAndUnimplementedKeys(t *testing.T) {
+	t.Parallel()
+	normalized := normalizeSettings(Settings{
+		"title_mode":                    "tpm",
+		"visual_design":                 "legacy",
+		"launch_at_login":               true,
+		"status_icon_animation_enabled": true,
+		"status_icon_heat_enabled":      true,
+		"plan_claude_api_mode":          "env",
+		"plan_antigravity_base_url":     "https://127.0.0.1:27015",
+		"refresh_seconds":               600,
+	})
+	if normalized["title_mode"] != "token" {
+		t.Fatalf("obsolete tpm mode should normalize to token, got %v", normalized["title_mode"])
+	}
+	if normalized["visual_design"] != "default" {
+		t.Fatalf("visual_design should normalize to default, got %v", normalized["visual_design"])
+	}
+	if normalized["refresh_seconds"] != 600 {
+		t.Fatalf("refresh_seconds = %v, want 600", normalized["refresh_seconds"])
+	}
+	for _, key := range []string{
+		"launch_at_login",
+		"status_icon_animation_enabled",
+		"status_icon_heat_enabled",
+		"plan_claude_api_mode",
+		"plan_antigravity_base_url",
+	} {
+		if _, exists := normalized[key]; exists {
+			t.Fatalf("obsolete key %q should be stripped", key)
+		}
+	}
+}

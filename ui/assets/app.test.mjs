@@ -236,18 +236,14 @@ globalThis.__decadeTest = {
   dashboardPresentationSignature,
   clearAuthRecoveryRefresh,
   clearPopoverActivationFocus,
-  clearAntigravityCSRF,
   contextProviderFromTarget,
   contextMenuAllowed,
   attachHandlers,
   compactLegacyTopModelName,
-  copyFullScreenshot,
   afterNextPaint,
   displayQuotasForPlan,
   fetchSnapshot,
-  finishScreenshotCopy,
-  prepareFullScreenshotCapture,
-  restoreAfterScreenshotCapture,
+  setPeriodMenuOpen,
   applyTestModeQaHooks,
   testModeQaParams,
   formatCurrency,
@@ -326,7 +322,6 @@ globalThis.__decadeTest = {
   showMiniBarTooltip,
   hideMiniBarTooltip,
   renderSettingsDrawer,
-  setIconAnimationPreview,
   settingsControlDraft,
   settingsControlFocusSelector,
   restoreSettingsControlDraft,
@@ -1750,12 +1745,12 @@ test("legacy frontend design keeps selected visual theme effective and selectabl
   api.applyDocumentThemes(settings);
   api.renderSettingsDrawer(settings);
 
-  const visualThemeSelect = findByDataset(drawer, "setting", "visual_theme");
+  const swatch = findByDataset(drawer, "visualThemeSwatch", theme);
   assert.equal(context.document.documentElement.dataset.visualDesign, "legacy");
   assert.equal(context.document.documentElement.dataset.visualTheme, theme);
   assert.equal(effects.dataset.theme, theme);
-  assert.equal(visualThemeSelect?.value, theme);
-  assert.equal(visualThemeSelect?.hasAttribute("disabled"), false);
+  assert.equal(swatch?.getAttribute("aria-pressed"), "true");
+  assert.equal(swatch?.hasAttribute("disabled"), false);
 });
 
 test("switching frontend design persists the selected visual theme", async () => {
@@ -1968,23 +1963,24 @@ test("tokenscope settings CSS uses flat controls and motion hooks", () => {
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-summary { order: 3; }'), "analytics sections should follow Provider quota");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-body {\n  display: flex;\n  flex-direction: column;\n  padding: 14px 15px 15px;'), "default body should match Tokenscope spacing");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-body::-webkit-scrollbar'), "default body should hide WebKit scrollbars");
-  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-header {\n  display: grid;'), "header should reserve space for the Proxy and actions");
+  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-header {\n  display: grid;'), "header should use a grid layout");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .menubar-panel.is-settings-open .menubar-header {\n  display: none;'), "modern settings should replace the dashboard header instead of stacking a second header below it");
-  assert.ok(styles.includes('clamp(140px, calc(100vw - 172px), 186px)'), "period control should stay wide at the native width and shrink safely on narrow views");
+  assert.ok(styles.includes('.period-picker-trigger {'), "period control should use the compact range picker pill");
+  assert.ok(styles.includes('.period-picker-menu {'), "period control should render an elevated floating dropdown menu");
   assert.ok(styles.includes('.dashboard-navigation {\n  grid-column: 1 / -1;'), "navigation should use the full second row");
-  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .header-actions {\n  grid-column: 3;\n  justify-self: end;'), "header actions should occupy the right grid column");
-  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .tokenscope-segmented button {\n  flex: 1 1 auto;\n  overflow: visible;\n  text-overflow: clip;\n  font-size: 10.5px;'), "period labels should receive content-aware space without reducing the font");
-  assert.ok(styles.includes('@media (max-width: 340px)'), "narrow views should reserve enough room for the centered period rail");
+  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .header-actions {\n  grid-column: 2;\n  justify-self: end;'), "header actions should occupy the right grid column");
+  assert.ok(styles.includes('@media (max-width: 340px)'), "narrow views should adjust compact layout spacing");
   assert.ok(styles.includes('.menubar-header { column-gap: 4px; }'), "narrow views should compact toolbar spacing");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .icon-btn[data-action="refresh"].is-loading svg {\n  animation-name: decade-spin-counterclockwise;'), "modern refresh loading motion should follow the counterclockwise arrow");
   assert.ok(styles.includes('@keyframes decade-spin-counterclockwise {\n  to { transform: rotate(-360deg); }'), "counterclockwise refresh keyframes should not change other loading icons");
   assert.ok(styles.includes(".icon-btn svg {\n  width: 14px;\n  height: 14px;\n  flex: 0 0 14px;"), "icon button swaps should keep a stable icon box");
-  assert.ok(styles.includes(".decade-screenshot-clone {\n  height: auto !important;\n  max-height: none !important;\n  overflow: visible !important;"), "full screenshot layout should expand only the offscreen clone");
+  assert.equal(styles.includes(".decade-screenshot-clone"), false, "screenshot clone styles should be removed");
   assert.equal(styles.includes("var(--decade-screenshot-panel-height)"), false, "visible screenshot panel should no longer lock height during capture");
   assert.equal(styles.includes("var(--decade-screenshot-body-height)"), false, "visible screenshot body should no longer lock height during capture");
   assert.equal(styles.includes(':root[data-screenshotting="1"]'), false, "screenshot clone styling should not keep unused screenshot mode selectors");
   assert.equal(styles.includes(':root[data-screenshotting="1"] .menubar-body {\n  max-height: none;'), false, "screenshot mode must not expand the visible scroll body");
-  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .settings-card {\n  gap: 8px;\n  padding: 0;\n  border: 0 !important;\n  border-radius: 0;\n  background: transparent;'), "default settings cards should have no hard panel background");
+  assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .settings-group-card {'), "refactored settings should group sections into clean inset cards");
+  assert.ok(styles.includes('.menubar-preview-bar {'), "refactored settings should include a live menu bar preview banner");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .settings-drawer {\n  gap: 0;\n  padding: 0 15px 14px;\n  background: var(--ts-panel);'), "modern settings should use the same solid panel color as the dashboard");
   assert.ok(styles.includes('background-color: var(--ts-panel) !important;\n  background-image: none !important;'), "visual themes must not restore gradient settings surfaces");
   assert.ok(styles.includes(':root:not([data-visual-design="legacy"]) .segmented {\n  border: 0;'), "modern settings segmented controls should not have hard borders");
@@ -2304,26 +2300,6 @@ test("home heatmap empty source rolling windows return no synthetic days", () =>
   assert.equal(api.normalizeHeatmapDays([], "rolling-180", now).length, 0);
 });
 
-test("clear AntiGravity CSRF sends explicit unset flag", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  context.__savedSettings = null;
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  api.state.settings = { plan_antigravity_csrf_token_set: true };
-  await api.clearAntigravityCSRF();
-  const saved = api.state.__savedSettings;
-  assert.equal(saved.plan_antigravity_csrf_token, "");
-  assert.equal(saved.plan_antigravity_csrf_token_set, false);
-});
-
 test("test snapshot preserves settings after save refresh", async () => {
   const { api, context } = loadApp();
   installRenderNoops(context);
@@ -2339,7 +2315,7 @@ test("test snapshot preserves settings after save refresh", async () => {
   assert.equal(api.state.settings.critical_percent, 85);
 });
 
-test("settings number control persists refresh interval as a number", async () => {
+test("settings select control persists refresh interval as a number", async () => {
   const { api, context } = loadApp();
   installRenderNoops(context);
   vm.runInContext(`
@@ -2352,246 +2328,14 @@ test("settings number control persists refresh interval as a number", async () =
     };
   `, context);
   api.state.settings = { refresh_seconds: 1800, warning_percent: 70, critical_percent: 90 };
-  const input = new context.HTMLInputElement("input");
-  input.type = "number";
-  input.value = "600";
-  input.dataset.setting = "refresh_seconds";
+  const select = new context.HTMLSelectElement("select");
+  select.value = "600";
+  select.dataset.setting = "refresh_seconds";
 
-  await api.persistControlSetting(input);
+  await api.persistControlSetting(select);
 
   assert.equal(api.state.__savedSettings.refresh_seconds, 600);
   assert.equal(api.state.settings.refresh_seconds, 600);
-});
-
-test("stale settings icon heat quota control is ignored", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  api.state.settings = {
-    status_icon_heat_quota_selection: { provider: "codex", quota: "seven_day" },
-  };
-  const select = new context.HTMLSelectElement("select");
-  select.value = "claude_code|seven_day";
-  select.dataset.setting = "status_icon_heat_quota_selection";
-
-  const persisted = await api.persistControlSetting(select);
-
-  assert.equal(persisted, false);
-  assert.equal(api.state.__savedSettings, undefined);
-  assert.equal(
-    JSON.stringify(api.state.settings.status_icon_heat_quota_selection),
-    JSON.stringify({ provider: "codex", quota: "seven_day" }),
-  );
-});
-
-test("integration icon heat controls persist when the selector is valid", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  api.state.settings = {
-    visual_design: "default",
-    status_icon_heat_enabled: true,
-    status_icon_heat_quota_selection: { provider: "auto", quota: "auto" },
-    status_icon_heat_color_mode: "theme",
-    status_icon_heat_color_scale: {
-      low: "#112233",
-      medium: "#445566",
-      high: "#778899",
-    },
-  };
-  api.state.snapshot = {
-    plans: [
-      {
-        provider: "codex",
-        status: "supported",
-        display_name: "Codex",
-        quotas: [
-          { type: "subscription", key: "five_hour", label: "5h", display: "60%" },
-          { type: "subscription", key: "seven_day", label: "7d", display: "23%" },
-        ],
-      },
-    ],
-  };
-
-  const select = new context.HTMLSelectElement("select");
-  select.value = "codex|seven_day";
-  select.dataset.setting = "status_icon_heat_quota_selection";
-  const quotaPersisted = await api.persistControlSetting(select);
-
-  const mode = new context.HTMLSelectElement("select");
-  mode.value = "custom";
-  mode.dataset.setting = "status_icon_heat_color_mode";
-  const modePersisted = await api.persistControlSetting(mode);
-
-  const input = new context.HTMLInputElement("input");
-  input.type = "color";
-  input.value = "#abcdef";
-  input.dataset.setting = "status_icon_heat_color_medium";
-  const colorPersisted = await api.persistControlSetting(input);
-
-  assert.notEqual(quotaPersisted, false);
-  assert.notEqual(modePersisted, false);
-  assert.notEqual(colorPersisted, false);
-  assert.equal(
-    JSON.stringify(api.state.settings.status_icon_heat_quota_selection),
-    JSON.stringify({ provider: "codex", quota: "seven_day" }),
-  );
-  assert.equal(api.state.settings.status_icon_heat_color_mode, "custom");
-  assert.equal(api.state.settings.status_icon_heat_color_scale.medium, "#ABCDEF");
-});
-
-test("integration icon heat invalid values are ignored", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  const palette = {
-    low: "#112233",
-    medium: "#445566",
-    high: "#778899",
-  };
-  api.state.settings = {
-    visual_design: "default",
-    status_icon_heat_enabled: true,
-    status_icon_heat_quota_selection: { provider: "codex", quota: "seven_day" },
-    status_icon_heat_color_mode: "theme",
-    status_icon_heat_color_scale: palette,
-  };
-  api.state.snapshot = {
-    plans: [
-      {
-        provider: "codex",
-        status: "supported",
-        quotas: [{ key: "seven_day", label: "7d" }],
-      },
-    ],
-  };
-
-  const quota = new context.HTMLSelectElement("select");
-  quota.value = "codex|seven_day|extra";
-  quota.dataset.setting = "status_icon_heat_quota_selection";
-  const quotaPersisted = await api.persistControlSetting(quota);
-
-  const mode = new context.HTMLSelectElement("select");
-  mode.value = "rainbow";
-  mode.dataset.setting = "status_icon_heat_color_mode";
-  const modePersisted = await api.persistControlSetting(mode);
-
-  const color = new context.HTMLInputElement("input");
-  color.type = "color";
-  color.value = "red";
-  color.dataset.setting = "status_icon_heat_color_medium";
-  const colorPersisted = await api.persistControlSetting(color);
-
-  const stop = new context.HTMLInputElement("input");
-  stop.type = "color";
-  stop.value = "#abcdef";
-  stop.dataset.setting = "status_icon_heat_color_peak";
-  const stopPersisted = await api.persistControlSetting(stop);
-
-  assert.equal(quotaPersisted, false);
-  assert.equal(modePersisted, false);
-  assert.equal(colorPersisted, false);
-  assert.equal(stopPersisted, false);
-  assert.equal(api.state.__savedSettings, undefined);
-  assert.deepEqual(api.state.settings.status_icon_heat_quota_selection, { provider: "codex", quota: "seven_day" });
-  assert.equal(api.state.settings.status_icon_heat_color_mode, "theme");
-  assert.deepEqual(api.state.settings.status_icon_heat_color_scale, palette);
-});
-
-test("integration icon heat color control persists", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  api.state.settings = {
-    status_icon_heat_enabled: true,
-    status_icon_heat_color_mode: "custom",
-    status_icon_heat_color_scale: {
-      low: "#112233",
-      medium: "#445566",
-      high: "#778899",
-    },
-  };
-  const input = new context.HTMLInputElement("input");
-  input.type = "color";
-  input.value = "#abcdef";
-  input.dataset.setting = "status_icon_heat_color_medium";
-
-  const persisted = await api.persistControlSetting(input);
-
-  assert.notEqual(persisted, false);
-  assert.equal(JSON.stringify(api.state.settings.status_icon_heat_color_scale), JSON.stringify({
-    low: "#112233",
-    medium: "#ABCDEF",
-    high: "#778899",
-  }));
-});
-
-test("integration icon heat mode and toggle controls persist", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  const palette = { low: "#112233", medium: "#445566", high: "#778899" };
-  api.state.settings = {
-    status_icon_heat_enabled: true,
-    status_icon_heat_color_mode: "theme",
-    status_icon_heat_color_scale: palette,
-  };
-  const mode = new context.HTMLSelectElement("select");
-  mode.value = "custom";
-  mode.dataset.setting = "status_icon_heat_color_mode";
-  const modePersisted = await api.persistControlSetting(mode);
-
-  const toggle = new context.HTMLInputElement("input");
-  toggle.type = "checkbox";
-  toggle.checked = false;
-  toggle.dataset.setting = "status_icon_heat_enabled";
-  const togglePersisted = await api.persistControlSetting(toggle);
-
-  assert.notEqual(modePersisted, false);
-  assert.notEqual(togglePersisted, false);
-  assert.equal(api.state.settings.status_icon_heat_color_mode, "custom");
-  assert.equal(api.state.settings.status_icon_heat_enabled, false);
-  assert.equal(JSON.stringify(api.state.settings.status_icon_heat_color_scale), JSON.stringify(palette));
 });
 
 test("settings Enter key persists refresh interval input", async () => {
@@ -2910,19 +2654,24 @@ test("Antigravity's grouped quotas work with weekly and saved model selections",
   assert.equal(api.statusPreviewText(settings), "20%");
 });
 
-test("live TPM and TPS status modes provide compact and exact previews", () => {
+test("status bar modes expose only implemented display options", () => {
   const { api } = loadApp();
-  assert.equal(api.STATUS_BAR_MODES.some((mode) => mode.value === "combined"), true);
-  assert.equal(api.STATUS_BAR_MODES.some((mode) => mode.value === "tpm"), true);
-  assert.equal(api.STATUS_BAR_MODES.some((mode) => mode.value === "tps"), true);
-  assert.equal(api.formatLiveTPMPreview(12_345, "short"), "12.3K TPM");
-  assert.equal(api.formatLiveTPMPreview(12_345, "long"), "12,345 TPM");
-  assert.equal(api.statusPreviewText({ title_mode: "tpm", width_mode: "short" }), "12.3K TPM");
-  assert.equal(api.statusPreviewText({ title_mode: "tpm", width_mode: "long" }), "12,345 TPM");
-  assert.equal(api.formatLiveTPSPreview(12_345.6, "short"), "12.3K TPS");
-  assert.equal(api.formatLiveTPSPreview(12_345.6, "long"), "12,346 TPS");
-  assert.equal(api.statusPreviewText({ title_mode: "tps", width_mode: "short" }), "123 TPS");
-  assert.equal(api.statusPreviewText({ title_mode: "tps", width_mode: "long" }), "123 TPS");
+  assert.equal(
+    JSON.stringify(api.STATUS_BAR_MODES.map((mode) => mode.value)),
+    JSON.stringify(["token", "plan", "combined", "alerts", "icon_only"]),
+  );
+  api.state.snapshot = {
+    tokens: { today: { display: "4.2M" } },
+    plans: [{
+      provider: "codex",
+      display_name: "Codex",
+      status: "supported",
+      quotas: [{ key: "seven_day", used_percent: 82, remaining_percent: 18 }],
+    }],
+  };
+  assert.equal(api.statusPreviewText({ title_mode: "tpm", width_mode: "short", token_short_metric: "today_tokens" }), "4.2M");
+  assert.equal(api.statusPreviewText({ title_mode: "alerts", visible_providers: ["codex"], warning_percent: 70 }), "1 alerts");
+  assert.equal(api.statusPreviewText({ title_mode: "alerts", visible_providers: ["codex"], warning_percent: 90 }), "✓");
 });
 
 test("combined status mode previews token usage and subscription quota together", () => {
@@ -2931,6 +2680,7 @@ test("combined status mode previews token usage and subscription quota together"
     tokens: { today: { display: "16.7M" } },
     plans: [{
       provider: "codex",
+      display_name: "Codex",
       status: "supported",
       quotas: [
         { key: "seven_day", used_percent: 80, remaining_percent: 20 },
@@ -2951,7 +2701,8 @@ test("combined status mode previews token usage and subscription quota together"
   assert.equal(JSON.stringify(api.statusPlanPreviewSelections(settings)), JSON.stringify([
     { provider: "codex", quota: "seven_day" },
   ]));
-  assert.equal(api.statusPreviewText(settings), "1D 16.7M·7d 20%");
+  assert.equal(api.statusPreviewText(settings), "16.7M · 20%");
+  assert.equal(api.statusPreviewText({ ...settings, plan_title_show_provider: true }), "16.7M · Codex 20%");
 });
 
 test("combined status mode hides the ineffective width selector", () => {
@@ -3302,13 +3053,13 @@ test("provider list omits aggregate other tools from quota rows", () => {
   context.document.querySelector = (selector) => selector === '[data-region="providers"]' ? region : new FakeElement();
   api.state.settings = {
     plan_value_semantics: "used",
-    visible_providers: ["claude_code_api"],
-    provider_order: ["claude_code_api"],
+    visible_providers: ["claude_code"],
+    provider_order: ["claude_code"],
   };
 
   api.renderProviders([{
-    provider: "claude_code_api",
-    display_name: "Claude Code (API)",
+    provider: "claude_code",
+    display_name: "Claude Code",
     status: "unsupported_api_key",
     today_tokens: { tokens: 3000000, display: "3.0M", cost_display: "$3.00" },
     quotas: [],
@@ -3322,7 +3073,7 @@ test("provider list omits aggregate other tools from quota rows", () => {
   assert.equal(region.classList.contains("hidden"), false);
   assert.equal(findByClass(region, "provider-section-head") !== null, true);
   assert.equal(findByClass(region, "provider-other-tools") !== null, false);
-  assert.ok(text.includes("Claude Code (API)"), text);
+  assert.ok(text.includes("Claude Code"), text);
   assert.equal(text.includes("3.0M"), false, text);
   assert.equal(text.includes("Other tools"), false, text);
   assert.equal(text.includes("200k"), false, text);
@@ -3544,80 +3295,6 @@ test("icon animation editor maps TPM logarithmically and formats large ticks", (
   assert.equal(api.formatIconAnimationTPM(100_000), "100K");
   assert.equal(api.formatIconAnimationTPM(3_000_000), "3M");
   assert.equal(api.formatIconAnimationTPM(10_000_000), "10M");
-});
-
-test("status icon motion is a primary switch while integration editors stay collapsed", () => {
-  const enabledApp = loadApp();
-  const enabledDrawer = new FakeElement("section");
-  enabledApp.context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? enabledDrawer : new FakeElement();
-  const settings = {
-    theme: "dark",
-    visual_theme: "default",
-    language: "en",
-    title_mode: "token",
-    width_mode: "short",
-    token_short_metric: "today_tokens",
-    token_long_metrics: ["today_tokens"],
-    provider_order: ["claude_code", "codex", "antigravity"],
-    visible_providers: ["claude_code", "codex", "antigravity"],
-    refresh_seconds: 300,
-    warning_percent: 70,
-    critical_percent: 90,
-    status_icon_animation_enabled: true,
-    status_icon_animation_curve: enabledApp.api.defaultIconAnimationCurve(),
-  };
-  enabledApp.api.renderSettingsDrawer(settings);
-  const integrations = findByDataset(enabledDrawer, "settingsDisclosure", "integrations");
-  assert.ok(integrations);
-  assert.equal(integrations.hasAttribute("open"), false);
-  const toggle = findByDataset(enabledDrawer, "setting", "status_icon_animation_enabled");
-  assert.ok(toggle);
-  assert.equal(findByDataset(integrations, "setting", "status_icon_animation_enabled"), null);
-  assert.equal(findByDataset(findByClass(enabledDrawer, "appearance-settings-card"), "setting", "status_icon_animation_enabled"), toggle);
-  assert.equal(toggle.hasAttribute("checked"), true);
-  const curveDisclosure = findByDataset(integrations, "settingsSubDisclosure", "icon-motion-curve");
-  const colorDisclosure = findByDataset(integrations, "settingsSubDisclosure", "icon-color-scale");
-  assert.ok(curveDisclosure);
-  assert.ok(colorDisclosure);
-  assert.equal(curveDisclosure.hasAttribute("open"), false);
-  assert.equal(colorDisclosure.hasAttribute("open"), false);
-  assert.ok(findByDataset(enabledDrawer, "region", "icon-animation-curve"));
-  assert.equal(findAllByDataset(enabledDrawer, "curvePointIndex").length, 5);
-  assert.ok(findByDataset(enabledDrawer, "action", "preview-icon-animation"));
-  assert.ok(collectText(enabledDrawer).includes("TPM → FPS curve"));
-  assert.ok(collectText(enabledDrawer).includes("Adjust five points."));
-
-  const disabledApp = loadApp();
-  const disabledDrawer = new FakeElement("section");
-  disabledApp.context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? disabledDrawer : new FakeElement();
-  disabledApp.api.renderSettingsDrawer({ ...settings, status_icon_animation_enabled: false });
-  assert.ok(findByDataset(disabledDrawer, "setting", "status_icon_animation_enabled"));
-  assert.ok(findByDataset(disabledDrawer, "region", "icon-animation-curve"));
-});
-
-test("icon animation preview toggles a temporary native sweep", async () => {
-  const { api, context, timers } = loadApp();
-  const calls = [];
-  context.fetch = async (url, options = {}) => {
-    calls.push({ url, options });
-    const active = options.method === "POST";
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ active, duration_ms: active ? 12_000 : 0 }),
-    };
-  };
-
-  assert.equal(await api.setIconAnimationPreview(true), true);
-  assert.equal(calls[0].url, "./api/icon-animation-preview");
-  assert.equal(calls[0].options.method, "POST");
-  assert.equal(calls[0].options.credentials, "same-origin");
-  assert.equal(api.state.iconAnimationPreviewActive, true);
-  assert.ok(timers.some((timer) => timer.delay === 12_000));
-
-  assert.equal(await api.setIconAnimationPreview(false), true);
-  assert.equal(calls[1].options.method, "DELETE");
-  assert.equal(api.state.iconAnimationPreviewActive, false);
 });
 
 test("usage split renders cached and new tokens", () => {
@@ -4959,8 +4636,10 @@ test("missing analytics periods stay selectable and schedule bounded retry", () 
   assert.equal(api.state.dashboardPeriod, "month");
   assert.equal(api.dashboardPeriodMissing(snapshot, "month"), true);
   assert.equal(api.dashboardPeriodPending(snapshot, "month"), true);
-  const tabs = api.renderDashboardPeriodTabs(snapshot);
-  const buttons = tabs.children;
+  const picker = api.renderDashboardPeriodTabs(snapshot);
+  const trigger = findByClass(picker, "period-picker-trigger");
+  const buttons = collectByClass(picker, "period-picker-option");
+  assert.equal(trigger.classList.contains("is-pending"), true);
   assert.equal(buttons[0].hasAttribute("disabled"), false);
   assert.equal(buttons[1].hasAttribute("disabled"), false);
   assert.equal(buttons[2].hasAttribute("disabled"), false);
@@ -5538,8 +5217,10 @@ test("legacy tokens strip keeps classic cells without Tokenscope hero", () => {
 test("localized dashboard labels use current language", () => {
   const { api, context } = loadApp();
   api.state.settings = { language: "zh" };
-  const tabs = api.renderDashboardPeriodTabs();
-  assert.equal(tabs.attributes.get("aria-label"), "用量周期");
+  const picker = api.renderDashboardPeriodTabs();
+  const menu = findByClass(picker, "period-picker-menu");
+  assert.equal(menu?.attributes.get("aria-label"), "用量周期");
+  assert.ok(collectText(findByClass(picker, "period-picker-trigger")).includes("近 7 天"));
   const cost = api.renderCostDonut([]);
   assert.ok(collectText(cost).includes("按模型统计费用"), collectText(cost));
   api.state.dashboardPeriod = "week";
@@ -5639,7 +5320,7 @@ test("tokenscope locale patches avoid English fallback in public languages", () 
   }
 });
 
-test("settings drawer renders AntiGravity manual controls and diagnostics command", () => {
+test("refactored settings drawer exposes only implemented grouped settings", () => {
   const { api, context } = loadApp();
   const drawer = new FakeElement("section");
   context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? drawer : new FakeElement();
@@ -5655,66 +5336,63 @@ test("settings drawer renders AntiGravity manual controls and diagnostics comman
     refresh_seconds: 300,
     warning_percent: 68,
     critical_percent: 92,
-    plan_claude_api_mode: "off",
-    plan_antigravity_base_url: "https://127.0.0.1:27015",
-    plan_antigravity_csrf_token_set: true,
-    plan_antigravity_local_discovery: true,
-    status_icon_animation_enabled: false,
     surface_mode: "desktop_floating",
-    launch_at_login: true,
+    popover_hotkey_enabled: true,
+    popover_hotkey: "Cmd+Shift+K",
   };
   api.renderSettingsDrawer(settings);
   const text = collectText(drawer);
-  assert.ok(text.includes("AntiGravity base URL"), text);
-  assert.ok(text.includes("AntiGravity CSRF"), text);
-  assert.ok(text.includes("Clear AntiGravity CSRF"), text);
-  assert.ok(text.includes("Open diagnostics"), text);
-  assert.ok(text.includes("Claude API mode"), text);
-  assert.ok(text.includes("Status Icon Motion"), text);
+  assert.ok(text.includes("Appearance"), text);
+  assert.ok(text.includes("Status Bar"), text);
+  assert.ok(text.includes("Provider Quota"), text);
+  assert.ok(text.includes("Window & Refresh"), text);
   assert.ok(text.includes("Keep on desktop"), text);
-  assert.ok(text.includes("Launch at login"), text);
-  assert.equal(text.includes("System follows macOS appearance"), false, text);
-  assert.equal(text.includes("The header refresh button reports local usage"), false, text);
-  assert.equal(findByDataset(drawer, "setting", "plan_antigravity_base_url")?.attributes.get("type"), "url");
-  assert.equal(findByDataset(drawer, "setting", "plan_antigravity_csrf_token")?.attributes.get("type"), "password");
+  // Dead / unimplemented settings must be completely absent
+  assert.equal(text.includes("Launch at login"), false, text);
+  assert.equal(text.includes("Status Icon Motion"), false, text);
+  assert.equal(text.includes("TPM → FPS curve"), false, text);
+  assert.equal(text.includes("Color icon by quota"), false, text);
+  assert.equal(text.includes("Claude API mode"), false, text);
+  assert.equal(text.includes("AntiGravity base URL"), false, text);
+  assert.equal(text.includes("AntiGravity CSRF"), false, text);
+  assert.equal(text.includes("Open diagnostics"), false, text);
+  assert.equal(text.includes("Frontend style"), false, text);
+  assert.equal(text.includes("Claude Code (API)"), false, text);
+  assert.equal(findByDataset(drawer, "settingsDisclosure", "integrations"), null);
+  assert.equal(findByDataset(drawer, "setting", "launch_at_login"), null);
+  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled"), null);
+  assert.equal(findByDataset(drawer, "setting", "status_icon_heat_enabled"), null);
+  assert.equal(findByDataset(drawer, "setting", "plan_claude_api_mode"), null);
+  assert.equal(findByDataset(drawer, "setting", "plan_antigravity_base_url"), null);
+  assert.equal(findByDataset(drawer, "setting", "plan_antigravity_csrf_token"), null);
+  assert.equal(findByDataset(drawer, "setting", "visual_design"), null);
+  assert.equal(findByDataset(drawer, "action", "open-diagnostics"), null);
+
   assert.equal(findByDataset(drawer, "setting", "home_heatmap_enabled")?.className.includes("settings-switch"), true);
-  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled")?.className.includes("settings-switch"), true);
   assert.equal(findByDataset(drawer, "setting", "surface_mode")?.className.includes("settings-switch"), true);
-  assert.equal(findByDataset(drawer, "setting", "launch_at_login")?.className.includes("settings-switch"), true);
-  assert.equal(findByDataset(drawer, "setting", "plan_antigravity_local_discovery")?.className.includes("settings-switch"), true);
+  assert.equal(findByDataset(drawer, "setting", "popover_hotkey_enabled")?.className.includes("settings-switch"), true);
+  assert.equal(findByDataset(drawer, "setting", "popover_hotkey")?.value, "Cmd+Shift+K");
   const appearanceCard = findByClass(drawer, "appearance-settings-card");
   assert.ok(appearanceCard);
   assert.ok(findByDataset(appearanceCard, "setting", "theme"));
-  assert.ok(findByDataset(appearanceCard, "setting", "visual_design"));
-  assert.ok(findByDataset(appearanceCard, "setting", "visual_theme"));
   assert.ok(findByDataset(appearanceCard, "setting", "language"));
-  assert.ok(findByDataset(appearanceCard, "setting", "status_icon_animation_enabled"));
-  assert.ok(findByDataset(appearanceCard, "setting", "launch_at_login"));
-  const activeStatusOption = findByDataset(drawer, "statusMode", "plan");
-  assert.ok(activeStatusOption?.classList.contains("is-active"));
-  assert.ok(findByClass(activeStatusOption, "settings-radio"));
+  assert.equal(collectByClass(appearanceCard, "theme-swatch-btn").length, api.VISUAL_THEMES.length);
+  assert.ok(findByClass(drawer, "menubar-preview-bar"));
   assert.equal(findByDataset(drawer, "role", "status-plan-quota")?.className.includes("settings-choice-input"), true);
   assert.ok(findByClass(drawer, "quota-semantics-row"));
-  const integrations = findByDataset(drawer, "settingsDisclosure", "integrations");
-  assert.equal(integrations?.tagName, "DETAILS");
-  assert.equal(integrations?.hasAttribute("open"), false);
-  assert.equal(findByDataset(integrations, "setting", "status_icon_animation_enabled"), null);
-  assert.equal(findByDataset(integrations, "settingsSubDisclosure", "icon-motion-curve")?.hasAttribute("open"), false);
-  assert.equal(findByDataset(integrations, "settingsSubDisclosure", "icon-color-scale")?.hasAttribute("open"), false);
-  const providerRow = collectByDataset(drawer, "providerOrderRow")[0];
-  assert.equal(providerRow?.attributes.get("draggable"), "true");
-  assert.equal(providerRow?.dataset.providerDrag, providerRow?.dataset.providerOrderRow);
-  assert.equal(findByClass(providerRow, "provider-drag-handle")?.hasAttribute("draggable"), false);
-  assert.equal(findByDataset(drawer, "setting", "refresh_seconds")?.attributes.get("max"), "86400");
-  assert.ok(findByDataset(drawer, "action", "open-diagnostics"));
-  assert.ok(findByDataset(drawer, "action", "clear-antigravity-csrf"));
+  const providerRows = collectByDataset(drawer, "providerOrderRow");
+  assert.equal(providerRows.length, 6);
+  assert.equal(providerRows[0]?.attributes.get("draggable"), "true");
+  assert.equal(providerRows[0]?.dataset.providerDrag, providerRows[0]?.dataset.providerOrderRow);
+  assert.equal(findByClass(providerRows[0], "provider-drag-handle")?.hasAttribute("draggable"), false);
+  const refreshSelect = findByDataset(drawer, "setting", "refresh_seconds");
+  assert.equal(refreshSelect?.tagName, "SELECT");
+  assert.equal(refreshSelect?.value, "300");
 
-  api.state.integrationsOpen = true;
   api.renderSettingsDrawer(Object.assign({}, settings, {
     title_mode: "token",
     token_long_metrics: ["today_tokens"],
   }));
-  assert.equal(findByDataset(drawer, "settingsDisclosure", "integrations")?.hasAttribute("open"), true);
   assert.equal(findByDataset(drawer, "role", "status-token-metric")?.className.includes("settings-choice-input"), true);
 
   const surfaceControl = new FakeElement("input");
@@ -5724,157 +5402,6 @@ test("settings drawer renders AntiGravity manual controls and diagnostics comman
   assert.equal(api.settingsValueFromControl(surfaceControl), "desktop_floating");
   surfaceControl.checked = false;
   assert.equal(api.settingsValueFromControl(surfaceControl), "popover");
-});
-
-test("integration color scale uses the available icon heat quota", () => {
-  const { api, context } = loadApp();
-  const drawer = new FakeElement("section");
-  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? drawer : new FakeElement();
-  api.state.snapshot = {
-    plans: [{
-      provider: "codex",
-      display_name: "Codex",
-      status: "supported",
-      quotas: [{ key: "seven_day", label: "Weekly", used_percent: 35 }],
-    }],
-  };
-  const settings = {
-    visual_theme: "default",
-    title_mode: "token",
-    width_mode: "short",
-    token_short_metric: "today_tokens",
-    token_long_metrics: ["today_tokens"],
-    status_icon_heat_quota_selection: { provider: "codex", quota: "seven_day" },
-    provider_order: ["codex"],
-    visible_providers: ["codex"],
-    refresh_seconds: 300,
-    warning_percent: 70,
-    critical_percent: 90,
-  };
-
-  api.renderSettingsDrawer(settings);
-
-  const text = collectText(drawer);
-  const quotaSelection = findByDataset(drawer, "setting", "status_icon_heat_quota_selection");
-  assert.ok(quotaSelection);
-  assert.equal(quotaSelection.value, "codex|seven_day");
-  assert.equal(text.includes("Icon heat quota"), true, text);
-  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled")?.className.includes("settings-switch"), true);
-  assert.equal(JSON.stringify(api.state.settings.status_icon_heat_quota_selection), JSON.stringify({ provider: "codex", quota: "seven_day" }));
-});
-
-test("disabled quota color keeps its settings controls available", () => {
-  const { api, context } = loadApp();
-  const drawer = new FakeElement("section");
-  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? drawer : new FakeElement();
-  const settings = {
-    theme: "dark",
-    visual_theme: "default",
-    title_mode: "token",
-    width_mode: "short",
-    token_short_metric: "today_tokens",
-    token_long_metrics: ["today_tokens"],
-    status_icon_heat_enabled: false,
-    status_icon_heat_color_mode: "theme",
-    status_icon_heat_quota_selection: { provider: "auto", quota: "auto" },
-    status_icon_animation_enabled: true,
-    provider_order: ["claude_code", "codex", "antigravity"],
-    visible_providers: ["claude_code", "codex", "antigravity"],
-    refresh_seconds: 300,
-    warning_percent: 70,
-    critical_percent: 90,
-  };
-
-  api.renderSettingsDrawer(settings);
-
-  const toggle = findByDataset(drawer, "setting", "status_icon_animation_enabled");
-  assert.ok(toggle, "expected icon animation toggle");
-  assert.equal(toggle.hasAttribute("checked"), true);
-  assert.equal(toggle.hasAttribute("disabled"), false);
-  assert.equal(toggle.className.includes("settings-switch"), true);
-  const colorMode = findByDataset(drawer, "setting", "status_icon_heat_color_mode");
-  assert.ok(colorMode);
-  assert.equal(colorMode.hasAttribute("disabled"), true);
-  assert.ok(findByClass(drawer, "status-icon-heat-dependent"));
-  const text = collectText(drawer);
-  assert.ok(text.includes("Status Icon Motion"), text);
-  assert.ok(text.includes("Speed follows live TPM."), text);
-
-  settings.status_icon_animation_enabled = false;
-  const offDrawer = new FakeElement("section");
-  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? offDrawer : new FakeElement();
-  api.renderSettingsDrawer(settings);
-  assert.equal(findByDataset(offDrawer, "setting", "status_icon_animation_enabled")?.hasAttribute("checked"), false);
-
-  // Settings saved before this toggle existed have no key at all; the popover
-  // must read that as animation off, matching the Go-side opt-in default.
-  delete settings.status_icon_animation_enabled;
-  const legacyDrawer = new FakeElement("section");
-  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? legacyDrawer : new FakeElement();
-  api.renderSettingsDrawer(settings);
-  assert.equal(findByDataset(legacyDrawer, "setting", "status_icon_animation_enabled")?.hasAttribute("checked"), false);
-});
-
-test("icon animation toggle persists through the generic checkbox path", async () => {
-  const { api, context } = loadApp();
-  installRenderNoops(context);
-  vm.runInContext(`
-    fetchWithTimeout = async (_, opts) => {
-      if (opts && opts.body) {
-        state.__savedSettings = JSON.parse(opts.body);
-        return { ok: true, json: async () => state.__savedSettings };
-      }
-      return { ok: true, json: async () => ({ generated_at: new Date().toISOString(), settings: state.settings, plans: [] }) };
-    };
-  `, context);
-  api.state.settings = {
-    schema_version: 11,
-    status_icon_heat_enabled: true,
-    status_icon_animation_enabled: true,
-  };
-  const toggle = new context.HTMLInputElement("input");
-  toggle.type = "checkbox";
-  toggle.checked = false;
-  toggle.dataset.setting = "status_icon_animation_enabled";
-
-  await api.persistControlSetting(toggle);
-
-  assert.equal(api.state.__savedSettings.status_icon_animation_enabled, false);
-  // The PUT carries the whole object, so the stored schema version rides along
-  // and the backend can tell a deliberate opt-out from a pre-toggle file.
-  assert.equal(api.state.__savedSettings.schema_version, 11);
-  assert.equal(api.state.__savedSettings.status_icon_heat_enabled, true);
-});
-
-test("legacy settings drawer preserves an unavailable icon heat quota as a disabled fallback", () => {
-  const { api, context } = loadApp();
-  const drawer = new FakeElement("section");
-  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? drawer : new FakeElement();
-  const settings = {
-    visual_theme: "legacy",
-    title_mode: "token",
-    width_mode: "short",
-    token_short_metric: "today_tokens",
-    token_long_metrics: ["today_tokens"],
-    status_icon_heat_quota_selection: { provider: "codex", quota: "code_review" },
-    provider_order: ["codex"],
-    visible_providers: ["codex"],
-    refresh_seconds: 300,
-    warning_percent: 70,
-    critical_percent: 90,
-  };
-
-  api.renderSettingsDrawer(settings);
-
-  const text = collectText(drawer);
-  const quotaSelect = findByDataset(drawer, "setting", "status_icon_heat_quota_selection");
-  assert.equal(quotaSelect?.value, "codex|code_review");
-  const unavailable = quotaSelect?.children.find((option) => option.attributes.get("value") === "codex|code_review");
-  assert.equal(unavailable?.hasAttribute("disabled"), true);
-  assert.equal(text.includes("Icon heat quota"), true, text);
-  assert.equal(text.includes("unavailable; using Auto"), true, text);
-  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled")?.className.includes("settings-switch"), true);
-  assert.equal(JSON.stringify(api.state.settings.status_icon_heat_quota_selection), JSON.stringify({ provider: "codex", quota: "code_review" }));
 });
 
 test("settings drawer renders language selector and localized labels", () => {
@@ -5895,26 +5422,27 @@ test("settings drawer renders language selector and localized labels", () => {
     refresh_seconds: 300,
     warning_percent: 70,
     critical_percent: 90,
-    plan_claude_api_mode: "off",
-    plan_antigravity_local_discovery: true,
     home_heatmap_enabled: true,
   };
   api.renderSettingsDrawer(settings);
 
   const text = collectText(drawer);
   assert.ok(text.includes("外观"), text);
+  assert.ok(text.includes("配色主题"), text);
   assert.ok(text.includes("语言"), text);
-  assert.ok(text.includes("界面样式"), text);
-  assert.ok(text.includes("菜单栏显示"), text);
-  assert.ok(text.includes("菜单栏图标动态"), text);
-  assert.ok(text.includes("多提供方"), text);
+  assert.ok(text.includes("菜单栏"), text);
+  assert.ok(text.includes("窗口与刷新"), text);
+  assert.ok(text.includes("自动刷新"), text);
   assert.ok(text.includes("ChatGPT 订阅"), text);
   assert.ok(text.includes("默认隐藏"), text);
   assert.ok(text.includes("显示数值"), text);
+  assert.ok(text.includes("警告 (%)"), text);
+  assert.ok(text.includes("严重 (%)"), text);
   assert.equal(text.includes("外观模式可跟随 macOS"), false, text);
   assert.equal(text.includes("顶部刷新按钮会在后台上报本地用量"), false, text);
-  assert.ok(text.includes("已用警告"), text);
   assert.equal(text.includes("告警颜色始终按已用额度计算"), false, text);
+  assert.equal(text.includes("菜单栏图标动态"), false, text);
+  assert.equal(text.includes("登录启动"), false, text);
   assert.ok(text.includes("繁體中文"), text);
   assert.ok(text.includes("한국어"), text);
   assert.ok(text.includes("Español"), text);
@@ -5922,7 +5450,7 @@ test("settings drawer renders language selector and localized labels", () => {
   assert.equal(text.includes("ChatGPT subscription"), false, text);
   assert.equal(text.includes("Status Bar Display"), false, text);
   assert.equal(findByDataset(drawer, "setting", "home_heatmap_enabled")?.className.includes("settings-switch"), true);
-  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled")?.className.includes("settings-switch"), true);
+  assert.equal(findByDataset(drawer, "setting", "status_icon_animation_enabled"), null);
   assert.equal(findByDataset(drawer, "setting", "surface_mode")?.className.includes("settings-switch"), true);
   assert.equal(findByDataset(drawer, "setting", "language")?.value, "zh");
   assert.equal(api.languageId({ language: "jp" }), "ja");
@@ -5967,139 +5495,62 @@ test("opening settings from scrolled home resets the body scroll", () => {
   assert.equal(button.attributes.get("aria-pressed"), "true");
 });
 
-test("copy full screenshot keeps the visible surface in place while busy", () => {
-  const { api, context, timers } = loadApp();
-  const body = new FakeElement("div");
-  body.className = "menubar-body";
-  body.dataset.region = "body-scroll";
-  body.scrollTop = 360;
-  body.scrollLeft = 18;
-  const drawer = new FakeElement("section");
-  drawer.className = "settings-drawer";
-  drawer.dataset.region = "settings";
-  drawer.scrollTop = 240;
-  drawer.scrollLeft = 7;
-  const panel = new FakeElement("section");
-  panel.className = "menubar-panel is-settings-open";
-  const settingsButton = new FakeElement("button");
-  settingsButton.dataset.action = "settings";
-  settingsButton.setAttribute("aria-pressed", "true");
-  const screenshotButton = new FakeElement("button");
-  screenshotButton.dataset.action = "copy-screenshot";
-  const toast = new FakeElement("div");
-  toast.dataset.region = "toast";
-  toast.className = "settings-toast hidden";
-  const actions = [];
-  context.window.webkit = {
-    messageHandlers: {
-      decadeAction: {
-        postMessage: (message) => actions.push(message),
+test("screenshot feature is removed from the header and native popover bridge", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const nativeSource = readFileSync(new URL("../../internal/platform/macos/popover_darwin.m", import.meta.url), "utf8");
+  assert.equal(html.includes('data-action="copy-screenshot"'), false, "header should not include screenshot button");
+  assert.equal(nativeSource.includes("copy_full_screenshot"), false, "native bridge should not keep screenshot capture code");
+});
+
+test("period picker shows live token previews and toggles open/closed cleanly", () => {
+  const { api, context, documentListeners } = loadApp();
+  const snapshot = {
+    analytics: {
+      periods: {
+        day: { stats: { token_display: "12.4M", tokens: 12_400_000 } },
+        week: { stats: { token_display: "489.0M", tokens: 489_000_000 } },
+        month: { stats: { token_display: "1.2B", tokens: 1_200_000_000 } },
+        all: { stats: { token_display: "3.8B", tokens: 3_800_000_000 } },
       },
     },
   };
+  api.state.settings = { language: "zh" };
+  api.state.snapshot = snapshot;
+  api.state.dashboardPeriod = "week";
+
+  const picker = api.renderDashboardPeriodTabs(snapshot);
+  const trigger = findByClass(picker, "period-picker-trigger");
+  const menu = findByClass(picker, "period-picker-menu");
+  const options = collectByClass(picker, "period-picker-option");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(menu.classList.contains("hidden"), true);
+  assert.ok(collectText(trigger).includes("近 7 天"), collectText(trigger));
+  assert.equal(options.length, 4);
+  assert.ok(collectText(options[0]).includes("今日") && collectText(options[0]).includes("12.4M"));
+  assert.ok(collectText(options[1]).includes("近 7 天") && collectText(options[1]).includes("489.0M"));
+  assert.ok(collectText(options[2]).includes("近 30 天") && collectText(options[2]).includes("1.2B"));
+  assert.ok(collectText(options[3]).includes("全部时间") && collectText(options[3]).includes("3.8B"));
+
   context.document.querySelector = (selector) => {
-    if (selector === '[data-region="body-scroll"]') return body;
-    if (selector === '[data-region="settings"]') return drawer;
-    if (selector === ".menubar-panel") return panel;
-    if (selector === '[data-action="settings"]') return settingsButton;
-    if (selector === '[data-action="copy-screenshot"]') return screenshotButton;
-    if (selector === '[data-region="toast"]') return toast;
+    if (selector === '[data-region="period-picker"]') return picker;
     return null;
   };
-  api.state.drawerOpen = true;
-  api.state.integrationsOpen = true;
-  api.state.iconMotionCurveOpen = true;
-  api.state.iconColorScaleOpen = true;
-  api.state.popoverVisible = true;
+  picker.querySelector = (selector) => {
+    if (selector === '[data-action="toggle-period-menu"]') return trigger;
+    if (selector === ".period-picker-menu") return menu;
+    return null;
+  };
 
-  api.copyFullScreenshot();
-  api.copyFullScreenshot();
+  api.setPeriodMenuOpen(true);
+  assert.equal(api.state.periodMenuOpen, true);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(menu.classList.contains("hidden"), false);
 
-  assert.equal(JSON.stringify(actions), JSON.stringify([{ action: "copy_full_screenshot:1" }]));
-  assert.equal(api.state.drawerOpen, true);
-  assert.equal(body.scrollTop, 360);
-  assert.equal(body.scrollLeft, 18);
-  assert.equal(drawer.scrollTop, 240);
-  assert.equal(drawer.scrollLeft, 7);
-  assert.equal(drawer.classList.contains("hidden"), false);
-  assert.equal(panel.classList.contains("is-settings-open"), true);
-  assert.equal(settingsButton.attributes.get("aria-pressed"), "true");
-  assert.equal(screenshotButton.classList.contains("is-loading"), true);
-  assert.equal(screenshotButton.attributes.get("aria-busy"), "true");
-  assert.equal(screenshotButton.hasAttribute("disabled"), true);
-  assert.equal(api.state.screenshotRestore.integrationsOpen, true);
-  assert.equal(api.state.screenshotRestore.iconMotionCurveOpen, true);
-  assert.equal(api.state.screenshotRestore.iconColorScaleOpen, true);
-
-  api.finishScreenshotCopy(true, { seq: 1 });
-
-  assert.equal(api.state.drawerOpen, true);
-  assert.equal(api.state.integrationsOpen, true);
-  assert.equal(api.state.iconMotionCurveOpen, true);
-  assert.equal(api.state.iconColorScaleOpen, true);
-  assert.equal(drawer.classList.contains("hidden"), false);
-  assert.equal(panel.classList.contains("is-settings-open"), true);
-  assert.equal(settingsButton.attributes.get("aria-pressed"), "true");
-  assert.equal(body.scrollTop, 360);
-  assert.equal(body.scrollLeft, 18);
-  assert.equal(drawer.scrollTop, 240);
-  assert.equal(drawer.scrollLeft, 7);
-  assert.equal(screenshotButton.classList.contains("is-loading"), false);
-  assert.equal(screenshotButton.hasAttribute("aria-busy"), false);
-  assert.equal(screenshotButton.hasAttribute("disabled"), true);
-  assert.ok(screenshotButton.innerHTML.includes("M20 6"), "success should replace the camera with a check icon");
-  assert.equal(toast.classList.contains("hidden"), false);
-
-  api.copyFullScreenshot();
-  assert.equal(JSON.stringify(actions), JSON.stringify([{ action: "copy_full_screenshot:1" }]), "success feedback should block immediate re-clicks");
-
-  timers.find((timer) => timer.delay === 1600)?.fn();
-  assert.equal(screenshotButton.hasAttribute("disabled"), false);
-  assert.ok(screenshotButton.innerHTML.includes("A2.8 2.8"), "success icon should restore to the camera after the feedback delay");
-
-  toast.classList.add("hidden");
-  api.copyFullScreenshot();
-  assert.equal(actions.length, 2);
-  assert.equal(actions[1].action, "copy_full_screenshot:2");
-  api.stopPopoverTimers();
-  assert.notEqual(api.state.screenshotTimer, null, "hiding should keep the native screenshot request in flight");
-  assert.notEqual(api.state.screenshotRestore, null, "hiding should preserve capture layout state until native completion");
-  assert.equal(screenshotButton.classList.contains("is-loading"), true);
-  assert.equal(screenshotButton.hasAttribute("disabled"), true);
-
-  api.finishScreenshotCopy(true, { seq: 1 });
-  assert.notEqual(api.state.screenshotTimer, null, "stale screenshot completions should be ignored");
-  assert.equal(screenshotButton.classList.contains("is-loading"), true, "stale completions should not clear the active loading state");
-
-  api.finishScreenshotCopy(true, { seq: 2, suppressFeedback: true });
-  assert.equal(api.state.screenshotTimer, null);
-  assert.equal(api.state.screenshotRestore, null);
-  assert.equal(screenshotButton.classList.contains("is-loading"), false);
-  assert.equal(screenshotButton.hasAttribute("disabled"), false);
-  assert.ok(screenshotButton.innerHTML.includes("A2.8 2.8"), "hidden completion should restore the camera without replaying success");
-  assert.equal(toast.classList.contains("hidden"), true, "hidden completion should not replay a toast");
-});
-
-test("native screenshot bridge captures an offscreen clone without mutating visible scroll state", () => {
-  const source = readFileSync(new URL("../../internal/platform/macos/popover_darwin.m", import.meta.url), "utf8");
-  assert.ok(source.includes("clone.dataset.decadeScreenshotClone = '1';"), "native screenshot should create an isolated clone");
-  assert.ok(source.includes("snapshotConfig.rect = NSMakeRect(x, y, width, height);"), "native snapshot should target the clone rectangle");
-  assert.ok(source.includes("if (clone) clone.remove();"), "native restore should remove the screenshot clone");
-  assert.ok(source.includes("var cloneY = Math.ceil(Math.max(panelRect.height, 600) + 32);"), "native screenshot clone should live below the visible panel");
-  assert.ok(source.includes("viewWidth: width"), "native screenshot should keep the original viewport width");
-  assert.equal(source.includes("root.dataset.screenshotting = '1';"), false, "native screenshot should not mutate the visible panel state");
-  assert.equal(source.includes("root.style.setProperty('--decade-screenshot-panel-height'"), false, "native screenshot should not freeze the visible panel height");
-  assert.equal(source.includes("root.style.setProperty('--decade-screenshot-body-height'"), false, "native screenshot should not freeze the visible body height");
-  assert.ok(source.includes("root.style.removeProperty('--decade-screenshot-panel-height');"), "native cleanup should still clear any stale panel-height residue");
-  assert.ok(source.includes("copyFullScreenshotToPasteboardForWebView:(WKWebView *)sourceWebView seq:(NSInteger)seq"), "native capture should retain the initiating WebView and screenshot sequence");
-  assert.ok(source.includes("[self_ dispatchScreenshotResult:ok seq:seq toWebView:web];"), "native completion should return to the initiating WebView with the matching screenshot sequence");
-  assert.ok(source.includes("[self dispatchScreenshotResult:NO seq:seq toWebView:sourceWebView];"), "native busy rejection should answer instead of silently timing out");
-  assert.ok(source.includes("if ([action hasPrefix:@\"copy_full_screenshot\"])"), "native bridge should accept sequenced screenshot actions");
-  assert.equal(source.includes("var originalSettingsOpen ="), false, "native screenshot should not switch screenshot semantics based on the visible settings state");
-  assert.equal(source.includes("clone.classList.add('is-settings-open');"), false, "native screenshot should keep the clone on Home even when settings are open");
-  assert.equal(source.includes("if (panel.classList) panel.classList.remove('is-settings-open');"), false, "native screenshot must not close visible settings");
-  assert.equal(source.includes("var bodyScroll = document.querySelector('[data-region=\\\"body-scroll\\\"]');"), false, "native screenshot must not select and scroll the visible body");
-  assert.equal(source.includes("window.scrollTo(0, 0);"), false, "native screenshot must not scroll the visible page");
+  api.attachHandlers();
+  documentListeners.keydown[0]({ key: "Escape", target: trigger });
+  assert.equal(api.state.periodMenuOpen, false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(menu.classList.contains("hidden"), true);
 });
 
 test("default entry reports first paint through the native bridge before network fetches", async () => {
@@ -6606,7 +6057,7 @@ test("provider reorder keeps visibility selections and overrides intact", async 
 
   assert.equal(
     JSON.stringify(api.state.settings.provider_order),
-    JSON.stringify(["claude_code", "antigravity", "cursor", "codex", "claude_code_api", "grok", "kimi_code"]),
+    JSON.stringify(["claude_code", "antigravity", "cursor", "codex", "grok", "kimi_code"]),
   );
   assert.equal(JSON.stringify(api.state.settings.visible_providers), JSON.stringify(["claude_code", "codex"]));
   assert.equal(JSON.stringify(api.state.settings.provider_visible_base), JSON.stringify(["claude_code", "codex"]));
@@ -6687,7 +6138,7 @@ test("provider visibility and reorder changes are serialized without dropping ei
   assert.equal(responders.length, 2);
   assert.equal(
     JSON.stringify(bodies[1].provider_order),
-    JSON.stringify(["claude_code", "grok", "codex", "claude_code_api", "antigravity", "cursor", "kimi_code"]),
+    JSON.stringify(["claude_code", "grok", "codex", "antigravity", "cursor", "kimi_code"]),
   );
   assert.equal(JSON.stringify(bodies[1].visible_providers), JSON.stringify(["claude_code", "codex"]));
 
@@ -6695,7 +6146,7 @@ test("provider visibility and reorder changes are serialized without dropping ei
   await Promise.all([hidden, moved]);
   assert.equal(
     JSON.stringify(api.state.settings.provider_order),
-    JSON.stringify(["claude_code", "grok", "codex", "claude_code_api", "antigravity", "cursor", "kimi_code"]),
+    JSON.stringify(["claude_code", "grok", "codex", "antigravity", "cursor", "kimi_code"]),
   );
   assert.equal(JSON.stringify(api.state.settings.visible_providers), JSON.stringify(["claude_code", "codex"]));
   assert.equal(api.state.settings.provider_visibility_overrides?.grok, false);
@@ -6965,17 +6416,23 @@ test("dashboard shortcut ends the scrollable Home content instead of creating a 
   assert.equal(/position:\s*(?:absolute|fixed|sticky)/.test(dashboardStyles), false, "dashboard shortcut should scroll with Home content");
   assert.ok(dashboardStyles.includes("font-family: var(--ts-mono-font);"), "dashboard shortcut should use the panel typography");
   assert.ok(html.includes('class="brand">'), "brand should stay non-navigational");
-  assert.ok(html.includes('data-action="copy-screenshot"'), "screenshot button should be present");
+  assert.equal(html.includes('data-action="copy-screenshot"'), false, "screenshot button should be removed");
   assert.ok(html.includes('data-action="refresh" title="Report local usage and refresh" aria-label="Report local usage and refresh"'), "refresh has an accessible name");
   assert.ok(html.includes('data-action="settings" title="Settings" aria-label="Settings"'), "settings has an accessible name");
   assert.equal(html.includes('data-action="daily"'), false, "daily routine should not occupy the dashboard header");
   assert.ok(
-    html.indexOf('data-action="refresh"') < html.indexOf('data-action="copy-screenshot"'),
-    "refresh button should sit before screenshot",
+    html.indexOf('data-action="refresh"') < html.indexOf('data-action="settings"'),
+    "refresh button should sit before settings",
   );
+  const viewSwitchStart = html.indexOf('<div class="view-switch">');
+  const viewSwitchEnd = html.indexOf("</div>", viewSwitchStart);
+  const viewSwitchMarkup = html.slice(viewSwitchStart, viewSwitchEnd);
+  assert.ok(viewSwitchMarkup.includes('data-view="overview"'), "view switch should contain Overview");
+  assert.ok(viewSwitchMarkup.includes('data-view="detail"'), "view switch should contain Insights");
+  assert.ok(viewSwitchMarkup.includes('id="gemini-proxy-entry"'), "Proxy entry should sit alongside Overview and Insights");
   assert.ok(
-    html.indexOf('data-action="copy-screenshot"') < html.indexOf('data-action="settings"'),
-    "screenshot button should sit before settings",
+    viewSwitchMarkup.indexOf('data-view="detail"') < viewSwitchMarkup.indexOf('id="gemini-proxy-entry"'),
+    "Proxy entry should follow Insights inside view-switch",
   );
 });
 
@@ -7248,6 +6705,69 @@ test("gemini.js localizes Proxy entry and forwards theme and language to native 
   assert.equal(openMsg.visualTheme, "iris");
   assert.equal(openMsg.language, "en");
   assert.equal(openMsg.tab, "config");
+});
+
+test("settings plan quota picker marks resolved auto selection and shows live percentages", () => {
+  const { api, context } = loadApp();
+  const drawer = new FakeElement("section");
+  context.document.querySelector = (selector) => selector === '[data-region="settings"]' ? drawer : new FakeElement("div");
+  api.state.snapshot = {
+    plans: [
+      {
+        provider: "antigravity",
+        display_name: "AntiGravity",
+        status: "supported",
+        quotas: [
+          { key: "gemini-weekly", label: "Gemini 7d", used_percent: 76 },
+          { key: "gemini-5h", label: "Gemini 5h", used_percent: 0 },
+        ],
+      },
+      {
+        provider: "codex",
+        display_name: "Codex",
+        status: "supported",
+        quotas: [
+          { key: "five_hour", label: "5h", used_percent: 36 },
+          { key: "seven_day", label: "7d", used_percent: 25 },
+        ],
+      },
+    ],
+  };
+  const settings = {
+    theme: "dark",
+    visual_design: "default",
+    visual_theme: "default",
+    language: "zh",
+    title_mode: "plan",
+    width_mode: "short",
+    plan_value_semantics: "remaining",
+    plan_short_selection: { provider: "auto", quota: "auto" },
+    provider_order: ["antigravity", "codex"],
+    visible_providers: ["antigravity", "codex"],
+  };
+  api.state.settings = settings;
+
+  api.renderSettingsDrawer(settings);
+  const combinedBtn = findByDataset(drawer, "value", "combined");
+  assert.equal(collectText(combinedBtn), "组合");
+
+  const firstQuotaInput = findByDataset(drawer, "role", "status-plan-quota");
+  assert.equal(firstQuotaInput.getAttribute("value"), "auto|gemini-weekly");
+  assert.equal(firstQuotaInput.hasAttribute("checked"), true);
+
+  const valueCells = collectByClass(drawer, "settings-metric-value");
+  assert.equal(collectText(valueCells[0]), "24%");
+
+  // Also verify saved auto|seven_day resolves cleanly to the Auto row when AntiGravity is constrained
+  const sevenDaySettings = { ...settings, plan_short_selection: { provider: "auto", quota: "seven_day" } };
+  api.state.settings = sevenDaySettings;
+  api.renderSettingsDrawer(sevenDaySettings);
+  const firstQuotaInput2 = findByDataset(drawer, "role", "status-plan-quota");
+  assert.equal(firstQuotaInput2.hasAttribute("checked"), true);
+
+  for (const lang of Object.keys(api.I18N)) {
+    assert.ok(api.I18N[lang]["settings.modeCombined"], `missing settings.modeCombined for ${lang}`);
+  }
 });
 
 runTests().catch((err) => {
