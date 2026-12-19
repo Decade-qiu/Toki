@@ -64,11 +64,7 @@ func ParseGeminiCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	result, err := parseSourceFilesWithCache("gemini-cli", scanFiles, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache("gemini-cli", scanFiles, opts, dedupeTokenEntriesByKey)
 }
 
 func geminiCLIProjectMap(root string) map[string]string {

@@ -11,7 +11,7 @@ import (
 var errFastMenubarCacheRebuildRequired = errors.New("local usage cache requires a scheduled rebuild")
 
 func hasParseResultData(r *ParseResult) bool {
-	return r != nil && (len(r.Entries) > 0 || len(r.Events) > 0 || len(r.Sessions) > 0 || len(r.EditLines) > 0)
+	return r != nil && (len(r.Entries) > 0 || len(r.Buckets) > 0 || len(r.Events) > 0 || len(r.Sessions) > 0 || len(r.EditLines) > 0)
 }
 
 // dedupeSessionsBySourceHash collapses SessionPayloads that share the same
@@ -378,6 +378,8 @@ func gatherAllUsageData(cfg *Config, opts scanOptions) ([]BucketPayload, []Sessi
 	concurrency := scanConcurrency()
 	scanStarted := time.Now()
 	aggregator := newUsageScanAggregator(jobs, autonomyWindowStart, autonomyWindowEnd)
+	aggregator.skipAutonomy = opts.SkipAutonomyEvents
+	aggregator.skipEditLines = opts.SkipEditLines
 	if err := runScanJobsStreamingWithContext(
 		contextForScan(opts),
 		jobs,

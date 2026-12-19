@@ -54,11 +54,7 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		})
 	}
 
-	result, err := parseSourceFilesWithCache("antigravity-cli", scanFiles, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, dedupeTokenEntriesByKey)
 }
 
 func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {

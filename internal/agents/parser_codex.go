@@ -188,14 +188,13 @@ func parseCodexLikeDirsWithOptions(source string, configDirs []string, opts scan
 		}
 	}
 
-	result, err := parseSourceFilesWithCache(source, files, opts)
-	if result != nil {
+	finalize := func(entries []TokenEntry) []TokenEntry {
 		if source == "codex" {
-			result.Entries = dedupeCodexInheritedReplay(result.Entries)
+			entries = dedupeCodexInheritedReplay(entries)
 		}
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+		return dedupeTokenEntriesByKey(entries)
 	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache(source, files, opts, finalize)
 }
 
 func codexSessionDirs(codexHome string) []string {

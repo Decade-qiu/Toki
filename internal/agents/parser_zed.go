@@ -157,11 +157,7 @@ func ParseZedWithOptions(opts scanOptions) (*ParseResult, error) {
 	}
 	ctx := contextForScan(opts)
 	file := zedScanFile(ctx, threadsDB)
-	result, err := parseSourceFilesWithCache(zedSourceName, []scanFile{file}, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache(zedSourceName, []scanFile{file}, opts, dedupeTokenEntriesByKey)
 }
 
 func zedScanFile(ctx context.Context, threadsDB string) scanFile {

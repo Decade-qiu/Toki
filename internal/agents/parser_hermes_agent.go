@@ -85,11 +85,7 @@ func ParseHermesAgentWithOptions(opts scanOptions) (*ParseResult, error) {
 			},
 		})
 	}
-	result, err := parseSourceFilesWithCache("hermes-agent", files, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache("hermes-agent", files, opts, dedupeTokenEntriesByKey)
 }
 
 func parseHermesAgentDB(dbPath string) (*ParseResult, error) {

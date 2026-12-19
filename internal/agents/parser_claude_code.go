@@ -61,11 +61,7 @@ func parseClaudeTranscriptDirsWithOptions(configDirs []string, source string, op
 		}
 	}
 
-	result, err := parseSourceFilesWithCache(source, files, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache(source, files, opts, dedupeTokenEntriesByKey)
 }
 
 func claudeCodeEventShape(msgType string, obj map[string]interface{}) (role, kind string, handoffEligible, autonomousActivity, synthetic bool) {

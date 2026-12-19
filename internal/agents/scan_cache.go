@@ -2,12 +2,15 @@ package agents
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,15 +80,18 @@ func scanCacheAtomicRebuildRequiresSource(source string) bool {
 }
 
 type scanOptions struct {
-	FullScan          bool
-	FastMenubarReport bool
-	CacheRebuildOnly  bool
-	Context           context.Context
-	TokenWindowStart  time.Time
-	TokenWindowEnd    time.Time
-	EventWindowStart  time.Time
-	EventWindowEnd    time.Time
-	FullReportStore   *fullReportStore
+	FullScan                  bool
+	FastMenubarReport         bool
+	CacheRebuildOnly          bool
+	SkipAutonomyEvents        bool
+	SkipEditLines             bool
+	AllowPreAggregatedBuckets bool
+	Context                   context.Context
+	TokenWindowStart          time.Time
+	TokenWindowEnd            time.Time
+	EventWindowStart          time.Time
+	EventWindowEnd            time.Time
+	FullReportStore           *fullReportStore
 
 	scanCachePathOverride      string
 	strictScanCacheRebuild     bool
@@ -115,10 +121,11 @@ type scanCacheEntry struct {
 	Sessions           []SessionPayload `json:"sessions,omitempty"`
 	// EditLines is persisted so cache-hit files keep contributing real
 	// AI-authored added/deleted lines (code_metric_version=2) to the headline.
-	EditLines           []EditLineEntry `json:"editLines,omitempty"`
-	CompleteLineEnd     bool            `json:"completeLineEnd,omitempty"`
-	ParserState         json.RawMessage `json:"parserState,omitempty"`
-	eventsLoadedFromSQL bool            `json:"-"`
+	EditLines              []EditLineEntry `json:"editLines,omitempty"`
+	CompleteLineEnd        bool            `json:"completeLineEnd,omitempty"`
+	ParserState            json.RawMessage `json:"parserState,omitempty"`
+	eventsLoadedFromSQL    bool            `json:"-"`
+	editLinesLoadedFromSQL bool            `json:"-"`
 }
 
 type legacyScanCache struct {
@@ -135,7 +142,24 @@ type scanCacheStore struct {
 	lifecycleLock *flock.Flock
 }
 
+type statedScanFile struct {
+	file scanFile
+	info os.FileInfo
+}
+
 func parseSourceFilesWithCache(source string, files []scanFile, opts scanOptions) (*ParseResult, error) {
+	return parseSourceFilesWithCacheInternal(source, files, opts, nil)
+}
+
+func parseSourceFilesWithAggregatedCache(source string, files []scanFile, opts scanOptions, finalizeEntries func([]TokenEntry) []TokenEntry) (*ParseResult, error) {
+	result, err := parseSourceFilesWithCacheInternal(source, files, opts, finalizeEntries)
+	if result != nil && result.Buckets == nil && finalizeEntries != nil {
+		result.Entries = finalizeEntries(result.Entries)
+	}
+	return result, err
+}
+
+func parseSourceFilesWithCacheInternal(source string, files []scanFile, opts scanOptions, finalizeEntries func([]TokenEntry) []TokenEntry) (*ParseResult, error) {
 	if opts.FullScan && opts.FullReportStore != nil {
 		return parseSourceFilesToFullReportStore(source, files, opts)
 	}
@@ -162,13 +186,27 @@ func parseSourceFilesWithCache(source string, files []scanFile, opts scanOptions
 	case scanCacheBackendJSON:
 		return parseSourceFilesWithJSONCache(source, files, opts)
 	default:
-		return parseSourceFilesWithSQLiteCache(source, files, opts)
+		return parseSourceFilesWithSQLiteCache(source, files, opts, finalizeEntries)
 	}
 }
 
-func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanOptions) (*ParseResult, error) {
+func scanCacheSourceFingerprint(source string, stated []statedScanFile) string {
+	ordered := make([]statedScanFile, len(stated))
+	copy(ordered, stated)
+	sort.Slice(ordered, func(i, j int) bool {
+		return ordered[i].file.Path < ordered[j].file.Path
+	})
+	h := sha256.New()
+	fmt.Fprintf(h, "v%d\x00%s\x00%d\x00", scanCacheVersion, source, len(ordered))
+	for _, sf := range ordered {
+		fmt.Fprintf(h, "%s\x00%d\x00%d\n", sf.file.Path, sf.info.Size(), sf.info.ModTime().UnixNano())
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanOptions, finalizeEntries func([]TokenEntry) []TokenEntry) (*ParseResult, error) {
 	pendingBeforeOpen := false
-	if opts.scanCachePathOverride == "" {
+	if opts.FullScan && source == "codex" && opts.scanCachePathOverride == "" {
 		_, pendingBeforeOpen = scanCacheSQLiteStatusAt(scanCachePath())
 	}
 	strictBackgroundRebuild := opts.FullScan && opts.strictScanCacheRebuild && scanCacheAtomicRebuildRequiresSource(source)
@@ -194,14 +232,8 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 	}
 
 	seen := make(map[string]bool, len(files))
-	cacheDirty := false
-	fullyCached := true
-
-	var allEntries []TokenEntry
-	var allEvents []SessionEvent
-	var allSessions []SessionPayload
-	var allEditLines []EditLineEntry
-
+	stated := make([]statedScanFile, 0, len(files))
+	byPath := make(map[string]int, len(files))
 	for _, file := range files {
 		if seen[file.Path] {
 			continue
@@ -210,21 +242,111 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 		if err != nil || info.IsDir() {
 			continue
 		}
-
 		seen[file.Path] = true
+		byPath[file.Path] = len(stated)
+		stated = append(stated, statedScanFile{file: file, info: info})
+	}
+
+	useAggregated := finalizeEntries != nil &&
+		opts.AllowPreAggregatedBuckets &&
+		opts.SkipAutonomyEvents &&
+		opts.SkipEditLines &&
+		!opts.FullScan &&
+		!opts.FastMenubarReport &&
+		opts.TokenWindowStart.IsZero() &&
+		opts.TokenWindowEnd.IsZero() &&
+		!scanCacheSourceRequiresFullEvents(source)
+
+	var sourceFingerprint string
+	if useAggregated && cacheAvailable && len(stated) > 0 {
+		if store.allFilesMatchMetadata(source, stated, byPath) {
+			sourceFingerprint = scanCacheSourceFingerprint(source, stated)
+			if buckets, sessions, ok := store.getSourceSnapshot(source, sourceFingerprint); ok {
+				if buckets == nil {
+					buckets = []BucketPayload{}
+				}
+				_ = store.finish(false)
+				logf("  %-14s scan cache hit: %d files (aggregated)", source, len(stated))
+				return &ParseResult{Buckets: buckets, Sessions: sessions}, nil
+			}
+		}
+	}
+
+	needEvents := !opts.SkipAutonomyEvents || scanCacheSourceRequiresFullEvents(source)
+	needEditLines := !opts.SkipEditLines
+
+	cacheDirty := false
+	fullyCached := true
+	snapshotClean := true
+
+	var allEntries []TokenEntry
+	var allEvents []SessionEvent
+	var allSessions []SessionPayload
+	var allEditLines []EditLineEntry
+
+	handled := make([]bool, len(stated))
+	var changedCached map[int]scanCacheEntry
+	var missing []string
+	streamed := false
+	if cacheAvailable && !opts.FullScan {
+		changedCached = make(map[int]scanCacheEntry)
+		if err := store.streamCachedSource(
+			source,
+			stated,
+			byPath,
+			opts,
+			needEvents,
+			needEditLines,
+			handled,
+			changedCached,
+			&missing,
+			&allEntries,
+			&allEvents,
+			&allSessions,
+			&allEditLines,
+		); err != nil {
+			cacheAvailable = false
+		} else {
+			streamed = true
+		}
+	}
+
+	for idx, sf := range stated {
+		if handled[idx] {
+			continue
+		}
+		file := sf.file
+		info := sf.info
+
 		var cached scanCacheEntry
 		cachedOK := false
-		if cacheAvailable {
-			cached, cachedOK = store.get(file.Path)
+		if streamed {
+			cached, cachedOK = changedCached[idx]
+		} else if cacheAvailable {
+			if opts.FullScan {
+				if source == "codex" {
+					if ps, ok := store.getParserState(file.Path); ok {
+						cached.Source = source
+						cached.ParserState = ps
+						cachedOK = true
+					}
+				}
+			} else {
+				cached, cachedOK = store.get(file.Path, needEvents, needEditLines)
+			}
 		}
 		cachedPendingMCPOverflow := cachedOK && codexPendingProgrammaticMCPStateOverflow(cached.ParserState)
 		strictBackgroundRebuild = strictBackgroundRebuild || source == "codex" && opts.FullScan && cachedPendingMCPOverflow
+		if cachedPendingMCPOverflow {
+			snapshotClean = false
+		}
 		if cachedOK && !opts.FullScan && cached.matches(source, info, file) {
 			store.appendCachedResult(file.Path, source, cached, opts, &allEntries, &allEvents, &allSessions, &allEditLines)
 			continue
 		}
 		if scanCacheShouldDeferLargeFastFile(source, info, opts) {
 			fullyCached = false
+			snapshotClean = false
 			if cachedOK && cached.Source == source && cacheAvailable {
 				store.appendCachedResult(file.Path, source, cached, opts, &allEntries, &allEvents, &allSessions, &allEditLines)
 				if !cachedPendingMCPOverflow {
@@ -258,6 +380,7 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 		fullyCached = false
 		parsed, err := file.Parse()
 		if err != nil {
+			snapshotClean = false
 			if strictBackgroundRebuild {
 				cause := scanCacheBackgroundRebuildParseError(file.Path, err, cachedPendingMCPOverflow)
 				return nil, scanCacheFinishSQLiteRebuildRequired(store, opts, cause)
@@ -268,6 +391,9 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			// Preserve the previous parsed snapshot on transient read errors. This
 			// avoids replacing server-side aggregate buckets with partial totals just
 			// because one local file was briefly unreadable during a report run.
+			if opts.FullScan && cacheAvailable {
+				cached, cachedOK = store.get(file.Path, needEvents, needEditLines)
+			}
 			if cachedOK && cached.Source == source {
 				store.appendCachedResult(file.Path, source, cached, opts, &allEntries, &allEvents, &allSessions, &allEditLines)
 			}
@@ -312,17 +438,66 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			allEvents = append(allEvents, parsed.Events...)
 		}
 		allSessions = append(allSessions, sessions...)
-		allEditLines = append(allEditLines, parsed.EditLines...)
+		if !opts.SkipEditLines {
+			allEditLines = append(allEditLines, parsed.EditLines...)
+		}
 	}
 
 	if cacheAvailable {
-		deleted, err := store.deleteMissing(source, seen)
+		var deleted bool
+		var err error
+		if streamed {
+			deleted, err = store.deletePaths(missing)
+		} else {
+			deleted, err = store.deleteMissing(source, seen)
+		}
 		if err != nil {
 			if strictBackgroundRebuild {
 				return nil, scanCacheBackgroundRebuildPersistenceError("delete missing rows", "", err)
 			}
 			cacheAvailable = false
 		} else if deleted {
+			cacheDirty = true
+		}
+	}
+
+	if useAggregated {
+		allEntries = finalizeEntries(allEntries)
+		buckets := AggregateToBuckets(allEntries)
+		allEntries = nil
+		if buckets == nil {
+			buckets = []BucketPayload{}
+		}
+		if cacheAvailable {
+			if snapshotClean && len(stated) > 0 {
+				if sourceFingerprint == "" {
+					sourceFingerprint = scanCacheSourceFingerprint(source, stated)
+				}
+				if err := store.putSourceSnapshot(source, sourceFingerprint, buckets, allSessions); err == nil {
+					cacheDirty = true
+				}
+			} else {
+				if deleted, err := store.deleteSourceSnapshot(source); err == nil && deleted {
+					cacheDirty = true
+				}
+			}
+		}
+		if cacheAvailable {
+			if err := store.finish(cacheDirty || opts.FullScan); err != nil {
+				if strictBackgroundRebuild {
+					return nil, scanCacheBackgroundRebuildPersistenceError("commit", "", err)
+				}
+				logf("  %-14s scan cache save failed: %v", source, err)
+			}
+		}
+		if len(stated) > 0 && fullyCached {
+			logf("  %-14s scan cache hit: %d files", source, len(stated))
+		}
+		return &ParseResult{Buckets: buckets, Sessions: allSessions}, nil
+	}
+
+	if cacheAvailable && (cacheDirty || opts.FullScan) {
+		if deleted, err := store.deleteSourceSnapshot(source); err == nil && deleted {
 			cacheDirty = true
 		}
 	}
@@ -334,8 +509,8 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			logf("  %-14s scan cache save failed: %v", source, err)
 		}
 	}
-	if len(files) > 0 && fullyCached {
-		logf("  %-14s scan cache hit: %d files", source, len(files))
+	if len(stated) > 0 && fullyCached {
+		logf("  %-14s scan cache hit: %d files", source, len(stated))
 	}
 
 	return &ParseResult{Entries: allEntries, Events: allEvents, Sessions: allSessions, EditLines: allEditLines}, nil
@@ -539,6 +714,17 @@ func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string,
 	cached.Events = cachedEvents
 	cached.eventsLoadedFromSQL = true
 
+	cachedEditLines := cached.EditLines
+	if !cached.editLinesLoadedFromSQL {
+		var ok bool
+		cachedEditLines, ok = s.getEditLines(file.Path)
+		if !ok {
+			return false, nil
+		}
+	}
+	cached.EditLines = cachedEditLines
+	cached.editLinesLoadedFromSQL = true
+
 	parsed, err := file.ParseAppend(cached.Size, cached.ParserState)
 	if err != nil {
 		return false, nil
@@ -559,18 +745,19 @@ func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string,
 
 	firstEvent, lastEvent := scanCacheEventRange(combinedEvents)
 	entry := scanCacheEntry{
-		Source:              source,
-		Size:                info.Size(),
-		ModTimeUnixNano:     info.ModTime().UnixNano(),
-		FirstEventUnixNano:  firstEvent,
-		LastEventUnixNano:   lastEvent,
-		Entries:             combinedEntries,
-		Events:              combinedEvents,
-		Sessions:            combinedSessions,
-		EditLines:           combinedEditLines,
-		CompleteLineEnd:     jsonlCompleteLineEnd(file.Path, info.Size()),
-		ParserState:         parsed.CacheState,
-		eventsLoadedFromSQL: true,
+		Source:                 source,
+		Size:                   info.Size(),
+		ModTimeUnixNano:        info.ModTime().UnixNano(),
+		FirstEventUnixNano:     firstEvent,
+		LastEventUnixNano:      lastEvent,
+		Entries:                combinedEntries,
+		Events:                 combinedEvents,
+		Sessions:               combinedSessions,
+		EditLines:              combinedEditLines,
+		CompleteLineEnd:        jsonlCompleteLineEnd(file.Path, info.Size()),
+		ParserState:            parsed.CacheState,
+		eventsLoadedFromSQL:    true,
+		editLinesLoadedFromSQL: true,
 	}
 	putErr := s.put(file.Path, entry)
 
@@ -579,7 +766,9 @@ func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string,
 		*events = append(*events, combinedEvents...)
 	}
 	*sessions = append(*sessions, combinedSessions...)
-	*editLines = append(*editLines, combinedEditLines...)
+	if !opts.SkipEditLines {
+		*editLines = append(*editLines, combinedEditLines...)
+	}
 	return true, putErr
 }
 
@@ -910,6 +1099,9 @@ func (s *scanCacheStore) reset() error {
 	if _, err := s.db.Exec(`DROP TABLE IF EXISTS scan_files`); err != nil {
 		return err
 	}
+	if _, err := s.db.Exec(`DROP TABLE IF EXISTS scan_source_snapshots`); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`DELETE FROM scan_cache_meta`); err != nil {
 		return err
 	}
@@ -944,6 +1136,13 @@ func (s *scanCacheStore) createTables() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_scan_files_source ON scan_files(source)`,
 		`CREATE INDEX IF NOT EXISTS idx_scan_files_source_events ON scan_files(source, last_event_ns, first_event_ns)`,
+		`CREATE TABLE IF NOT EXISTS scan_source_snapshots (
+			source TEXT PRIMARY KEY,
+			fingerprint TEXT NOT NULL,
+			buckets_json BLOB NOT NULL,
+			sessions_json BLOB NOT NULL,
+			updated_at_ns INTEGER NOT NULL
+		)`,
 	}
 	for _, stmt := range statements {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -1004,31 +1203,276 @@ func (s *scanCacheStore) finish(commit bool) error {
 	return tx.Commit()
 }
 
-func (s *scanCacheStore) get(path string) (scanCacheEntry, bool) {
+func (s *scanCacheStore) allFilesMatchMetadata(source string, stated []statedScanFile, byPath map[string]int) bool {
+	if s == nil || s.tx == nil {
+		return false
+	}
+	rows, err := s.tx.Query(`SELECT path, size, mtime_ns, parser_state_json FROM scan_files WHERE source = ?`, source)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+
+	matched := 0
+	for rows.Next() {
+		var path string
+		var size, mtimeNS int64
+		var parserState []byte
+		if err := rows.Scan(&path, &size, &mtimeNS, &parserState); err != nil {
+			return false
+		}
+		idx, ok := byPath[path]
+		if !ok {
+			return false
+		}
+		if codexPendingProgrammaticMCPStateOverflow(parserState) {
+			return false
+		}
+		meta := scanCacheEntry{
+			Source:          source,
+			Size:            size,
+			ModTimeUnixNano: mtimeNS,
+			ParserState:     parserState,
+		}
+		sf := stated[idx]
+		if !meta.matches(source, sf.info, sf.file) {
+			return false
+		}
+		matched++
+	}
+	return rows.Err() == nil && matched == len(stated)
+}
+
+func (s *scanCacheStore) getSourceSnapshot(source, fingerprint string) ([]BucketPayload, []SessionPayload, bool) {
+	if s == nil || s.tx == nil || fingerprint == "" {
+		return nil, nil, false
+	}
+	var storedFP string
+	var bucketsJSON, sessionsJSON []byte
+	err := s.tx.QueryRow(`SELECT fingerprint, buckets_json, sessions_json FROM scan_source_snapshots WHERE source = ?`, source).
+		Scan(&storedFP, &bucketsJSON, &sessionsJSON)
+	if err != nil || storedFP != fingerprint {
+		return nil, nil, false
+	}
+	var buckets []BucketPayload
+	if err := json.Unmarshal(bucketsJSON, &buckets); err != nil {
+		return nil, nil, false
+	}
+	var sessions []SessionPayload
+	if err := json.Unmarshal(sessionsJSON, &sessions); err != nil {
+		return nil, nil, false
+	}
+	return buckets, sessions, true
+}
+
+func (s *scanCacheStore) putSourceSnapshot(source, fingerprint string, buckets []BucketPayload, sessions []SessionPayload) error {
+	if s == nil || s.tx == nil {
+		return nil
+	}
+	bucketsJSON, err := json.Marshal(buckets)
+	if err != nil {
+		return err
+	}
+	sessionsJSON, err := json.Marshal(sessions)
+	if err != nil {
+		return err
+	}
+	_, err = s.tx.Exec(`INSERT INTO scan_source_snapshots (source, fingerprint, buckets_json, sessions_json, updated_at_ns)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(source) DO UPDATE SET
+			fingerprint = excluded.fingerprint,
+			buckets_json = excluded.buckets_json,
+			sessions_json = excluded.sessions_json,
+			updated_at_ns = excluded.updated_at_ns`,
+		source,
+		fingerprint,
+		bucketsJSON,
+		sessionsJSON,
+		time.Now().UTC().UnixNano(),
+	)
+	return err
+}
+
+func (s *scanCacheStore) deleteSourceSnapshot(source string) (bool, error) {
+	if s == nil || s.tx == nil {
+		return false, nil
+	}
+	res, err := s.tx.Exec(`DELETE FROM scan_source_snapshots WHERE source = ?`, source)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *scanCacheStore) getParserState(path string) (json.RawMessage, bool) {
+	if s == nil || s.tx == nil {
+		return nil, false
+	}
+	var parserState []byte
+	if err := s.tx.QueryRow(`SELECT parser_state_json FROM scan_files WHERE path = ?`, path).Scan(&parserState); err != nil {
+		return nil, false
+	}
+	return json.RawMessage(parserState), true
+}
+
+func (s *scanCacheStore) streamCachedSource(
+	source string,
+	stated []statedScanFile,
+	byPath map[string]int,
+	opts scanOptions,
+	needEvents bool,
+	needEditLines bool,
+	handled []bool,
+	changedCached map[int]scanCacheEntry,
+	missing *[]string,
+	allEntries *[]TokenEntry,
+	allEvents *[]SessionEvent,
+	allSessions *[]SessionPayload,
+	allEditLines *[]EditLineEntry,
+) error {
+	if s == nil || s.tx == nil {
+		return errors.New("scan cache transaction unavailable")
+	}
+	var query string
+	switch {
+	case needEvents && needEditLines:
+		query = `SELECT path, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json, events_json, edit_lines_json
+			FROM scan_files WHERE source = ? ORDER BY path`
+	case needEvents:
+		query = `SELECT path, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json, events_json
+			FROM scan_files WHERE source = ? ORDER BY path`
+	case needEditLines:
+		query = `SELECT path, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json, edit_lines_json
+			FROM scan_files WHERE source = ? ORDER BY path`
+	default:
+		query = `SELECT path, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json
+			FROM scan_files WHERE source = ? ORDER BY path`
+	}
+
+	rows, err := s.tx.Query(query, source)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var path string
+		var entry scanCacheEntry
+		var entriesJSON, sessionsJSON, eventsJSON, editLinesJSON, parserState []byte
+		var completeLineEnd int
+		var scanErr error
+		switch {
+		case needEvents && needEditLines:
+			scanErr = rows.Scan(&path, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+				&entriesJSON, &sessionsJSON, &completeLineEnd, &parserState, &eventsJSON, &editLinesJSON)
+		case needEvents:
+			scanErr = rows.Scan(&path, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+				&entriesJSON, &sessionsJSON, &completeLineEnd, &parserState, &eventsJSON)
+		case needEditLines:
+			scanErr = rows.Scan(&path, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+				&entriesJSON, &sessionsJSON, &completeLineEnd, &parserState, &editLinesJSON)
+		default:
+			scanErr = rows.Scan(&path, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+				&entriesJSON, &sessionsJSON, &completeLineEnd, &parserState)
+		}
+		if scanErr != nil {
+			return scanErr
+		}
+		idx, exists := byPath[path]
+		if !exists {
+			*missing = append(*missing, path)
+			continue
+		}
+		entry.Source = source
+		entry.CompleteLineEnd = completeLineEnd != 0
+		if len(parserState) > 0 {
+			entry.ParserState = append([]byte(nil), parserState...)
+		}
+		entry.eventsLoadedFromSQL = needEvents
+		entry.editLinesLoadedFromSQL = needEditLines
+
+		if json.Unmarshal(entriesJSON, &entry.Entries) != nil {
+			continue
+		}
+		if json.Unmarshal(sessionsJSON, &entry.Sessions) != nil {
+			continue
+		}
+		if needEditLines && len(editLinesJSON) > 0 {
+			_ = json.Unmarshal(editLinesJSON, &entry.EditLines)
+		}
+
+		sf := stated[idx]
+		if entry.matches(source, sf.info, sf.file) && !codexPendingProgrammaticMCPStateOverflow(entry.ParserState) {
+			*allEntries = append(*allEntries, entry.Entries...)
+			if needEvents && scanCacheShouldReturnEvents(source, entry, opts) && len(eventsJSON) > 0 {
+				var events []SessionEvent
+				if json.Unmarshal(eventsJSON, &events) == nil {
+					*allEvents = append(*allEvents, events...)
+				}
+			}
+			*allSessions = append(*allSessions, entry.Sessions...)
+			if needEditLines {
+				*allEditLines = append(*allEditLines, entry.EditLines...)
+			}
+			handled[idx] = true
+			continue
+		}
+
+		if needEvents && len(eventsJSON) > 0 {
+			_ = json.Unmarshal(eventsJSON, &entry.Events)
+		}
+		changedCached[idx] = entry
+	}
+	return rows.Err()
+}
+
+func (s *scanCacheStore) deletePaths(paths []string) (bool, error) {
+	if s == nil || s.tx == nil || len(paths) == 0 {
+		return false, nil
+	}
+	for _, path := range paths {
+		if _, err := s.tx.Exec(`DELETE FROM scan_files WHERE path = ?`, path); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (s *scanCacheStore) get(path string, needEvents, needEditLines bool) (scanCacheEntry, bool) {
 	if s == nil || s.tx == nil {
 		return scanCacheEntry{}, false
 	}
 	var entry scanCacheEntry
 	var entriesJSON, sessionsJSON, editLinesJSON, eventsJSON []byte
 	var completeLineEnd int
-	// Fetch events_json in the same query to avoid a second round-trip per
-	// cached file (the previous get()/getEvents() split issued 2 queries for
-	// every file where events were needed — an N+1 pattern on large scans).
-	// The extra column read is far cheaper than a separate statement execution.
-	err := s.tx.QueryRow(`SELECT source, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, edit_lines_json, complete_line_end, parser_state_json, events_json
-		FROM scan_files WHERE path = ?`, path).Scan(
-		&entry.Source,
-		&entry.Size,
-		&entry.ModTimeUnixNano,
-		&entry.FirstEventUnixNano,
-		&entry.LastEventUnixNano,
-		&entriesJSON,
-		&sessionsJSON,
-		&editLinesJSON,
-		&completeLineEnd,
-		&entry.ParserState,
-		&eventsJSON,
-	)
+	var err error
+	switch {
+	case needEvents && needEditLines:
+		err = s.tx.QueryRow(`SELECT source, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, edit_lines_json, complete_line_end, parser_state_json, events_json
+			FROM scan_files WHERE path = ?`, path).Scan(
+			&entry.Source, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+			&entriesJSON, &sessionsJSON, &editLinesJSON, &completeLineEnd, &entry.ParserState, &eventsJSON,
+		)
+	case needEvents:
+		err = s.tx.QueryRow(`SELECT source, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json, events_json
+			FROM scan_files WHERE path = ?`, path).Scan(
+			&entry.Source, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+			&entriesJSON, &sessionsJSON, &completeLineEnd, &entry.ParserState, &eventsJSON,
+		)
+	case needEditLines:
+		err = s.tx.QueryRow(`SELECT source, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, edit_lines_json, complete_line_end, parser_state_json
+			FROM scan_files WHERE path = ?`, path).Scan(
+			&entry.Source, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+			&entriesJSON, &sessionsJSON, &editLinesJSON, &completeLineEnd, &entry.ParserState,
+		)
+	default:
+		err = s.tx.QueryRow(`SELECT source, size, mtime_ns, first_event_ns, last_event_ns, entries_json, sessions_json, complete_line_end, parser_state_json
+			FROM scan_files WHERE path = ?`, path).Scan(
+			&entry.Source, &entry.Size, &entry.ModTimeUnixNano, &entry.FirstEventUnixNano, &entry.LastEventUnixNano,
+			&entriesJSON, &sessionsJSON, &completeLineEnd, &entry.ParserState,
+		)
+	}
 	if err != nil {
 		return scanCacheEntry{}, false
 	}
@@ -1039,16 +1483,16 @@ func (s *scanCacheStore) get(path string) (scanCacheEntry, bool) {
 	if json.Unmarshal(sessionsJSON, &entry.Sessions) != nil {
 		return scanCacheEntry{}, false
 	}
-	// edit_lines_json defaults to '[]' for rows written before this column; an
-	// unmarshal failure leaves EditLines nil (file re-parses on next scan).
-	_ = json.Unmarshal(editLinesJSON, &entry.EditLines)
-	// events_json defaults to '[]' for rows written before this column existed.
-	// Unmarshal eagerly so appendCachedResult never needs a separate getEvents()
-	// query; an empty events array is harmless when events are not returned.
-	if len(eventsJSON) > 0 {
-		_ = json.Unmarshal(eventsJSON, &entry.Events)
+	if needEditLines {
+		_ = json.Unmarshal(editLinesJSON, &entry.EditLines)
+		entry.editLinesLoadedFromSQL = true
 	}
-	entry.eventsLoadedFromSQL = true
+	if needEvents {
+		if len(eventsJSON) > 0 {
+			_ = json.Unmarshal(eventsJSON, &entry.Events)
+		}
+		entry.eventsLoadedFromSQL = true
+	}
 	return entry, true
 }
 
@@ -1064,7 +1508,15 @@ func (s *scanCacheStore) appendCachedResult(path, source string, cached scanCach
 		*events = append(*events, cached.Events...)
 	}
 	*sessions = append(*sessions, cached.Sessions...)
-	*editLines = append(*editLines, cached.EditLines...)
+	if !opts.SkipEditLines {
+		if !cached.editLinesLoadedFromSQL {
+			if loaded, ok := s.getEditLines(path); ok {
+				cached.EditLines = loaded
+				cached.editLinesLoadedFromSQL = true
+			}
+		}
+		*editLines = append(*editLines, cached.EditLines...)
+	}
 }
 
 func (s *scanCacheStore) getEvents(path string) ([]SessionEvent, bool) {
@@ -1080,6 +1532,21 @@ func (s *scanCacheStore) getEvents(path string) ([]SessionEvent, bool) {
 		return nil, false
 	}
 	return events, true
+}
+
+func (s *scanCacheStore) getEditLines(path string) ([]EditLineEntry, bool) {
+	if s == nil || s.tx == nil {
+		return nil, false
+	}
+	var editLinesJSON []byte
+	if err := s.tx.QueryRow(`SELECT edit_lines_json FROM scan_files WHERE path = ?`, path).Scan(&editLinesJSON); err != nil {
+		return nil, false
+	}
+	var editLines []EditLineEntry
+	if len(editLinesJSON) > 0 && json.Unmarshal(editLinesJSON, &editLines) != nil {
+		return nil, false
+	}
+	return editLines, true
 }
 
 func (s *scanCacheStore) put(path string, entry scanCacheEntry) error {
@@ -1182,6 +1649,9 @@ func scanCacheShouldReturnEvents(source string, entry scanCacheEntry, opts scanO
 	if scanCacheSourceRequiresFullEvents(source) {
 		return true
 	}
+	if opts.SkipAutonomyEvents {
+		return false
+	}
 	if opts.EventWindowStart.IsZero() || opts.EventWindowEnd.IsZero() {
 		return true
 	}
@@ -1192,10 +1662,10 @@ func scanCacheShouldReturnEvents(source string, entry scanCacheEntry, opts scanO
 
 func scanCacheSourceRequiresFullEvents(source string) bool {
 	switch source {
-	case "openclaw", openCodeSource:
+	case "openclaw", openCodeSource, dshSource, grokBuildSource:
 		// These parser wrappers re-run ExtractSessions over the combined event
-		// stream for fork dedup, so returning a time-windowed subset would
-		// truncate session metrics.
+		// stream for fork dedup / multi-file sessions, so skipping or windowing
+		// events would truncate session metrics.
 		return true
 	default:
 		return false

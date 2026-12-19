@@ -39,11 +39,18 @@ func formatTimingDuration(d time.Duration) string {
 func parseResultTimingFields(result *ParseResult, err error) []string {
 	fields := []string{}
 	if result != nil {
-		fields = append(fields,
-			fmt.Sprintf("entries=%d", len(result.Entries)),
-			fmt.Sprintf("events=%d", len(result.Events)),
-			fmt.Sprintf("sessions=%d", len(result.Sessions)),
-		)
+		if len(result.Buckets) > 0 && len(result.Entries) == 0 {
+			fields = append(fields,
+				fmt.Sprintf("buckets=%d", len(result.Buckets)),
+				fmt.Sprintf("sessions=%d", len(result.Sessions)),
+			)
+		} else {
+			fields = append(fields,
+				fmt.Sprintf("entries=%d", len(result.Entries)),
+				fmt.Sprintf("events=%d", len(result.Events)),
+				fmt.Sprintf("sessions=%d", len(result.Sessions)),
+			)
+		}
 	}
 	if err != nil {
 		fields = append(fields, "err=1")

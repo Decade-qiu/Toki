@@ -69,6 +69,8 @@ type usageScanAggregator struct {
 	cursorOutputIndex   int
 	autonomyWindowStart time.Time
 	autonomyWindowEnd   time.Time
+	skipAutonomy        bool
+	skipEditLines       bool
 }
 
 func newUsageScanAggregator(jobs []scanJob, autonomyWindowStart, autonomyWindowEnd time.Time) *usageScanAggregator {
@@ -234,6 +236,8 @@ func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result 
 			result,
 			a.autonomyWindowStart,
 			a.autonomyWindowEnd,
+			a.skipAutonomy,
+			a.skipEditLines,
 		), nil
 	case ohMyClaudeCodeSource, grokBuildSource, "gemini-cli", "amp", "copilot",
 		kimiCodeSource, "openclaw", "claude-app",
@@ -243,6 +247,7 @@ func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result 
 			result,
 			a.autonomyWindowStart,
 			a.autonomyWindowEnd,
+			a.skipAutonomy,
 		), nil
 	case "opencode":
 		return aggregateMultiSourceScanResult(
@@ -250,12 +255,14 @@ func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result 
 			result,
 			a.autonomyWindowStart,
 			a.autonomyWindowEnd,
+			a.skipAutonomy,
 		), nil
 	case "antigravity":
 		return aggregateAntigravityScanResult(
 			result,
 			a.autonomyWindowStart,
 			a.autonomyWindowEnd,
+			a.skipAutonomy,
 		), nil
 	default:
 		releaseScanJobResult(&result)
@@ -263,7 +270,17 @@ func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result 
 	}
 }
 
-func aggregateEditLineScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time) usageScanOutput {
+func bucketsFromResult(r *ParseResult) []BucketPayload {
+	if r == nil {
+		return nil
+	}
+	if r.Buckets != nil {
+		return r.Buckets
+	}
+	return AggregateToBuckets(r.Entries)
+}
+
+func aggregateEditLineScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy, skipEditLines bool) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		output := usageScanOutput{
@@ -286,12 +303,18 @@ func aggregateEditLineScanResult(source string, job scanJobResult, windowStart, 
 	if !hasParseResultData(job.result) {
 		return output
 	}
-	output.buckets = applyEditLinesToBuckets(AggregateToBuckets(job.result.Entries), job.result.EditLines)
+	buckets := bucketsFromResult(job.result)
+	if !skipEditLines && len(job.result.EditLines) > 0 {
+		buckets = applyEditLinesToBuckets(buckets, job.result.EditLines)
+	}
+	output.buckets = buckets
 	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	output.autonomySessions = append(
-		output.autonomySessions,
-		autonomySessionsFromResult(job.result, source, windowStart, windowEnd)...,
-	)
+	if !skipAutonomy {
+		output.autonomySessions = append(
+			output.autonomySessions,
+			autonomySessionsFromResult(job.result, source, windowStart, windowEnd)...,
+		)
+	}
 	output.summaries = append(output.summaries, parserSummary{
 		source:   source,
 		buckets:  len(output.buckets),
@@ -301,7 +324,7 @@ func aggregateEditLineScanResult(source string, job scanJobResult, windowStart, 
 	return output
 }
 
-func aggregateUnsupportedScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time) usageScanOutput {
+func aggregateUnsupportedScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		return usageScanOutput{logs: []string{fmt.Sprintf("  %s: %v", source, job.err)}}
@@ -313,12 +336,14 @@ func aggregateUnsupportedScanResult(source string, job scanJobResult, windowStar
 	if !hasParseResultData(job.result) {
 		return output
 	}
-	output.buckets = AggregateToBuckets(job.result.Entries)
+	output.buckets = bucketsFromResult(job.result)
 	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	output.autonomySessions = append(
-		output.autonomySessions,
-		unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
-	)
+	if !skipAutonomy {
+		output.autonomySessions = append(
+			output.autonomySessions,
+			unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
+		)
+	}
 	output.summaries = append(output.summaries, parserSummary{
 		source:   source,
 		buckets:  len(output.buckets),
@@ -328,7 +353,7 @@ func aggregateUnsupportedScanResult(source string, job scanJobResult, windowStar
 	return output
 }
 
-func aggregateMultiSourceScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time) usageScanOutput {
+func aggregateMultiSourceScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		return usageScanOutput{logs: []string{fmt.Sprintf("  %s: %v", source, job.err)}}
@@ -340,12 +365,14 @@ func aggregateMultiSourceScanResult(source string, job scanJobResult, windowStar
 	if !hasParseResultData(job.result) {
 		return output
 	}
-	output.buckets = AggregateToBuckets(job.result.Entries)
+	output.buckets = bucketsFromResult(job.result)
 	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	output.autonomySessions = append(
-		output.autonomySessions,
-		unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
-	)
+	if !skipAutonomy {
+		output.autonomySessions = append(
+			output.autonomySessions,
+			unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
+		)
+	}
 	output.autonomyStatuses = appendAutonomyOKStatusesBySource(
 		output.autonomyStatuses,
 		source,
@@ -363,7 +390,7 @@ func aggregateMultiSourceScanResult(source string, job scanJobResult, windowStar
 	return output
 }
 
-func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd time.Time) usageScanOutput {
+func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		return usageScanOutput{logs: []string{fmt.Sprintf("  antigravity: %v", job.err)}}
@@ -382,12 +409,17 @@ func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd ti
 		source := "antigravity"
 		if len(result.Entries) > 0 {
 			source = result.Entries[0].Source
+		} else if len(result.Buckets) > 0 {
+			source = result.Buckets[0].Source
 		} else if len(result.Events) > 0 {
 			source = result.Events[0].Source
 		}
-		buckets := AggregateToBuckets(result.Entries)
+		buckets := bucketsFromResult(result)
 		sessions := sessionsFromResult(result, source)
-		autonomySessions := unsupportedAutonomySessionsFromSessions(sessions, source, windowStart, windowEnd)
+		var autonomySessions []AutonomySessionPayload
+		if !skipAutonomy {
+			autonomySessions = unsupportedAutonomySessionsFromSessions(sessions, source, windowStart, windowEnd)
+		}
 		output.buckets = append(output.buckets, buckets...)
 		output.sessions = append(output.sessions, sessions...)
 		output.autonomySessions = append(output.autonomySessions, autonomySessions...)
@@ -490,10 +522,10 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 	}
 
 	if hasParseResultData(cursorResult) {
-		buckets := AggregateToBuckets(cursorResult.Entries)
+		buckets := bucketsFromResult(cursorResult)
 		sessions := sessionsFromResult(cursorResult, "cursor")
 		var autonomySessions []AutonomySessionPayload
-		if cursorAutonomyOK {
+		if cursorAutonomyOK && !a.skipAutonomy {
 			autonomySessions = unsupportedAutonomySessionsFromSessions(
 				sessions,
 				"cursor",

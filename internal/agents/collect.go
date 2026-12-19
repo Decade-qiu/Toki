@@ -65,7 +65,13 @@ func Collect(ctx context.Context, opts Options) (Result, error) {
 		config.CanonicalHost = host
 	}
 
-	scan := scanOptions{FullScan: opts.ForceReparse, Context: ctx}
+	scan := scanOptions{
+		FullScan:                  opts.ForceReparse,
+		Context:                   ctx,
+		SkipAutonomyEvents:        true,
+		SkipEditLines:             true,
+		AllowPreAggregatedBuckets: true,
+	}
 	buckets, sessions, _, _, _, _, _, err := gatherAllUsageData(config, scan)
 	if err != nil {
 		return Result{}, fmt.Errorf("agents: scan failed: %w", err)

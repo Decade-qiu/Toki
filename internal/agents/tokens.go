@@ -90,6 +90,7 @@ type SessionEvent struct {
 
 type ParseResult struct {
 	Entries  []TokenEntry
+	Buckets  []BucketPayload
 	Events   []SessionEvent
 	Sessions []SessionPayload
 	// Degraded means the parser returned usable incremental data, but it is not
@@ -118,6 +119,7 @@ func releaseParseResult(r *ParseResult) {
 		return
 	}
 	r.Entries = nil
+	r.Buckets = nil
 	r.Events = nil
 	r.Sessions = nil
 	r.EditLines = nil

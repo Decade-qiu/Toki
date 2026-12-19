@@ -7,6 +7,56 @@ public enum CollectionResult: Int32, Sendable {
     case success = 0, failed, partial, busy, incompatible, backupFailed, timeout
 }
 
+private final class ProcessExitWaiter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    private var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
+
+    func finish() {
+        let pending: [CheckedContinuation<Void, any Error>]
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        pending = Array(waiters.values)
+        waiters.removeAll()
+        lock.unlock()
+        for continuation in pending {
+            continuation.resume()
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        lock.lock()
+        let continuation = waiters.removeValue(forKey: id)
+        lock.unlock()
+        continuation?.resume(throwing: CancellationError())
+    }
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    continuation.resume()
+                } else if Task.isCancelled {
+                    lock.unlock()
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    waiters[id] = continuation
+                    lock.unlock()
+                }
+            }
+        } onCancel: {
+            self.cancel(id)
+        }
+    }
+}
+
 public struct Collector: Sendable {
     let executable: URL
     let directory: URL
@@ -34,19 +84,33 @@ public struct Collector: Sendable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        let exitWaiter = ProcessExitWaiter()
+        process.terminationHandler = { _ in exitWaiter.finish() }
         try process.run()
-        let deadline = ContinuousClock.now + timeout
+
+        enum Outcome: Sendable { case exited, timedOut }
+        let outcome: Outcome
         do {
-            while process.isRunning {
-                if ContinuousClock.now >= deadline {
-                    await Self.stop(process)
-                    return .timeout
+            outcome = try await withThrowingTaskGroup(of: Outcome.self) { group in
+                group.addTask {
+                    try await exitWaiter.wait()
+                    return .exited
                 }
-                try await Task.sleep(for: .milliseconds(125))
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    return .timedOut
+                }
+                defer { group.cancelAll() }
+                guard let first = try await group.next() else { return .exited }
+                return first
             }
         } catch {
-            await Self.stop(process)
+            await Self.stop(process, waiter: exitWaiter)
             throw error
+        }
+        if outcome == .timedOut {
+            await Self.stop(process, waiter: exitWaiter)
+            return .timeout
         }
         guard process.terminationReason == .exit else { return .failed }
         return CollectionResult(rawValue: process.terminationStatus) ?? .failed
@@ -54,20 +118,30 @@ public struct Collector: Sendable {
 
     // Foundation reaps the child. Cleanup must not inherit cancellation or
     // block a cooperative thread in waitUntilExit on a stopped run loop.
-    private static func stop(_ process: Process) async {
+    private static func stop(_ process: Process, waiter: ProcessExitWaiter) async {
         await Task.detached {
             guard process.isRunning else { return }
             process.terminate()
-            for _ in 0..<20 {
-                guard process.isRunning else { return }
-                try? await Task.sleep(for: .milliseconds(25))
-            }
+            if await Self.waitForExit(waiter, timeout: .milliseconds(500)) { return }
             guard process.isRunning else { return }
             kill(process.processIdentifier, SIGKILL)
-            for _ in 0..<20 where process.isRunning {
-                try? await Task.sleep(for: .milliseconds(25))
-            }
+            _ = await Self.waitForExit(waiter, timeout: .milliseconds(500))
         }.value
+    }
+
+    private static func waitForExit(_ waiter: ProcessExitWaiter, timeout: Duration) async -> Bool {
+        (try? await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                try await waiter.wait()
+                return true
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                return false
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? false
+        }) ?? false
     }
 }
 

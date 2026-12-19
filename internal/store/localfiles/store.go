@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ type monthFile struct {
 	Month         string              `json:"month"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	Events        []domain.UsageEvent `json:"events"`
+	diskEvents    []domain.UsageEvent `json:"-"`
 }
 
 type Store struct {
@@ -142,18 +145,14 @@ func (s *Store) Merge(ctx context.Context, events []domain.UsageEvent) error {
 		return err
 	}
 
-	touched := make(map[string]bool)
+	incomingByMonth := make(map[string][]domain.UsageEvent)
 	for _, event := range events {
 		month := event.Timestamp.UTC().Format("2006-01")
-		shard := shards[month]
-		shard.Month = month
-		shard.Events = append(shard.Events, event)
-		shards[month] = shard
-		touched[month] = true
+		incomingByMonth[month] = append(incomingByMonth[month], event)
 	}
 
-	months := make([]string, 0, len(touched))
-	for month := range touched {
+	months := make([]string, 0, len(incomingByMonth))
+	for month := range incomingByMonth {
 		months = append(months, month)
 	}
 	sort.Strings(months)
@@ -163,16 +162,72 @@ func (s *Store) Merge(ctx context.Context, events []domain.UsageEvent) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		shard := shards[month]
-		shard.SchemaVersion = domain.UsageSchemaVersion
-		shard.Month = month
-		shard.UpdatedAt = now
-		shard.Events = domain.DeduplicateEvents(shard.Events)
+		existing, existed := shards[month]
+		combined := make([]domain.UsageEvent, 0, len(existing.Events)+len(incomingByMonth[month]))
+		combined = append(combined, existing.Events...)
+		combined = append(combined, incomingByMonth[month]...)
+		merged := domain.DeduplicateEvents(combined)
+		if existed && existing.SchemaVersion == domain.UsageSchemaVersion && usageEventsEqual(existing.diskEvents, merged) {
+			continue
+		}
+		shard := monthFile{
+			SchemaVersion: domain.UsageSchemaVersion,
+			Month:         month,
+			UpdatedAt:     now,
+			Events:        merged,
+		}
 		if err := s.writeShardLocked(shard); err != nil {
 			return fmt.Errorf("write usage shard %s: %w", month, err)
 		}
 	}
 	return nil
+}
+
+func usageEventsEqual(a, b []domain.UsageEvent) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !usageEventEqual(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func usageEventEqual(a, b domain.UsageEvent) bool {
+	if a.EventID != b.EventID ||
+		a.RecordType != b.RecordType ||
+		a.Hostname != b.Hostname ||
+		a.Source != b.Source ||
+		a.Model != b.Model ||
+		a.ModelFamily != b.ModelFamily ||
+		a.Project != b.Project ||
+		a.SessionID != b.SessionID ||
+		!a.Timestamp.Equal(b.Timestamp) ||
+		a.InputTokens != b.InputTokens ||
+		a.OutputTokens != b.OutputTokens ||
+		a.CachedInputTokens != b.CachedInputTokens ||
+		a.CacheCreationInputTokens != b.CacheCreationInputTokens ||
+		a.CacheCreation1hInputTokens != b.CacheCreation1hInputTokens ||
+		a.ReasoningOutputTokens != b.ReasoningOutputTokens ||
+		a.MessageCount != b.MessageCount ||
+		a.UserMessageCount != b.UserMessageCount ||
+		a.DurationSeconds != b.DurationSeconds ||
+		a.ActiveSeconds != b.ActiveSeconds ||
+		a.EstimatedCostCents != b.EstimatedCostCents {
+		return false
+	}
+	if (a.LastMessageAt == nil) != (b.LastMessageAt == nil) {
+		return false
+	}
+	if a.LastMessageAt != nil && !a.LastMessageAt.Equal(*b.LastMessageAt) {
+		return false
+	}
+	return slices.Equal(a.Skills, b.Skills) &&
+		maps.Equal(a.SkillTokens, b.SkillTokens) &&
+		maps.Equal(a.SkillCounts, b.SkillCounts) &&
+		maps.Equal(a.MCPCounts, b.MCPCounts)
 }
 
 // ReplaceAll rewrites stored history from a single scan. Merge is what a
@@ -348,6 +403,7 @@ func readMonthFile(path string) (monthFile, error) {
 	if shard.Month == "" {
 		return monthFile{}, fmt.Errorf("usage file %s has no month", path)
 	}
+	shard.diskEvents = shard.Events
 	shard.Events = domain.DeduplicateEvents(shard.Events)
 	return shard, nil
 }

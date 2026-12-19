@@ -80,11 +80,7 @@ func ParseKimiCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	result, err := parseSourceFilesWithCache(kimiCodeSource, files, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache(kimiCodeSource, files, opts, dedupeTokenEntriesByKey)
 }
 
 func parseKimiCodeToFullReportStore(shareDirs []string, opts scanOptions) (*ParseResult, error) {

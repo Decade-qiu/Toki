@@ -45,11 +45,30 @@ public struct SnapshotFileSource: DashboardSource {
             }
             return try Date(value, strategy: .iso8601)
         }
-        struct Header: Decodable { let schemaVersion: Int }
-        guard let header = try? decoder.decode(Header.self, from: data) else { throw SourceError.invalid }
-        guard header.schemaVersion == 2 else { throw SourceError.unsupported(header.schemaVersion) }
-        guard let snapshot = try? decoder.decode(Snapshot.self, from: data),
-              Period.allCases.allSatisfy({ snapshot.periods[$0.rawValue] != nil }) else {
+        struct ValidatedSnapshot: Decodable {
+            let snapshot: Snapshot
+
+            enum CodingKeys: String, CodingKey {
+                case schemaVersion
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                let version = try container.decode(Int.self, forKey: .schemaVersion)
+                guard version == 2 else { throw SourceError.unsupported(version) }
+                let snapshot = try Snapshot(from: decoder)
+                guard Period.allCases.allSatisfy({ snapshot.periods[$0.rawValue] != nil }) else {
+                    throw SourceError.invalid
+                }
+                self.snapshot = snapshot
+            }
+        }
+        let snapshot: Snapshot
+        do {
+            snapshot = try decoder.decode(ValidatedSnapshot.self, from: data).snapshot
+        } catch let error as SourceError {
+            throw error
+        } catch {
             throw SourceError.invalid
         }
         let preferences = settings.flatMap { try? decoder.decode(Preferences.self, from: $0) } ?? Preferences()

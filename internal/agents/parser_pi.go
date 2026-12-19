@@ -58,11 +58,7 @@ func ParsePiWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	result, err := parseSourceFilesWithCache(piSource, files, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache(piSource, files, opts, dedupeTokenEntriesByKey)
 }
 
 func parsePiJSONLFile(path, sessionsDir string) (*ParseResult, error) {

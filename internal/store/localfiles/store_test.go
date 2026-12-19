@@ -245,3 +245,69 @@ func TestReplaceAllAndReplaceHostPreserveForeignHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeSkipsRewritingUnchangedHistoricalShards(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "usage")
+	store, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	december := time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)
+	july := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+
+	initial := []domain.UsageEvent{
+		{EventID: "old-bucket", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: december, InputTokens: 100, OutputTokens: 50},
+		{EventID: "cur-bucket", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: july, InputTokens: 200, OutputTokens: 80},
+	}
+	if err := store.Merge(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+
+	decPath := filepath.Join(root, "2025-12.json")
+	julPath := filepath.Join(root, "2026-07.json")
+	past := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, p := range []string{decPath, julPath} {
+		if err := os.Chtimes(p, past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Re-merging identical rows must not rewrite either shard.
+	if err := store.Merge(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{decPath, julPath} {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(past) {
+			t.Fatalf("unchanged shard %s was rewritten: mtime=%v want=%v", p, info.ModTime(), past)
+		}
+	}
+
+	// Growing only July must rewrite 2026-07.json while leaving 2025-12.json untouched.
+	updated := []domain.UsageEvent{
+		initial[0],
+		{EventID: "cur-bucket", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: july, InputTokens: 250, OutputTokens: 80},
+	}
+	if err := store.Merge(ctx, updated); err != nil {
+		t.Fatal(err)
+	}
+	decInfo, err := os.Stat(decPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !decInfo.ModTime().Equal(past) {
+		t.Fatalf("historical shard 2025-12.json was rewritten: mtime=%v want=%v", decInfo.ModTime(), past)
+	}
+	julInfo, err := os.Stat(julPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if julInfo.ModTime().Equal(past) {
+		t.Fatalf("updated shard 2026-07.json was not rewritten")
+	}
+}

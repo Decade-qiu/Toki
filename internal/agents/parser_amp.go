@@ -61,15 +61,11 @@ func ParseAmpWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	result, err := parseSourceFilesWithCache("amp", files, opts)
-	if result != nil {
-		// Cross-thread dedup: Amp's fork (copying a thread) lives in a new
-		// jsonl, but assistant message ids (msg.id / line.id) remain stable;
-		// for messages without an upstream id we fall back to a content
-		// fingerprint in ampMessageRecords. Either way duplicates collapse.
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	// Cross-thread dedup: Amp's fork (copying a thread) lives in a new
+	// jsonl, but assistant message ids (msg.id / line.id) remain stable;
+	// for messages without an upstream id we fall back to a content
+	// fingerprint in ampMessageRecords. Either way duplicates collapse.
+	return parseSourceFilesWithAggregatedCache("amp", files, opts, dedupeTokenEntriesByKey)
 }
 
 func findAmpThreadFiles(dir string) []string {

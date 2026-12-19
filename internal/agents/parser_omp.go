@@ -37,11 +37,7 @@ func ParseOMPWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	result, err := parseSourceFilesWithCache("omp", files, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache("omp", files, opts, dedupeTokenEntriesByKey)
 }
 
 type ompLogEntry struct {

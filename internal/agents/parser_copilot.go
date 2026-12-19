@@ -78,11 +78,7 @@ func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 		})
 	}
 
-	result, err := parseSourceFilesWithCache("copilot", scanFiles, opts)
-	if result != nil {
-		result.Entries = dedupeTokenEntriesByKey(result.Entries)
-	}
-	return result, err
+	return parseSourceFilesWithAggregatedCache("copilot", scanFiles, opts, dedupeTokenEntriesByKey)
 }
 
 func parseCopilotFile(path string) (*ParseResult, error) {
