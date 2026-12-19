@@ -39,22 +39,54 @@ func New(paths config.Paths) (*application.Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	creds := providers.NewCredentialStore(paths.ProviderCredentialsFile)
 	codexProvider, err := providers.NewCodex()
 	if err != nil {
 		return nil, err
 	}
-	cursorProvider, err := providers.NewCursor(paths.CursorCredentialsFile)
+	cursorProvider, err := providers.NewCursorWithStore(creds, paths.CursorCredentialsFile)
+	if err != nil {
+		return nil, err
+	}
+	copilotProvider, err := providers.NewCopilot(creds)
+	if err != nil {
+		return nil, err
+	}
+	zedProvider, err := providers.NewZed(creds)
+	if err != nil {
+		return nil, err
+	}
+	openRouterProvider, err := providers.NewOpenRouter(creds)
+	if err != nil {
+		return nil, err
+	}
+	zaiProvider, err := providers.NewZAI(creds)
+	if err != nil {
+		return nil, err
+	}
+	traeProvider, err := providers.NewTrae(creds)
+	if err != nil {
+		return nil, err
+	}
+	workBuddyProvider, err := providers.NewWorkBuddy(creds)
 	if err != nil {
 		return nil, err
 	}
 	quotaManager, err := providers.NewManager(
 		paths.QuotaFile,
-		providers.NewClaude(),
+		providers.NewClaude(creds),
 		codexProvider,
-		providers.NewGrok(),
+		providers.NewGrok(creds),
 		providers.NewAntiGravity(),
 		cursorProvider,
 		providers.NewKimiCode(),
+		copilotProvider,
+		providers.NewWindsurf(creds),
+		zedProvider,
+		openRouterProvider,
+		zaiProvider,
+		traeProvider,
+		workBuddyProvider,
 	)
 	if err != nil {
 		return nil, err

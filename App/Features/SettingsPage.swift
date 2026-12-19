@@ -11,6 +11,8 @@ struct SettingsPage: View {
     @State private var shortcut = ""
     @State private var saved = false
     @State private var noticeTask: Task<Void, Never>?
+    @State private var expandedCredentialID: String?
+    @State private var credentialsDoc = ProviderCredentialsDocument()
     private var settings: Preferences { model.settings }
     private func t(_ en: String, _ zh: String) -> String { model.t(en, zh) }
     private var mode: String { settings.titleMode ?? "token" }
@@ -76,7 +78,10 @@ struct SettingsPage: View {
         .font(.system(size: 11.5, weight: .semibold))
         .foregroundStyle(Color.ink)
         .toggleStyle(.switch).controlSize(.small)
-        .onAppear { shortcut = settings.popoverHotkey ?? "Cmd+Shift+K" }
+        .onAppear {
+            shortcut = settings.popoverHotkey ?? "Cmd+Shift+K"
+            credentialsDoc = ProviderCredentialsStore.load()
+        }
         .onChange(of: settings) { value in
             shortcut = value.popoverHotkey ?? "Cmd+Shift+K"
             saved = true
@@ -314,7 +319,9 @@ private extension SettingsPage {
 
     var knownProviders: [String: String] {
         ["codex": "Codex", "antigravity": "AntiGravity", "claude_code": "Claude Code",
-         "cursor": "Cursor", "kimi_code": "Kimi Code", "grok": "Grok"]
+         "cursor": "Cursor", "kimi_code": "Kimi Code", "grok": "Grok",
+         "copilot": "GitHub Copilot", "windsurf": "Windsurf", "zed": "Zed",
+         "openrouter": "OpenRouter", "zai": "Z.ai", "trae": "Trae", "workbuddy": "WorkBuddy"]
     }
 
     var providers: some View {
@@ -339,28 +346,56 @@ private extension SettingsPage {
                     .foregroundStyle(Color.dangerInk)
             }
             divider
-            help(t("Providers · Drag to reorder", "服务商 · 拖动排序"))
+            help(t("Providers · Drag to reorder · Click key to configure credentials", "服务商 · 拖动排序 · 点击钥匙图标配置密钥/认证头"))
             ForEach(ids, id: \.self) { id in
                 let index = ids.firstIndex(of: id) ?? 0
-                HStack(spacing: 7) {
-                    Image(systemName: "line.3.horizontal").foregroundStyle(Color.muted)
-                    Text(knownProviders[id] ?? id)
-                    Spacer()
-                    Button { move(id, to: index - 1) } label: { Image(systemName: "chevron.up") }
-                        .disabled(index == 0).accessibilityLabel(t("Move up", "上移"))
-                    Button { move(id, to: index + 1) } label: { Image(systemName: "chevron.down") }
-                        .disabled(index == ids.count - 1).accessibilityLabel(t("Move down", "下移"))
-                    Toggle(knownProviders[id] ?? id, isOn: Binding(get: { visible.contains(id) }, set: { flag in
-                        model.change { $0.visibleProviders = flag ? visible + [id] : visible.filter { $0 != id } }
-                    })).labelsHidden()
-                }
-                .buttonStyle(.plain)
-                .contentShape(Rectangle())
-                .draggable(id)
-                .dropDestination(for: String.self) { values, _ in
-                    guard let value = values.first, ids.contains(value) else { return false }
-                    move(value, to: index)
-                    return true
+                let spec = ProviderCredentialSpec.catalog[id]
+                let configured = credentialsDoc.providers[id]?.hasSecret == true
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(Color.muted)
+                        Text(knownProviders[id] ?? id)
+                        if spec != nil && configured {
+                            Circle().fill(accent).frame(width: 5, height: 5)
+                                .help(t("Custom credentials saved", "已配置自定义凭据"))
+                        }
+                        Spacer()
+                        if spec != nil {
+                            Button {
+                                expandedCredentialID = expandedCredentialID == id ? nil : id
+                            } label: {
+                                Image(systemName: configured ? "key.fill" : "key")
+                                    .foregroundStyle(expandedCredentialID == id || configured ? accent : Color.muted)
+                            }
+                            .accessibilityLabel(t("Credentials", "密钥与认证"))
+                            .help(t("Configure API key / token / headers", "配置 API Key / Token / 认证头"))
+                        }
+                        Button { move(id, to: index - 1) } label: { Image(systemName: "chevron.up") }
+                            .disabled(index == 0).accessibilityLabel(t("Move up", "上移"))
+                        Button { move(id, to: index + 1) } label: { Image(systemName: "chevron.down") }
+                            .disabled(index == ids.count - 1).accessibilityLabel(t("Move down", "下移"))
+                        Toggle(knownProviders[id] ?? id, isOn: Binding(get: { visible.contains(id) }, set: { flag in
+                            model.change { $0.visibleProviders = flag ? visible + [id] : visible.filter { $0 != id } }
+                        })).labelsHidden()
+                    }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .draggable(id)
+                    .dropDestination(for: String.self) { values, _ in
+                        guard let value = values.first, ids.contains(value) else { return false }
+                        move(value, to: index)
+                        return true
+                    }
+                    if let spec, expandedCredentialID == id {
+                        ProviderCredentialEditor(
+                            model: model,
+                            spec: spec,
+                            existing: credentialsDoc.providers[id] ?? ProviderCredentialEntry()
+                        ) { updated in
+                            if let updated { credentialsDoc.providers[id] = updated }
+                            else { credentialsDoc.providers.removeValue(forKey: id) }
+                        }
+                    }
                 }
             }
         }

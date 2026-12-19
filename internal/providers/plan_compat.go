@@ -202,12 +202,20 @@ func mustAllowlistClient(timeout time.Duration, hosts ...string) *http.Client {
 	return client
 }
 
-type Grok struct{}
+type Grok struct {
+	creds *CredentialStore
+}
 
-func NewGrok() *Grok       { return &Grok{} }
+func NewGrok(creds ...*CredentialStore) *Grok {
+	var store *CredentialStore
+	if len(creds) > 0 {
+		store = creds[0]
+	}
+	return &Grok{creds: store}
+}
 func (g *Grok) ID() string { return PlanProviderGrok }
-func (g *Grok) Fetch(_ context.Context, now time.Time) (domain.QuotaCard, error) {
-	return domainCard(LoadGrokPlan(now, true, nil))
+func (g *Grok) Fetch(ctx context.Context, now time.Time) (domain.QuotaCard, error) {
+	return domainCard(LoadGrokPlanWithContext(ctx, now, true, g.creds.Get(PlanProviderGrok), nil))
 }
 
 type KimiCode struct{}

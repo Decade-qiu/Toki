@@ -16,10 +16,11 @@ type Paths struct {
 	SnapshotFile          string
 	QuotaFile             string
 	ScanIndexFile         string
-	LogDir                string
-	CursorCredentialsFile string
-	CanonicalHostnameFile string
-	AntigravityCacheFile  string
+	LogDir                  string
+	CursorCredentialsFile   string
+	ProviderCredentialsFile string
+	CanonicalHostnameFile   string
+	AntigravityCacheFile    string
 }
 
 func ResolvePaths() (Paths, error) {
@@ -38,16 +39,17 @@ func ResolvePaths() (Paths, error) {
 	}
 
 	return Paths{
-		DataDir:               dataDir,
-		UsageDir:              filepath.Join(dataDir, "usage"),
-		SettingsFile:          filepath.Join(dataDir, "settings.json"),
-		SnapshotFile:          filepath.Join(dataDir, "snapshot-cache.json"),
-		QuotaFile:             filepath.Join(dataDir, "quota-cache.json"),
-		ScanIndexFile:         filepath.Join(dataDir, "scan-index.json"),
-		LogDir:                filepath.Join(dataDir, "logs"),
-		CursorCredentialsFile: filepath.Join(dataDir, "cursor-credentials.json"),
-		CanonicalHostnameFile: filepath.Join(dataDir, "collector", "canonical-hostname"),
-		AntigravityCacheFile:  filepath.Join(dataDir, "collector", "antigravity-gm-cache.json"),
+		DataDir:                 dataDir,
+		UsageDir:                filepath.Join(dataDir, "usage"),
+		SettingsFile:            filepath.Join(dataDir, "settings.json"),
+		SnapshotFile:            filepath.Join(dataDir, "snapshot-cache.json"),
+		QuotaFile:               filepath.Join(dataDir, "quota-cache.json"),
+		ScanIndexFile:           filepath.Join(dataDir, "scan-index.json"),
+		LogDir:                  filepath.Join(dataDir, "logs"),
+		CursorCredentialsFile:   filepath.Join(dataDir, "cursor-credentials.json"),
+		ProviderCredentialsFile: filepath.Join(dataDir, "provider-credentials.json"),
+		CanonicalHostnameFile:   filepath.Join(dataDir, "collector", "canonical-hostname"),
+		AntigravityCacheFile:    filepath.Join(dataDir, "collector", "antigravity-gm-cache.json"),
 	}, nil
 }
 

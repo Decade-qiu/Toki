@@ -47,6 +47,12 @@ type grokMoneyVal struct {
 	Val float64 `json:"val"`
 }
 
+// grokPeriod captures nested `{ "end": "..." }` billing cycle shapes.
+type grokPeriod struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
 // grokBillingConfig is the live monthly credit window.
 type grokBillingConfig struct {
 	MonthlyLimit       *grokMoneyVal `json:"monthlyLimit"`
@@ -54,13 +60,18 @@ type grokBillingConfig struct {
 	OnDemandCap        *grokMoneyVal `json:"onDemandCap"`
 	OnDemandUsed       *grokMoneyVal `json:"onDemandUsed"`
 	PrepaidBalance     *grokMoneyVal `json:"prepaidBalance"`
+	CreditUsagePercent *float64      `json:"creditUsagePercent"`
 	BillingPeriodStart string        `json:"billingPeriodStart"`
 	BillingPeriodEnd   string        `json:"billingPeriodEnd"`
+	CurrentPeriod      *grokPeriod   `json:"currentPeriod"`
 }
 
 // grokBillingResponse is the GET /v1/billing body.
 type grokBillingResponse struct {
-	Config *grokBillingConfig `json:"config"`
+	Config             *grokBillingConfig `json:"config"`
+	CreditUsagePercent *float64           `json:"creditUsagePercent"`
+	BillingPeriodEnd   string             `json:"billingPeriodEnd"`
+	CurrentPeriod      *grokPeriod        `json:"currentPeriod"`
 }
 
 // grokSettingsResponse is a minimal slice of GET /v1/settings used only for
@@ -155,6 +166,14 @@ func parseGrokAuthTime(s string) time.Time {
 // use the real HTTP client. liveFetch mirrors Codex/Cursor: when false, a
 // "subscription detected" card is returned without a network round-trip.
 func LoadGrokPlan(now time.Time, liveFetch bool, fetcher func(ctx context.Context, accessToken string) (*grokUsageBundle, error)) PlanProviderResult {
+	return LoadGrokPlanWithCred(now, liveFetch, ProviderCredential{}, fetcher)
+}
+
+func LoadGrokPlanWithCred(now time.Time, liveFetch bool, cred ProviderCredential, fetcher func(ctx context.Context, accessToken string) (*grokUsageBundle, error)) PlanProviderResult {
+	return LoadGrokPlanWithContext(context.Background(), now, liveFetch, cred, fetcher)
+}
+
+func LoadGrokPlanWithContext(parentCtx context.Context, now time.Time, liveFetch bool, cred ProviderCredential, fetcher func(ctx context.Context, accessToken string) (*grokUsageBundle, error)) PlanProviderResult {
 	card := MenubarPlanCard{
 		Provider:    PlanProviderGrok,
 		DisplayName: "Grok",
@@ -162,24 +181,38 @@ func LoadGrokPlan(now time.Time, liveFetch bool, fetcher func(ctx context.Contex
 		Detail:      "Sign in via `grok login` to track your subscription quota.",
 	}
 
-	token, account, apiKeyOnly, err := resolveGrokSessionToken()
+	var (
+		token      string
+		account    string
+		apiKeyOnly bool
+		err        error
+	)
+	if manual := cred.Secret(); manual != "" {
+		token = manual
+		card.Source = "manual"
+	} else {
+		token, account, apiKeyOnly, err = resolveGrokSessionToken()
+	}
+	hasCustomAuth := cred.HeaderValue("Authorization") != ""
 	if err != nil {
 		card.Status = PlanStatusError
 		card.Detail = "could not read Grok auth.json"
 		return PlanProviderResult{Card: card, Err: err}
 	}
-	if apiKeyOnly {
+	if apiKeyOnly && !hasCustomAuth {
 		card.Status = PlanStatusUnsupportedKey
 		card.Detail = "This Grok account is using an API key, so subscription quota is not available."
 		card.UnsupportedReason = "api_key"
 		return PlanProviderResult{Card: card}
 	}
-	if token == "" {
+	if token == "" && !hasCustomAuth {
 		return PlanProviderResult{Card: card}
 	}
 
 	card.Account = account
-	card.Source = "auth.json"
+	if card.Source == "" {
+		card.Source = "auth.json"
+	}
 
 	if !liveFetch {
 		card.Status = PlanStatusSupported
@@ -188,10 +221,15 @@ func LoadGrokPlan(now time.Time, liveFetch bool, fetcher func(ctx context.Contex
 	}
 
 	if fetcher == nil {
-		fetcher = fetchGrokUsageHTTP
+		fetcher = func(ctx context.Context, accessToken string) (*grokUsageBundle, error) {
+			return fetchGrokUsageHTTPWithHeaders(ctx, accessToken, cred.Headers)
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 8*time.Second)
 	defer cancel()
 
 	bundle, err := fetcher(ctx, token)
@@ -200,7 +238,7 @@ func LoadGrokPlan(now time.Time, liveFetch bool, fetcher func(ctx context.Contex
 		card.Detail = sanitizeGrokErrMessage(err)
 		return PlanProviderResult{Card: card, Err: fmt.Errorf("grok usage: %w", err)}
 	}
-	if bundle == nil || bundle.Billing == nil || bundle.Billing.Config == nil {
+	if bundle == nil || bundle.Billing == nil || (bundle.Billing.Config == nil && bundle.Billing.CreditUsagePercent == nil) {
 		card.Status = PlanStatusError
 		card.Detail = "No billing data available."
 		return PlanProviderResult{Card: card, Err: errors.New("grok billing: empty response")}
@@ -211,13 +249,66 @@ func LoadGrokPlan(now time.Time, liveFetch bool, fetcher func(ctx context.Contex
 	if bundle.Settings != nil {
 		card.Plan = strings.TrimSpace(bundle.Settings.SubscriptionTierDisplay)
 	}
-	card.Quotas = grokQuotasFromBilling(bundle.Billing.Config, now)
+	card.Quotas = grokQuotasFromResponse(bundle.Billing, now)
 	card.Detail = ""
 	if len(card.Quotas) == 0 {
 		card.Detail = "Subscription detected, but no monthly credit limit was reported."
 	}
 	card = stampPlanCard(card, card.Source, PlanSourceStateConfirmed, now, now)
 	return PlanProviderResult{Card: card}
+}
+
+func grokQuotasFromResponse(resp *grokBillingResponse, now time.Time) []MenubarPlanQuota {
+	if resp == nil {
+		return nil
+	}
+	periodEnd := strings.TrimSpace(resp.BillingPeriodEnd)
+	if periodEnd == "" && resp.CurrentPeriod != nil {
+		periodEnd = strings.TrimSpace(resp.CurrentPeriod.End)
+	}
+	if resp.Config != nil {
+		if strings.TrimSpace(resp.Config.BillingPeriodEnd) != "" {
+			periodEnd = strings.TrimSpace(resp.Config.BillingPeriodEnd)
+		} else if resp.Config.CurrentPeriod != nil && strings.TrimSpace(resp.Config.CurrentPeriod.End) != "" {
+			periodEnd = strings.TrimSpace(resp.Config.CurrentPeriod.End)
+		}
+	}
+
+	out := make([]MenubarPlanQuota, 0, 2)
+	if resp.Config != nil {
+		if q, ok := grokQuotaFromAmounts(PlanQuotaGrokMonthly, "mo", resp.Config.Used, resp.Config.MonthlyLimit, periodEnd, now); ok {
+			out = append(out, q)
+		}
+	}
+	if len(out) == 0 {
+		var pct *float64
+		if resp.Config != nil && resp.Config.CreditUsagePercent != nil {
+			pct = resp.Config.CreditUsagePercent
+		} else if resp.CreditUsagePercent != nil {
+			pct = resp.CreditUsagePercent
+		}
+		if pct != nil {
+			q := MenubarPlanQuota{
+				Key:              PlanQuotaGrokMonthly,
+				Label:            "mo",
+				UsedPercent:      *pct,
+				RemainingPercent: 100 - *pct,
+			}
+			if ts := parseGrokAuthTime(periodEnd); !ts.IsZero() {
+				q.ResetsAt = ts.UTC().Format(time.RFC3339)
+				if now.After(ts.Add(time.Minute)) {
+					q.Stale = true
+				}
+			}
+			out = append(out, safeNormalizeQuota(q))
+		}
+	}
+	if resp.Config != nil {
+		if q, ok := grokQuotaFromAmounts(PlanQuotaGrokOnDemand, "OD", resp.Config.OnDemandUsed, resp.Config.OnDemandCap, periodEnd, now); ok {
+			out = append(out, q)
+		}
+	}
+	return out
 }
 
 func grokQuotasFromBilling(cfg *grokBillingConfig, now time.Time) []MenubarPlanQuota {
@@ -266,24 +357,28 @@ const grokSettingsURL = "https://cli-chat-proxy.grok.com/v1/settings"
 var grokHTTPClient = mustAllowlistClient(8*time.Second, "cli-chat-proxy.grok.com")
 
 func fetchGrokUsageHTTP(ctx context.Context, accessToken string) (*grokUsageBundle, error) {
-	if strings.TrimSpace(accessToken) == "" {
+	return fetchGrokUsageHTTPWithHeaders(ctx, accessToken, nil)
+}
+
+func fetchGrokUsageHTTPWithHeaders(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokUsageBundle, error) {
+	if strings.TrimSpace(accessToken) == "" && (customHeaders == nil || len(customHeaders) == 0) {
 		return nil, errors.New("missing access token")
 	}
-	billing, err := grokDoGETBilling(ctx, accessToken)
+	billing, err := grokDoGETBilling(ctx, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
 	bundle := &grokUsageBundle{Billing: billing}
 	// Settings is best-effort: tier label only. A settings failure must not
 	// hide a successful billing response.
-	if settings, err := grokDoGETSettings(ctx, accessToken); err == nil {
+	if settings, err := grokDoGETSettings(ctx, accessToken, customHeaders); err == nil {
 		bundle.Settings = settings
 	}
 	return bundle, nil
 }
 
-func grokDoGETBilling(ctx context.Context, accessToken string) (*grokBillingResponse, error) {
-	body, err := grokDoGET(ctx, grokBillingURL, accessToken)
+func grokDoGETBilling(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokBillingResponse, error) {
+	body, err := grokDoGET(ctx, grokBillingURL, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -294,8 +389,8 @@ func grokDoGETBilling(ctx context.Context, accessToken string) (*grokBillingResp
 	return &out, nil
 }
 
-func grokDoGETSettings(ctx context.Context, accessToken string) (*grokSettingsResponse, error) {
-	body, err := grokDoGET(ctx, grokSettingsURL, accessToken)
+func grokDoGETSettings(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokSettingsResponse, error) {
+	body, err := grokDoGET(ctx, grokSettingsURL, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -306,14 +401,18 @@ func grokDoGETSettings(ctx context.Context, accessToken string) (*grokSettingsRe
 	return &out, nil
 }
 
-func grokDoGET(ctx context.Context, endpoint, accessToken string) ([]byte, error) {
+func grokDoGET(ctx context.Context, endpoint, accessToken string, customHeaders map[string]string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if strings.TrimSpace(accessToken) != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
+	req.Header.Set("X-XAI-Token-Auth", "xai-grok-cli")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Decade/0.1")
+	applyCustomHeaders(req, customHeaders)
 	resp, err := grokHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
