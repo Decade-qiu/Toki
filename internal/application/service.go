@@ -22,6 +22,10 @@ type UsageStore interface {
 	ReplaceAll(context.Context, []domain.UsageEvent) error
 }
 
+type hostReplacingStore interface {
+	ReplaceHost(context.Context, string, []domain.UsageEvent) error
+}
+
 type QuotaSource interface {
 	Cards() []domain.QuotaCard
 	Refresh(context.Context) []domain.QuotaCard
@@ -93,7 +97,17 @@ func (s *Service) refresh(ctx context.Context, rebuild bool) (analytics.RefreshS
 		} else if result.FullSnapshot {
 			write := s.store.Merge
 			if rebuild {
-				write = s.store.ReplaceAll
+				if host := strings.TrimSpace(result.Hostname); host != "" {
+					if hs, ok := s.store.(hostReplacingStore); ok {
+						write = func(ctx context.Context, events []domain.UsageEvent) error {
+							return hs.ReplaceHost(ctx, host, events)
+						}
+					} else {
+						write = s.store.ReplaceAll
+					}
+				} else {
+					write = s.store.ReplaceAll
+				}
 			}
 			if err := write(ctx, result.Events); err != nil {
 				item.Error = err.Error()

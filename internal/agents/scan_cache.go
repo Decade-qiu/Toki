@@ -22,7 +22,7 @@ import (
 // revision. Incrementing it triggers incremental or per-source cache
 // invalidation so newly parsed fields (such as reasoning tokens, edit lines,
 // MCP calls, and skill reads) are populated cleanly.
-const scanCacheVersion = 45
+const scanCacheVersion = 46
 
 const scanCacheVersionKey = "version"
 const scanCacheBackgroundRebuildPendingKey = "background_rebuild_pending"
@@ -66,6 +66,7 @@ var scanCacheAtomicRebuildRequiredSources = map[string]struct{}{
 	"codex":         {},
 	"copilot":       {},
 	coworkSource:    {},
+	dshSource:       {},
 	grokBuildSource: {},
 	"openclaw":      {},
 }
@@ -722,6 +723,8 @@ func scanCacheCompatibleVersionNeedsSourceInvalidation(value, source string) boo
 		return version < 44
 	case "codex":
 		return version < 45
+	case "amp", "claude-code", "copilot", coworkSource, "openclaw":
+		return version < 46
 	}
 	return false
 }

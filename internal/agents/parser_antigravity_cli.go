@@ -19,26 +19,46 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	convDir, files := antigravityCLIUsageDatabases(home)
-	if opts.FullReportStore != nil && opts.FullScan {
-		return parseAntigravityCLIToFullReportStore(convDir, files, opts)
-	}
-	if len(files) == 0 {
+	convDir, databases := antigravityCLIUsageDatabases(home)
+	if len(databases) == 0 {
+		if opts.FullReportStore != nil && opts.FullScan {
+			return parseAntigravityCLIToFullReportStore(convDir, databases, opts)
+		}
 		return &ParseResult{}, nil
 	}
 
-	var entries []TokenEntry
-
-	for _, file := range files {
+	scanFiles := make([]scanFile, 0, len(databases))
+	for _, file := range databases {
 		cascadeID := strings.TrimSuffix(file.Name(), ".db")
 		dbPath := filepath.Join(convDir, file.Name())
-		dbEntries, err := parseAntigravityCLIDB(dbPath, cascadeID)
-		if err == nil {
-			entries = append(entries, dbEntries...)
-		}
+		scanFiles = append(scanFiles, scanFile{
+			Path: dbPath,
+			CanReuse: func(state json.RawMessage) bool {
+				return string(state) == `"ag-cli-v2"` && standaloneSQLite(dbPath)
+			},
+			Parse: func() (*ParseResult, error) {
+				standalone := standaloneSQLite(dbPath)
+				entries, err := parseAntigravityCLIDB(dbPath, cascadeID)
+				if err != nil {
+					return nil, err
+				}
+				res := &ParseResult{Entries: entries}
+				if standalone && standaloneSQLite(dbPath) {
+					res.CacheState = json.RawMessage(`"ag-cli-v2"`)
+				}
+				return res, nil
+			},
+			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseAntigravityCLIDBToSink(dbPath, cascadeID, sink)
+			},
+		})
 	}
 
-	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries)}, nil
+	result, err := parseSourceFilesWithCache("antigravity-cli", scanFiles, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
 }
 
 func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {
@@ -139,7 +159,8 @@ func parseAntigravityCLIDBWithSink(dbPath, cascadeID string, sink fullReportFile
 				entry.Model = resolved
 			}
 
-			if entry.InputTokens > 0 || entry.OutputTokens > 0 || entry.CachedInputTokens > 0 {
+			if entry.InputTokens > 0 || entry.OutputTokens > 0 || entry.CachedInputTokens > 0 ||
+				entry.CacheCreationInputTokens > 0 || entry.ReasoningOutputTokens > 0 {
 				if sink != nil {
 					if err := sink.AddEntry(entry); err != nil {
 						return nil, err

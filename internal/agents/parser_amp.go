@@ -11,23 +11,54 @@ import (
 	"time"
 )
 
+func ampThreadsDirs(home string) []string {
+	var dirs []string
+	if raw := strings.TrimSpace(os.Getenv("AMP_DATA_DIR")); raw != "" {
+		for _, d := range parsePathList(raw, nil) {
+			if filepath.Base(d) == "threads" {
+				dirs = appendPathList(dirs, d)
+			} else {
+				dirs = appendPathList(dirs, filepath.Join(d, "threads"))
+			}
+		}
+		return dirs
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		if dir := filepath.Join(xdg, "amp", "threads"); fileExists(dir) {
+			dirs = appendPathList(dirs, dir)
+		}
+	}
+	if home != "" {
+		if dir := filepath.Join(home, ".local", "share", "amp", "threads"); fileExists(dir) {
+			dirs = appendPathList(dirs, dir)
+		}
+	}
+	return dirs
+}
+
 func ParseAmpWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
-	threadsDir := filepath.Join(home, ".local", "share", "amp", "threads")
-	if !fileExists(threadsDir) {
+	threadsDirs := ampThreadsDirs(home)
+	if len(threadsDirs) == 0 {
 		return &ParseResult{}, nil
 	}
 
 	var files []scanFile
-	for _, fp := range findAmpThreadFiles(threadsDir) {
-		sessionID := strings.TrimSuffix(filepath.Base(fp), filepath.Ext(fp))
-		project := extractAmpProject(fp, threadsDir)
-		path := fp
-		files = append(files, scanFile{Path: path, Parse: func() (*ParseResult, error) {
-			return parseAmpFile(path, sessionID, project)
-		}, ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-			return nil, parseAmpFileToSink(path, sessionID, project, sink)
-		}})
+	for _, threadsDir := range threadsDirs {
+		dir := threadsDir
+		for _, fp := range findAmpThreadFiles(dir) {
+			sessionID := strings.TrimSuffix(filepath.Base(fp), filepath.Ext(fp))
+			project := extractAmpProject(fp, dir)
+			path := fp
+			files = append(files, scanFile{Path: path, Parse: func() (*ParseResult, error) {
+				return parseAmpFile(path, sessionID, project)
+			}, ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseAmpFileToSink(path, sessionID, project, sink)
+			}})
+		}
+	}
+	if len(files) == 0 {
+		return &ParseResult{}, nil
 	}
 
 	result, err := parseSourceFilesWithCache("amp", files, opts)
@@ -103,53 +134,136 @@ func parseAmpFileWithEmit(path, sessionID, project string, emitEntry func(TokenE
 }
 
 func parseAmpThreadJSONWithEmit(path, sessionID, project string, emitEntry func(TokenEntry) error, emitEvent func(SessionEvent) error) error {
-	fallbackTS, err := ampThreadFallbackTimestamp(path)
+	fallbackTS, ledgerEntries, err := ampThreadMetaAndLedger(path, sessionID, project)
 	if err != nil {
 		return err
+	}
+	hasLedger := len(ledgerEntries) > 0
+	for _, entry := range ledgerEntries {
+		if err := emitEntry(entry); err != nil {
+			return err
+		}
 	}
 	return forEachAmpThreadJSONMessage(path, func(msg map[string]interface{}) error {
 		ts := ampMessageTimestamp(msg, fallbackTS)
 		if ts.IsZero() {
 			return nil
 		}
+		if hasLedger {
+			// usageLedger.events already supplied authoritative token usage;
+			// emit only SessionEvents from messages[] to avoid double-counting.
+			event, _, _ := ampMessageRecords(msg, ts, sessionID, project)
+			return emitEvent(event)
+		}
 		return emitAmpMessage(msg, ts, sessionID, project, emitEntry, emitEvent)
 	})
 }
 
-func ampThreadFallbackTimestamp(path string) (time.Time, error) {
+func ampThreadMetaAndLedger(path, sessionID, project string) (time.Time, []TokenEntry, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, nil, err
 	}
 	defer f.Close()
 
 	dec := json.NewDecoder(f)
 	dec.UseNumber()
 	if err := expectAmpJSONDelim(dec, '{'); err != nil {
-		return time.Time{}, err
+		return time.Time{}, nil, err
 	}
 	var fallback time.Time
+	var ledgerRaw struct {
+		Events []struct {
+			ID        string      `json:"id"`
+			Timestamp interface{} `json:"timestamp"`
+			Model     string      `json:"model"`
+			Tokens    *struct {
+				Input         int64 `json:"input"`
+				Output        int64 `json:"output"`
+				CacheRead     int64 `json:"cacheRead"`
+				CacheWrite    int64 `json:"cacheWrite"`
+				Reasoning     int64 `json:"reasoning"`
+				InputTokens   int64 `json:"inputTokens"`
+				OutputTokens  int64 `json:"outputTokens"`
+				CacheReadIn   int64 `json:"cacheReadInputTokens"`
+				CacheCreateIn int64 `json:"cacheCreationInputTokens"`
+			} `json:"tokens"`
+		} `json:"events"`
+	}
 	for dec.More() {
 		key, err := ampJSONKey(dec)
 		if err != nil {
-			return time.Time{}, err
+			return time.Time{}, nil, err
 		}
-		if key == "created" {
+		switch key {
+		case "created":
 			var raw interface{}
 			if err := dec.Decode(&raw); err != nil {
-				return time.Time{}, err
+				return time.Time{}, nil, err
 			}
 			fallback = ampTimestamp(raw)
-			continue
-		}
-		if err := skipAmpJSONValue(dec); err != nil {
-			return time.Time{}, err
+		case "usageLedger":
+			if err := dec.Decode(&ledgerRaw); err != nil {
+				return time.Time{}, nil, err
+			}
+		default:
+			if err := skipAmpJSONValue(dec); err != nil {
+				return time.Time{}, nil, err
+			}
 		}
 	}
 	if err := expectAmpJSONDelim(dec, '}'); err != nil {
-		return time.Time{}, err
+		return time.Time{}, nil, err
 	}
-	return fallback, nil
+
+	var entries []TokenEntry
+	for idx, ev := range ledgerRaw.Events {
+		if ev.Tokens == nil {
+			continue
+		}
+		in := max(0, ev.Tokens.Input+ev.Tokens.InputTokens)
+		outRaw := max(0, ev.Tokens.Output+ev.Tokens.OutputTokens)
+		cacheRead := max(0, ev.Tokens.CacheRead+ev.Tokens.CacheReadIn)
+		cacheWrite := max(0, ev.Tokens.CacheWrite+ev.Tokens.CacheCreateIn)
+		reasoning := max(0, ev.Tokens.Reasoning)
+		if reasoning > outRaw {
+			reasoning = outRaw
+		}
+		out := max(0, outRaw-reasoning)
+		if in+out+cacheRead+cacheWrite+reasoning == 0 {
+			continue
+		}
+		ts := ampTimestamp(ev.Timestamp)
+		if ts.IsZero() {
+			ts = fallback
+		}
+		if ts.IsZero() {
+			continue
+		}
+		model := strings.TrimSpace(ev.Model)
+		if model == "" {
+			model = "unknown"
+		}
+		dedupKey := ""
+		if strings.TrimSpace(ev.ID) != "" {
+			dedupKey = "amp:ledger:" + strings.TrimSpace(ev.ID)
+		} else {
+			dedupKey = contentDedupKey("amp", ts, model, in, out, cacheRead, reasoning, "ledger", sessionID, strconv.Itoa(idx), formatInt(cacheWrite))
+		}
+		entries = append(entries, TokenEntry{
+			Source:                   "amp",
+			Model:                    model,
+			Project:                  project,
+			Timestamp:                ts,
+			InputTokens:              in,
+			OutputTokens:             out,
+			CachedInputTokens:        cacheRead,
+			CacheCreationInputTokens: cacheWrite,
+			ReasoningOutputTokens:    reasoning,
+			DedupKey:                 dedupKey,
+		})
+	}
+	return fallback, entries, nil
 }
 
 func forEachAmpThreadJSONMessage(path string, visit func(map[string]interface{}) error) error {
@@ -310,9 +424,10 @@ func ampMessageRecords(obj map[string]interface{}, ts time.Time, sessionID, proj
 		model = "unknown"
 	}
 
-	legacyInputTokens := jsonInt64(usage, "input_tokens") + jsonInt64(usage, "prompt_tokens")
+	anthropicInput := jsonInt64(usage, "input_tokens")
+	openaiPrompt := jsonInt64(usage, "prompt_tokens")
 	currentInputTokens := jsonInt64(usage, "inputTokens")
-	inputTokens := legacyInputTokens + currentInputTokens
+	inputTokens := anthropicInput + openaiPrompt + currentInputTokens
 	outputTokens := jsonInt64(usage, "output_tokens") + jsonInt64(usage, "completion_tokens") + jsonInt64(usage, "outputTokens")
 	cacheRead := jsonInt64(usage, "cache_read_input_tokens") + jsonInt64(usage, "cached_tokens") + jsonInt64(usage, "cacheReadInputTokens")
 	cacheCreation := jsonInt64(usage, "cache_creation_input_tokens") + jsonInt64(usage, "cacheCreationInputTokens")
@@ -322,13 +437,20 @@ func ampMessageRecords(obj map[string]interface{}, ts time.Time, sessionID, proj
 		return event, TokenEntry{}, false
 	}
 
-	// Amp's current whole-thread JSON already splits inputTokens from
-	// cacheReadInputTokens/cacheCreationInputTokens (totalInputTokens is their
-	// sum). The legacy JSONL parser historically treated input_tokens as a total
-	// and subtracted cache reads, so preserve that behavior for snake_case rows.
-	normalizedInput := currentInputTokens
-	if currentInputTokens == 0 {
-		normalizedInput = max(0, legacyInputTokens-cacheRead)
+	// Amp's camelCase `inputTokens` and Anthropic's `input_tokens` already
+	// exclude cache_read_input_tokens; OpenAI's `prompt_tokens` includes
+	// cached_tokens, so subtract cacheRead only for the prompt_tokens shape.
+	var normalizedInput int64
+	switch {
+	case currentInputTokens > 0:
+		normalizedInput = currentInputTokens
+	case openaiPrompt > 0:
+		normalizedInput = max(0, openaiPrompt-cacheRead)
+	default:
+		normalizedInput = max(0, anthropicInput)
+	}
+	if reasoning > outputTokens {
+		reasoning = outputTokens
 	}
 	normalizedOutput := max(0, outputTokens-reasoning)
 

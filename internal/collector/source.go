@@ -25,8 +25,16 @@ type FullSnapshotSource interface {
 	FullSnapshot() bool
 }
 
+// HostScopedSource reports which canonical hostname its scans represent so
+// destructive rebuilds replace only local-host rows and never discard history
+// imported from other machines.
+type HostScopedSource interface {
+	Hostname() string
+}
+
 type SourceResult struct {
 	Source       string
+	Hostname     string
 	Events       []domain.UsageEvent
 	FullSnapshot bool
 	Duration     time.Duration
@@ -81,8 +89,13 @@ func (s *Scanner) scan(ctx context.Context, fresh bool) []SourceResult {
 			if candidate, ok := source.(FullSnapshotSource); ok {
 				fullSnapshot = candidate.FullSnapshot()
 			}
+			hostname := ""
+			if candidate, ok := source.(HostScopedSource); ok {
+				hostname = candidate.Hostname()
+			}
 			results <- SourceResult{
 				Source:       source.ID(),
+				Hostname:     hostname,
 				Events:       events,
 				FullSnapshot: fullSnapshot,
 				Duration:     time.Since(started),

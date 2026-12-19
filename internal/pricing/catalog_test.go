@@ -1,6 +1,8 @@
 package pricing
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -99,5 +101,72 @@ func TestFamilyIgnoresTheMatchedCatalogRow(t *testing.T) {
 		if got := Family(model); got != want {
 			t.Fatalf("Family(%q) = %q, want %q", model, got, want)
 		}
+	}
+}
+
+func TestDisplayNameAndAntigravityModelMatching(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"Claude Opus 4.6 (Thinking)":   "Claude Opus 4.6",
+		"Claude Sonnet 4.6 (Thinking)": "Claude Sonnet 4.6",
+		"Gemini 3.1 Pro (High)":        "Gemini 3.1 Pro",
+		"Gemini 3.5 Flash (Medium)":    "Gemini 3.5 Flash",
+		"Gemini 4 Neon (XHigh)":        "Gemini 4",
+		"GPT-OSS 120B (Medium)":        "GPT-OSS 120B",
+		"Claude-Sonnet-4-[Anthropic]":  "Claude Sonnet 4",
+		"deepseek-reasoner":            "DeepSeek Reasoner",
+		"deepseek-chat":                "DeepSeek Chat",
+	}
+	for model, wantDisplay := range cases {
+		price, ok := Match(model)
+		if !ok {
+			t.Fatalf("Match(%q) fell back to default; expected %q", model, wantDisplay)
+		}
+		if price.DisplayName != wantDisplay {
+			t.Fatalf("Match(%q) = %q, want %q", model, price.DisplayName, wantDisplay)
+		}
+	}
+}
+
+func TestGeminiReasoningAndCachePricing(t *testing.T) {
+	t.Parallel()
+	for _, model := range []string{"gemini-2.5-pro", "gemini-2.5-flash", "gemini-3-pro", "gemini-3-flash"} {
+		price, ok := Match(model)
+		if !ok {
+			t.Fatalf("Match(%q) failed", model)
+		}
+		if price.Reasoning <= 0 || price.Reasoning != price.Output {
+			t.Fatalf("%s reasoning=%v output=%v; expected reasoning == output > 0", model, price.Reasoning, price.Output)
+		}
+	}
+	// 1M Gemini 2.5 Pro thoughts tokens must cost $10.00 (1000 cents), not $0.
+	if got := EstimateCostCents("gemini-2.5-pro", 0, 0, 0, 0, 1_000_000); got != 1000 {
+		t.Fatalf("gemini-2.5-pro 1M reasoning cost = %d cents, want 1000", got)
+	}
+}
+
+func TestCacheCreation1hTierPricing(t *testing.T) {
+	t.Parallel()
+	// Claude Sonnet 4.5: 5m cache write = $3.75/M, 1h cache write = $6.00/M.
+	// Total 2M cache creation: 1M 5m + 1M 1h => $9.75 => 975 cents.
+	got := EstimateCostCentsWithTiers("claude-sonnet-4-5", 0, 0, 0, 2_000_000, 1_000_000, 0)
+	if got != 975 {
+		t.Fatalf("tiered cache creation cost = %d cents, want 975", got)
+	}
+}
+
+func TestLoadPricingOverrides(t *testing.T) {
+	t.Cleanup(ResetOverrides)
+	path := filepath.Join(t.TempDir(), "pricing-overrides.json")
+	raw := `[{"pattern":"custom-coder%","display_name":"Custom Coder","family":"other","input":1.5,"output":6.0,"cache_read":0.15,"reasoning":6.0}]`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadOverrides(path); err != nil {
+		t.Fatal(err)
+	}
+	price, ok := Match("custom-coder-v2")
+	if !ok || price.DisplayName != "Custom Coder" || price.Input != 1.5 || price.Output != 6.0 {
+		t.Fatalf("override match failed: %+v ok=%v", price, ok)
 	}
 }

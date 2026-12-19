@@ -38,6 +38,7 @@ var canonicalUsageScanAggregationOrder = [...]string{
 	"omp",
 	piSource,
 	droidSource,
+	dshSource,
 }
 
 type usageScanOutput struct {
@@ -236,7 +237,7 @@ func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result 
 		), nil
 	case ohMyClaudeCodeSource, grokBuildSource, "gemini-cli", "amp", "copilot",
 		kimiCodeSource, "openclaw", "claude-app",
-		"hermes-agent", "antigravity-cli", "omp", piSource, droidSource:
+		"hermes-agent", "antigravity-cli", "omp", piSource, droidSource, dshSource:
 		return aggregateUnsupportedScanResult(
 			jobName,
 			result,
@@ -448,11 +449,28 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 	cursorCSVDegraded := cursorCSVResult.Degraded
 	degradedReason := strings.TrimSpace(cursorCSVResult.DegradedReason)
 	cursorAutonomyOK := cursorCSVJob.err == nil && cursorWSJob.err == nil && cursorHooksJob.err == nil && !cursorCSVDegraded
-	cursorResult := mergeCursorResults(cursorCSVResult, cursorWSResult)
+
+	// Only include results from sub-parsers that succeeded. A missing/expired
+	// Cursor CSV token must NOT discard valid local hooks or workspace data, and
+	// CSV + Hooks must be merged non-overlapping so enabled hooks never double-count.
+	csvForMerge := &ParseResult{}
+	if cursorCSVJob.err == nil {
+		csvForMerge = cursorCSVResult
+	}
+	wsForMerge := &ParseResult{}
+	if cursorWSJob.err == nil {
+		wsForMerge = cursorWSResult
+	}
+	hooksForMerge := &ParseResult{}
+	if cursorHooksJob.err == nil {
+		hooksForMerge = cursorHooksResult
+	}
+
+	cursorResult := mergeCursorResultsWithHooks(csvForMerge, wsForMerge, hooksForMerge)
 	defer releaseParseResult(cursorResult)
 
 	output := usageScanOutput{logs: logs}
-	cursorHasData := hasParseResultData(cursorResult) || hasParseResultData(cursorHooksResult)
+	cursorHasData := hasParseResultData(cursorResult)
 	if cursorAutonomyOK {
 		output.autonomyStatuses = append(output.autonomyStatuses, AutonomySourceStatusPayload{Source: "cursor", Status: "ok"})
 	} else if cursorCSVDegraded ||
@@ -471,8 +489,7 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 		})
 	}
 
-	cursorUsageOK := cursorCSVJob.err == nil && cursorWSJob.err == nil && cursorHooksJob.err == nil
-	if cursorUsageOK && hasParseResultData(cursorResult) {
+	if hasParseResultData(cursorResult) {
 		buckets := AggregateToBuckets(cursorResult.Entries)
 		sessions := sessionsFromResult(cursorResult, "cursor")
 		var autonomySessions []AutonomySessionPayload
@@ -489,29 +506,6 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 		output.autonomySessions = append(output.autonomySessions, autonomySessions...)
 		output.summaries = append(output.summaries, parserSummary{
 			source:   "cursor",
-			buckets:  len(buckets),
-			sessions: len(sessions),
-			autonomy: len(autonomySessions),
-		})
-	}
-
-	if cursorUsageOK && hasParseResultData(cursorHooksResult) {
-		buckets := AggregateToBuckets(cursorHooksResult.Entries)
-		sessions := sessionsFromResult(cursorHooksResult, "cursor")
-		var autonomySessions []AutonomySessionPayload
-		if cursorAutonomyOK {
-			autonomySessions = unsupportedAutonomySessionsFromSessions(
-				sessions,
-				"cursor",
-				a.autonomyWindowStart,
-				a.autonomyWindowEnd,
-			)
-		}
-		output.buckets = append(output.buckets, buckets...)
-		output.sessions = append(output.sessions, sessions...)
-		output.autonomySessions = append(output.autonomySessions, autonomySessions...)
-		output.summaries = append(output.summaries, parserSummary{
-			source:   "cursor-hooks",
 			buckets:  len(buckets),
 			sessions: len(sessions),
 			autonomy: len(autonomySessions),

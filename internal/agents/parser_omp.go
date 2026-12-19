@@ -19,40 +19,29 @@ func ParseOMPWithOptions(opts scanOptions) (*ParseResult, error) {
 	if !fileExists(sessionsDir) {
 		return &ParseResult{}, nil
 	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		files := make([]scanFile, 0)
-		for _, filePath := range findJsonlFiles(sessionsDir) {
-			path := filePath
-			files = append(files, scanFile{
-				Path: path,
-				Parse: func() (*ParseResult, error) {
-					return parseOMPJSONLFile(path, sessionsDir)
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseOMPJSONLFileToSink(path, sessionsDir, sink)
-				},
-			})
-		}
-		return parseSourceFilesToFullReportStore("omp", files, opts)
-	}
 
-	var entries []TokenEntry
-	var events []SessionEvent
-
+	var files []scanFile
 	for _, filePath := range findJsonlFiles(sessionsDir) {
-		result, err := parseOMPJSONLFile(filePath, sessionsDir)
-		if err != nil {
-			continue // Skip files that can't be parsed
-		}
-
-		entries = append(entries, result.Entries...)
-		events = append(events, result.Events...)
+		path := filePath
+		files = append(files, scanFile{
+			Path: path,
+			Parse: func() (*ParseResult, error) {
+				return parseOMPJSONLFile(path, sessionsDir)
+			},
+			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseOMPJSONLFileToSink(path, sessionsDir, sink)
+			},
+		})
+	}
+	if len(files) == 0 {
+		return &ParseResult{}, nil
 	}
 
-	return &ParseResult{
-		Entries: entries,
-		Events:  events,
-	}, nil
+	result, err := parseSourceFilesWithCache("omp", files, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
 }
 
 type ompLogEntry struct {

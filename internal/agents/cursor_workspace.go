@@ -62,9 +62,28 @@ func ParseCursorWorkspacesWithOptions(stateDBPath string, opts scanOptions) (*Pa
 	}
 
 	if opts.FullReportStore != nil && opts.FullScan {
+		if fileExists(stateDBPath) {
+			path := stateDBPath
+			files = append(files, scanFile{
+				Path: path,
+				Parse: func() (*ParseResult, error) {
+					entries, events, err := parseCursorGlobalDiskKV(path)
+					return &ParseResult{Entries: entries, Events: events}, err
+				},
+				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+					return nil, parseCursorGlobalDiskKVToSink(path, sink)
+				},
+			})
+		}
 		return parseSourceFilesToFullReportStore("cursor-workspaces", files, opts)
 	}
-	return &ParseResult{Entries: allEntries, Events: allEvents}, nil
+	if fileExists(stateDBPath) {
+		if kvEntries, kvEvents, err := parseCursorGlobalDiskKV(stateDBPath); err == nil {
+			allEntries = append(allEntries, kvEntries...)
+			allEvents = append(allEvents, kvEvents...)
+		}
+	}
+	return &ParseResult{Entries: dedupeTokenEntriesByKey(allEntries), Events: allEvents}, nil
 }
 
 func pathIsWithin(path, base string) bool {
@@ -287,37 +306,236 @@ func parseCursorTimestamp(v interface{}) time.Time {
 	return time.Time{}
 }
 
-// mergeCursorResults combines CSV-based entries with workspace-based entries,
-// preferring workspace data when both have entries for the same time period
-// (since workspace data has finer granularity).
-func mergeCursorResults(csvResult, wsResult *ParseResult) *ParseResult {
-	merged := &ParseResult{}
-	merged.Entries = append(merged.Entries, csvResult.Entries...)
-	merged.Events = append(merged.Events, wsResult.Events...)
+func parseCursorGlobalDiskKV(dbPath string) ([]TokenEntry, []SessionEvent, error) {
+	var entries []TokenEntry
+	var events []SessionEvent
+	err := parseCursorGlobalDiskKVWithVisitors(dbPath, func(entry TokenEntry) {
+		entries = append(entries, entry)
+	}, func(event SessionEvent) {
+		events = append(events, event)
+	})
+	return entries, events, err
+}
 
-	// Workspace entries provide session-level data that CSV doesn't have.
-	// We add workspace token entries only if they aren't already covered by CSV.
-	type dedup struct {
-		model  string
-		bucket string
+func parseCursorGlobalDiskKVToSink(dbPath string, sink fullReportFileSink) error {
+	var sinkErr error
+	err := parseCursorGlobalDiskKVWithVisitors(dbPath, func(entry TokenEntry) {
+		if sinkErr == nil {
+			sinkErr = sink.AddEntry(entry)
+		}
+	}, func(event SessionEvent) {
+		if sinkErr == nil {
+			sinkErr = sink.AddEvent(event)
+		}
+	})
+	if err != nil {
+		return err
 	}
-	seen := make(map[dedup]bool)
-	for _, e := range csvResult.Entries {
-		k := dedup{e.Model, RoundToHalfHour(e.Timestamp).UTC().Format(time.RFC3339)}
-		seen[k] = true
+	return sinkErr
+}
+
+// parseCursorGlobalDiskKVWithVisitors reads modern Cursor Agent/Composer bubble
+// records from globalStorage/state.vscdb's cursorDiskKV table. Local tokenCount
+// values are best-effort fallback data when official Cursor CSV export is
+// unavailable; missing tables or zero-token bubbles are silently skipped.
+func parseCursorGlobalDiskKVWithVisitors(dbPath string, visitEntry func(TokenEntry), visitEvent func(SessionEvent)) error {
+	db, err := sql.Open(sqliteDriver, dbPath+"?mode=ro")
+	if err != nil {
+		return err
 	}
-	for _, e := range wsResult.Entries {
-		k := dedup{e.Model, RoundToHalfHour(e.Timestamp).UTC().Format(time.RFC3339)}
-		if !seen[k] {
-			merged.Entries = append(merged.Entries, e)
-			seen[k] = true
+	defer db.Close()
+
+	var tableName string
+	if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='cursorDiskKV'`).Scan(&tableName); err != nil {
+		return nil
+	}
+
+	rows, err := db.Query(`
+		SELECT key, value FROM cursorDiskKV
+		WHERE key LIKE 'bubbleId:%'
+		  AND (value LIKE '%"tokenCount"%' OR value LIKE '%"timingInfo"%' OR value LIKE '%"createdAt"%')
+	`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	type cursorBubble struct {
+		BubbleID   string      `json:"bubbleId"`
+		Type       int         `json:"type"` // 1 = user, 2 = assistant
+		CreatedAt  interface{} `json:"createdAt"`
+		TimingInfo *struct {
+			ClientStartTime interface{} `json:"clientStartTime"`
+			ClientEndTime   interface{} `json:"clientEndTime"`
+		} `json:"timingInfo"`
+		TokenCount *struct {
+			InputTokens  int64 `json:"inputTokens"`
+			OutputTokens int64 `json:"outputTokens"`
+		} `json:"tokenCount"`
+		ModelInfo *struct {
+			ModelName string `json:"modelName"`
+		} `json:"modelInfo"`
+		UsageData *struct {
+			Model string `json:"model"`
+		} `json:"usageData"`
+	}
+
+	for rows.Next() {
+		var key string
+		var raw []byte
+		if err := rows.Scan(&key, &raw); err != nil {
+			continue
+		}
+		if len(raw) == 0 || raw[0] != '{' {
+			continue
+		}
+		var b cursorBubble
+		if json.Unmarshal(raw, &b) != nil {
+			continue
+		}
+		parts := strings.SplitN(key, ":", 3)
+		sessionID := key
+		bubbleID := b.BubbleID
+		if len(parts) >= 2 && parts[1] != "" {
+			sessionID = parts[1]
+		}
+		if bubbleID == "" && len(parts) == 3 {
+			bubbleID = parts[2]
+		}
+
+		var ts time.Time
+		if b.TimingInfo != nil {
+			ts = parseCursorTimestamp(b.TimingInfo.ClientEndTime)
+			if ts.IsZero() {
+				ts = parseCursorTimestamp(b.TimingInfo.ClientStartTime)
+			}
+		}
+		if ts.IsZero() {
+			ts = parseCursorTimestamp(b.CreatedAt)
+		}
+		if ts.IsZero() {
+			continue
+		}
+
+		role := "assistant"
+		if b.Type == 1 {
+			role = "user"
+		}
+		eventID := ""
+		if bubbleID != "" {
+			eventID = "cursor-kv:" + bubbleID
+		}
+		visitEvent(SessionEvent{
+			SessionID: sessionID,
+			Source:    "cursor",
+			Project:   "unknown",
+			Timestamp: ts,
+			Role:      role,
+			EventID:   eventID,
+		})
+
+		if b.Type == 1 || b.TokenCount == nil {
+			continue
+		}
+		in := max(0, b.TokenCount.InputTokens)
+		out := max(0, b.TokenCount.OutputTokens)
+		if in+out == 0 {
+			continue
+		}
+		model := ""
+		if b.ModelInfo != nil {
+			model = strings.TrimSpace(b.ModelInfo.ModelName)
+		}
+		if model == "" && b.UsageData != nil {
+			model = strings.TrimSpace(b.UsageData.Model)
+		}
+		if model == "" {
+			model = "unknown"
+		}
+		dedupKey := contentDedupKey("cursor-kv", ts, model, in, out, 0, 0, role)
+		if bubbleID != "" {
+			dedupKey = "cursor-kv:" + bubbleID
+		}
+		visitEntry(TokenEntry{
+			Source:       "cursor",
+			Model:        model,
+			Project:      "unknown",
+			Timestamp:    ts,
+			InputTokens:  in,
+			OutputTokens: out,
+			DedupKey:     dedupKey,
+		})
+	}
+	return rows.Err()
+}
+
+// mergeCursorResults combines CSV-based entries with workspace-based entries.
+func mergeCursorResults(csvResult, wsResult *ParseResult) *ParseResult {
+	return mergeCursorResultsWithHooks(csvResult, wsResult, nil)
+}
+
+// mergeCursorResultsWithHooks combines official Cursor CSV entries with local
+// hooks and workspace fallback sources without double-counting:
+//   - Official CSV entries are authoritative for billed token totals.
+//   - Hooks and workspace entries always contribute SessionEvents, and only
+//     contribute TokenEntries for half-hour buckets (or UTC dates, when CSV
+//     rows are daily midnight aggregates) not already covered by CSV.
+func mergeCursorResultsWithHooks(csvResult, wsResult, hooksResult *ParseResult) *ParseResult {
+	merged := &ParseResult{}
+	if csvResult != nil {
+		merged.Entries = append(merged.Entries, csvResult.Entries...)
+	}
+	if hooksResult != nil {
+		merged.Events = append(merged.Events, hooksResult.Events...)
+	}
+	if wsResult != nil {
+		merged.Events = append(merged.Events, wsResult.Events...)
+	}
+
+	coveredHalfHours := make(map[string]bool)
+	coveredDays := make(map[string]bool)
+	if csvResult != nil {
+		for _, e := range csvResult.Entries {
+			utc := e.Timestamp.UTC()
+			coveredHalfHours[RoundToHalfHour(utc).Format(time.RFC3339)] = true
+			// Cursor CSV v1/daily rows parse "YYYY-MM-DD" to midnight UTC; cover
+			// the entire UTC date so hourly hooks/ws rows on that day do not double-count.
+			if utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 && utc.Nanosecond() == 0 {
+				coveredDays[utc.Format("2006-01-02")] = true
+			}
 		}
 	}
 
-	// Final DedupKey-based pass: catches duplicates that survive the bucket
-	// heuristic above (e.g. two fork-copied workspace rows with the same
-	// content fingerprint, or repeated CSV export ingests).
-	merged.Entries = dedupeTokenEntriesByKey(merged.Entries)
+	isCSVCovered := func(ts time.Time) bool {
+		utc := ts.UTC()
+		return coveredHalfHours[RoundToHalfHour(utc).Format(time.RFC3339)] ||
+			coveredDays[utc.Format("2006-01-02")]
+	}
 
+	// Prefer hooks over workspace SQLite for uncovered buckets because hooks
+	// carry full cache-read/cache-write breakdowns and workspace project names.
+	hooksCoveredHalfHours := make(map[string]bool)
+	if hooksResult != nil {
+		for _, e := range hooksResult.Entries {
+			if isCSVCovered(e.Timestamp) {
+				continue
+			}
+			merged.Entries = append(merged.Entries, e)
+			hooksCoveredHalfHours[RoundToHalfHour(e.Timestamp.UTC()).Format(time.RFC3339)] = true
+		}
+	}
+	if wsResult != nil {
+		for _, e := range wsResult.Entries {
+			if isCSVCovered(e.Timestamp) {
+				continue
+			}
+			if hooksCoveredHalfHours[RoundToHalfHour(e.Timestamp.UTC()).Format(time.RFC3339)] {
+				continue
+			}
+			merged.Entries = append(merged.Entries, e)
+		}
+	}
+
+	merged.Entries = dedupeTokenEntriesByKey(merged.Entries)
 	return merged
 }

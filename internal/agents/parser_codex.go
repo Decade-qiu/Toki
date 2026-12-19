@@ -1320,6 +1320,37 @@ func codexCommandText(arguments interface{}) string {
 	return ""
 }
 
+type codexPrevTotalUsage struct {
+	Input         int64 `json:"input,omitempty"`
+	Output        int64 `json:"output,omitempty"`
+	Cached        int64 `json:"cached,omitempty"`
+	CacheCreation int64 `json:"cacheCreation,omitempty"`
+	Reasoning     int64 `json:"reasoning,omitempty"`
+	Total         int64 `json:"total,omitempty"`
+}
+
+func (p codexPrevTotalUsage) toTotals() codexLikeUsageTotals {
+	return codexLikeUsageTotals{
+		input:         p.Input,
+		output:        p.Output,
+		cached:        p.Cached,
+		cacheCreation: p.CacheCreation,
+		reasoning:     p.Reasoning,
+		total:         p.Total,
+	}
+}
+
+func codexPrevTotalFromTotals(t codexLikeUsageTotals) *codexPrevTotalUsage {
+	return &codexPrevTotalUsage{
+		Input:         t.input,
+		Output:        t.output,
+		Cached:        t.cached,
+		CacheCreation: t.cacheCreation,
+		Reasoning:     t.reasoning,
+		Total:         t.total,
+	}
+}
+
 type codexParseCacheState struct {
 	SessionProject                 string                            `json:"sessionProject,omitempty"`
 	TurnContextModel               string                            `json:"turnContextModel,omitempty"`
@@ -1328,6 +1359,7 @@ type codexParseCacheState struct {
 	CodexSeenFirstTurnContext      bool                              `json:"codexSeenFirstTurnContext,omitempty"`
 	PendingProgrammaticMCPCalls    []codexPendingProgrammaticMCPCall `json:"pendingProgrammaticMCPCalls,omitempty"`
 	PendingProgrammaticMCPOverflow bool                              `json:"pendingProgrammaticMCPOverflow,omitempty"`
+	PrevTotalUsage                 *codexPrevTotalUsage              `json:"prevTotalUsage,omitempty"`
 }
 
 func codexPendingProgrammaticMCPStateOverflow(state json.RawMessage) bool {
@@ -1668,6 +1700,8 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 	nonAutonomyCallIDs := map[string]bool{}
 	var rolloutLineage codexRolloutLineage
 	seenFirstTurnContext := false
+	var prevTotal codexLikeUsageTotals
+	hasPrevTotal := false
 	if source == "codex" {
 		rolloutLineage = readCodexRolloutLineage(path, providerHomes)
 	}
@@ -1693,6 +1727,10 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 			}
 			if source == "codex" {
 				seenFirstTurnContext = cached.CodexSeenFirstTurnContext
+			}
+			if cached.PrevTotalUsage != nil {
+				prevTotal = cached.PrevTotalUsage.toTotals()
+				hasPrevTotal = true
 			}
 			mcpAcc.restorePending(cached.PendingProgrammaticMCPCalls)
 		}
@@ -1860,13 +1898,63 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 			return
 		}
 
-		usage, _ := info["last_token_usage"].(map[string]interface{})
-		if usage == nil {
-			if total, ok := info["total_token_usage"].(map[string]interface{}); ok {
-				usage = total
+		lastUsage, hasLastUsage := info["last_token_usage"].(map[string]interface{})
+		var totalInput, totalOutput, totalCached, totalCacheCreation, totalReasoning, totalTokens int64
+		var totalSnapshot codexLikeUsageTotals
+		var hasTotalSnapshot, replayTotalsComplete bool
+		if totalUsage, ok := info["total_token_usage"].(map[string]interface{}); ok {
+			replayTotalsComplete = codexReplayTotalsComplete(totalUsage)
+			totalSnapshot, hasTotalSnapshot = codexLikeTotalsFromUsage(totalUsage)
+			totalInput = totalSnapshot.input
+			totalOutput = totalSnapshot.output
+			totalCached = totalSnapshot.cached
+			totalCacheCreation = totalSnapshot.cacheCreation
+			totalReasoning = totalSnapshot.reasoning
+			totalTokens = totalSnapshot.total
+		}
+		if !hasLastUsage && !hasTotalSnapshot {
+			return
+		}
+
+		// Skip duplicate consecutive status snapshots where total_token_usage
+		// did not change at all since the previous token_count event.
+		if hasTotalSnapshot && hasPrevTotal && totalSnapshot == prevTotal {
+			return
+		}
+
+		var inputRaw, outputRaw, cachedInput, cacheCreationInput, reasoningOutput, lastTotalTokens int64
+		if hasLastUsage {
+			inputRaw = jsonInt64(lastUsage, "input_tokens")
+			outputRaw = jsonInt64(lastUsage, "output_tokens")
+			cachedInput = jsonInt64(lastUsage, "cached_input_tokens") + jsonInt64(lastUsage, "cache_read_input_tokens")
+			cacheCreationInput = jsonInt64(lastUsage, "cache_creation_input_tokens")
+			reasoningOutput = jsonInt64(lastUsage, "reasoning_output_tokens")
+			lastTotalTokens = jsonInt64(lastUsage, "total_tokens")
+		} else {
+			// Fallback when last_token_usage is omitted: total_token_usage is
+			// cumulative across the session, so compute the per-turn delta
+			// against prevTotal (resetting cleanly if counters ever decreased).
+			if hasPrevTotal && totalSnapshot.input >= prevTotal.input && totalSnapshot.output >= prevTotal.output {
+				inputRaw = max(0, totalSnapshot.input-prevTotal.input)
+				outputRaw = max(0, totalSnapshot.output-prevTotal.output)
+				cachedInput = max(0, totalSnapshot.cached-prevTotal.cached)
+				cacheCreationInput = max(0, totalSnapshot.cacheCreation-prevTotal.cacheCreation)
+				reasoningOutput = max(0, totalSnapshot.reasoning-prevTotal.reasoning)
+				lastTotalTokens = max(0, totalSnapshot.total-prevTotal.total)
+			} else {
+				inputRaw = totalSnapshot.input
+				outputRaw = totalSnapshot.output
+				cachedInput = totalSnapshot.cached
+				cacheCreationInput = totalSnapshot.cacheCreation
+				reasoningOutput = totalSnapshot.reasoning
+				lastTotalTokens = totalSnapshot.total
 			}
 		}
-		if usage == nil {
+		if hasTotalSnapshot {
+			prevTotal = totalSnapshot
+			hasPrevTotal = true
+		}
+		if inputRaw == 0 && outputRaw == 0 && cachedInput == 0 && cacheCreationInput == 0 && reasoningOutput == 0 {
 			return
 		}
 
@@ -1875,11 +1963,6 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 			model = turnContextModel
 		}
 
-		inputRaw := jsonInt64(usage, "input_tokens")
-		outputRaw := jsonInt64(usage, "output_tokens")
-		cachedInput := jsonInt64(usage, "cached_input_tokens") + jsonInt64(usage, "cache_read_input_tokens")
-		cacheCreationInput := jsonInt64(usage, "cache_creation_input_tokens")
-		reasoningOutput := jsonInt64(usage, "reasoning_output_tokens")
 		if cachedInput > inputRaw {
 			cachedInput = inputRaw
 		}
@@ -1899,21 +1982,6 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 		// timestamp while preserving both usage tuples, so the token dedup key
 		// intentionally ignores timestamp and lets total_token_usage act as the
 		// per-turn disambiguator.
-		var totalInput, totalOutput, totalCached, totalCacheCreation, totalReasoning, totalTokens int64
-		var totalSnapshot codexLikeUsageTotals
-		var hasTotalSnapshot, replayTotalsComplete bool
-		if totalUsage, ok := info["total_token_usage"].(map[string]interface{}); ok {
-			replayTotalsComplete = codexReplayTotalsComplete(totalUsage)
-			totalSnapshot, hasTotalSnapshot = codexLikeTotalsFromUsage(totalUsage)
-			totalInput = totalSnapshot.input
-			totalOutput = totalSnapshot.output
-			totalCached = totalSnapshot.cached
-			totalCacheCreation = totalSnapshot.cacheCreation
-			totalReasoning = totalSnapshot.reasoning
-			totalTokens = totalSnapshot.total
-		}
-		lastTotalTokens := jsonInt64(usage, "total_tokens")
-
 		dedupKey := codexLikeTokenDedupKey(
 			source, model,
 			normalizedInput, normalizedOutput, cachedInput, cacheCreationInput, reasoningOutput,
@@ -1987,6 +2055,10 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 	}
 
 	pendingMCPCalls, pendingMCPOverflow := mcpAcc.pendingCacheState(codexPendingProgrammaticMCPCallCacheLimit)
+	var prevTotalState *codexPrevTotalUsage
+	if hasPrevTotal {
+		prevTotalState = codexPrevTotalFromTotals(prevTotal)
+	}
 	cacheState := codexParseCacheStateJSON(codexParseCacheState{
 		SessionProject:                 sessionProject,
 		TurnContextModel:               turnContextModel,
@@ -1995,6 +2067,7 @@ func parseCodexFileFromWithSink(ctx context.Context, path string, offset int64, 
 		CodexSeenFirstTurnContext:      seenFirstTurnContext,
 		PendingProgrammaticMCPCalls:    pendingMCPCalls,
 		PendingProgrammaticMCPOverflow: pendingMCPOverflow,
+		PrevTotalUsage:                 prevTotalState,
 	})
 	if editAcc.hasUnresolvedProgrammaticCalls() {
 		// A live JSONL can be scanned after the patch call but before its output.

@@ -72,15 +72,19 @@ func ParseKimiCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 		return parseKimiCodeToFullReportStore(shareDirs, opts)
 	}
 
-	var entries []TokenEntry
-	var events []SessionEvent
+	var files []scanFile
 	for _, shareDir := range shareDirs {
-		e, ev := parseKimiCodeShareDir(shareDir)
-		entries = append(entries, e...)
-		events = append(events, ev...)
+		files = append(files, kimiCodeShareDirScanFiles(shareDir)...)
 	}
-	entries = dedupeTokenEntriesByKey(entries)
-	return &ParseResult{Entries: entries, Events: events}, nil
+	if len(files) == 0 {
+		return &ParseResult{}, nil
+	}
+
+	result, err := parseSourceFilesWithCache(kimiCodeSource, files, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
 }
 
 func parseKimiCodeToFullReportStore(shareDirs []string, opts scanOptions) (*ParseResult, error) {
@@ -280,10 +284,8 @@ func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project str
 			return nil
 		}
 		var rec kimiWireRecord
-		if json.Unmarshal([]byte(line), &rec) != nil || rec.Message.Type == "" {
-			if json.Unmarshal([]byte(line), &rec) != nil || rec.Type == "" {
-				return nil
-			}
+		if json.Unmarshal([]byte(line), &rec) != nil || (rec.Message.Type == "" && rec.Type == "") {
+			return nil
 		}
 		ts := kimiWireTimestamp(rec.Timestamp, wirePath)
 		if rec.Time > 0 {

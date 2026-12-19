@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode/utf16"
 
@@ -141,23 +140,23 @@ func claudeAppDataDir() (string, bool) {
 }
 
 // claudeCodeKnownSessions returns the set of session UUIDs already captured by
-// the local Claude Code parser (~/.claude/projects/*.jsonl).
+// the local Claude Code parser across all configured Claude config dirs.
 func claudeCodeKnownSessions() map[string]bool {
 	out := make(map[string]bool)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return out
-	}
-	for _, root := range []string{filepath.Join(home, ".claude", "projects")} {
+	for _, cfgDir := range parseClaudeDirs() {
+		root := filepath.Join(cfgDir, "projects")
+		if !fileExists(root) {
+			continue
+		}
 		filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() {
+			if err != nil || info == nil || info.IsDir() {
 				return nil
 			}
 			name := info.Name()
-			if !strings.HasSuffix(name, ".jsonl") {
+			if !isJSONLPath(name) || isClaudeSubagentTranscript(path) {
 				return nil
 			}
-			out[strings.TrimSuffix(name, ".jsonl")] = true
+			out[trimJSONLSuffix(name)] = true
 			return nil
 		})
 	}
@@ -428,24 +427,16 @@ func parseClaudeAppIDBBlobsWithContext(ctx context.Context, blobRoot string, cov
 				model = "unknown"
 			}
 
-			// cache_creation_input_tokens (r.cacheWrite) is billed at ~1.25×
-			// input price by Anthropic; we don't have a separate field for
-			// it, so fold it into InputTokens (priced at 1.0×) which is
-			// closer to truth than dropping it on the floor.
-			//
-			// DedupKey carries the upstream requestId so multiple scans of
-			// the IDB blob (or merging with claude-code jsonl, which uses a
-			// different namespace prefix) never double-count the same
-			// request.
 			entry := TokenEntry{
-				Source:            "claude-app",
-				Model:             model,
-				Project:           project,
-				Timestamp:         r.timestamp,
-				InputTokens:       r.input + r.cacheWrite,
-				OutputTokens:      r.output,
-				CachedInputTokens: r.cacheRead,
-				DedupKey:          "claude-app:req:" + r.requestID,
+				Source:                   "claude-app",
+				Model:                    model,
+				Project:                  project,
+				Timestamp:                r.timestamp,
+				InputTokens:              max(0, r.input),
+				OutputTokens:             max(0, r.output),
+				CachedInputTokens:        max(0, r.cacheRead),
+				CacheCreationInputTokens: max(0, r.cacheWrite),
+				DedupKey:                 "claude-app:req:" + r.requestID,
 			}
 			if err := emitClaudeAppEntry(sink, &entries, entry); err != nil {
 				return err

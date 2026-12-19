@@ -364,6 +364,15 @@ func gatherAllUsageData(cfg *Config, opts scanOptions) ([]BucketPayload, []Sessi
 				return scanJobResult{result: r, err: err}
 			},
 		},
+		scanJob{
+			name: dshSource,
+			run: func() scanJobResult {
+				r, err := timedParseResult("parse.deepseek-harness", func() (*ParseResult, error) {
+					return ParseDSHWithOptions(cfg.DSHDirs, opts)
+				})
+				return scanJobResult{result: r, err: err}
+			},
+		},
 	)
 
 	concurrency := scanConcurrency()

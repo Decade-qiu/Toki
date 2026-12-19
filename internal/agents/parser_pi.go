@@ -11,51 +11,58 @@ import (
 
 const piSource = "pi"
 
-func piSessionsDir(home string) string {
-	return filepath.Join(home, ".pi", "agent", "sessions")
+func piSessionsDirs(home string) []string {
+	var dirs []string
+	for _, env := range []string{"PI_CODING_AGENT_DIR", "PI_AGENT_DIR"} {
+		if raw := strings.TrimSpace(os.Getenv(env)); raw != "" {
+			for _, d := range parsePathList(raw, nil) {
+				if filepath.Base(d) == "sessions" {
+					dirs = appendPathList(dirs, d)
+				} else {
+					dirs = appendPathList(dirs, filepath.Join(d, "sessions"))
+				}
+			}
+		}
+	}
+	if len(dirs) > 0 {
+		return dirs
+	}
+	if strings.TrimSpace(home) != "" {
+		return []string{filepath.Join(home, ".pi", "agent", "sessions")}
+	}
+	return nil
 }
 
 func ParsePiWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
-	sessionsDir := piSessionsDir(home)
-	if !fileExists(sessionsDir) {
-		return &ParseResult{}, nil
-	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		files := make([]scanFile, 0)
-		for _, filePath := range findJsonlFiles(sessionsDir) {
+	var files []scanFile
+	for _, sessionsDir := range piSessionsDirs(home) {
+		if !fileExists(sessionsDir) {
+			continue
+		}
+		dir := sessionsDir
+		for _, filePath := range findJsonlFiles(dir) {
 			path := filePath
 			files = append(files, scanFile{
 				Path: path,
 				Parse: func() (*ParseResult, error) {
-					return parsePiJSONLFile(path, sessionsDir)
+					return parsePiJSONLFile(path, dir)
 				},
 				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parsePiJSONLFileToSink(path, sessionsDir, sink)
+					return nil, parsePiJSONLFileToSink(path, dir, sink)
 				},
 			})
 		}
-		return parseSourceFilesToFullReportStore(piSource, files, opts)
+	}
+	if len(files) == 0 {
+		return &ParseResult{}, nil
 	}
 
-	var entries []TokenEntry
-	var events []SessionEvent
-
-	for _, filePath := range findJsonlFiles(sessionsDir) {
-		result, err := parsePiJSONLFile(filePath, sessionsDir)
-		if err != nil {
-			continue // Skip files that can't be parsed
-		}
-
-		entries = append(entries, result.Entries...)
-		events = append(events, result.Events...)
+	result, err := parseSourceFilesWithCache(piSource, files, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
 	}
-
-	entries = dedupeTokenEntriesByKey(entries)
-	return &ParseResult{
-		Entries: entries,
-		Events:  events,
-	}, nil
+	return result, err
 }
 
 func parsePiJSONLFile(path, sessionsDir string) (*ParseResult, error) {

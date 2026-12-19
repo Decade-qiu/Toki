@@ -16,8 +16,7 @@ import (
 
 func ParseClaudeCodeWithOptions(claudeConfigDirs []string, opts scanOptions) (*ParseResult, error) {
 	if len(claudeConfigDirs) == 0 {
-		home, _ := os.UserHomeDir()
-		claudeConfigDirs = []string{filepath.Join(home, ".claude")}
+		claudeConfigDirs = parseClaudeDirs()
 	}
 
 	return parseClaudeTranscriptDirsWithOptions(claudeConfigDirs, "claude-code", opts)
@@ -423,10 +422,22 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		if msgType != "assistant" {
 			return
 		}
+		if isErr, _ := obj["isApiErrorMessage"].(bool); isErr {
+			return
+		}
 
 		msg, _ := obj["message"].(map[string]interface{})
 		if msg == nil {
 			return
+		}
+		// Prefer the real working directory recorded on the JSONL line over
+		// hyphen-splitting the encoded directory name (which breaks repo names
+		// containing hyphens like `decade-oss`).
+		recordProject := project
+		if cwd, _ := obj["cwd"].(string); strings.TrimSpace(cwd) != "" {
+			if p := projectNameFromCWD(cwd); p != "" {
+				recordProject = p
+			}
 		}
 
 		// Accumulate per-turn thinking vs other-output character counts inline
@@ -495,6 +506,9 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		if model == "" {
 			model = "unknown"
 		}
+		if strings.EqualFold(strings.TrimSpace(model), "<synthetic>") {
+			return
+		}
 
 		if usage == nil {
 			// No token usage on this record. Still emit a count-only entry when
@@ -507,7 +521,7 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 				emitEntry(TokenEntry{
 					Source:      source,
 					Model:       model,
-					Project:     project,
+					Project:     recordProject,
 					Skills:      sessionSkills,
 					SkillCounts: recordSkillCounts,
 					MCPCounts:   recordMCPCounts,
@@ -532,7 +546,7 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		input := jsonInt64(usage, "input_tokens")
 		output := jsonInt64(usage, "output_tokens")
 		cached := jsonInt64(usage, "cache_read_input_tokens")
-		cacheCreate := jsonInt64(usage, "cache_creation_input_tokens")
+		cacheCreate, cacheCreate1h := claudeCacheCreationTokens(usage)
 		reasoning := jsonInt64(usage, "reasoning_output_tokens")
 
 		// The thinking split is deferred until after the scan completes (see
@@ -552,19 +566,20 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		}
 
 		emitEntry(TokenEntry{
-			Source:                   source,
-			Model:                    model,
-			Project:                  project,
-			Skills:                   sessionSkills,
-			SkillCounts:              recordSkillCounts,
-			MCPCounts:                recordMCPCounts,
-			Timestamp:                ts,
-			InputTokens:              input,
-			OutputTokens:             output,
-			CachedInputTokens:        cached,
-			CacheCreationInputTokens: cacheCreate,
-			ReasoningOutputTokens:    reasoning,
-			DedupKey:                 dedupKey,
+			Source:                     source,
+			Model:                      model,
+			Project:                    recordProject,
+			Skills:                     sessionSkills,
+			SkillCounts:                recordSkillCounts,
+			MCPCounts:                  recordMCPCounts,
+			Timestamp:                  ts,
+			InputTokens:                input,
+			OutputTokens:               output,
+			CachedInputTokens:          cached,
+			CacheCreationInputTokens:   cacheCreate,
+			CacheCreation1hInputTokens: cacheCreate1h,
+			ReasoningOutputTokens:      reasoning,
+			DedupKey:                   dedupKey,
 		})
 		// Only set stableID when emitEntry actually buffered the entry.
 		// If sinkErr was set (e.g. sink.AddEvent failed earlier in this
@@ -697,7 +712,7 @@ func isClaudeSubagentTranscript(path string) bool {
 func parseClaudeSubagentSkills(mainPath, parentProject, source string) []TokenEntry {
 	subDir := filepath.Join(trimJSONLSuffix(mainPath), "subagents")
 	var matches []string
-	for _, pattern := range []string{"agent-*.jsonl", "agent-*.jsonl.zst", "agent-*.jsonl.gz"} {
+	for _, pattern := range []string{"agent-*.jsonl", "agent-*.jsonl.zst", "agent-*.jsonl.zstd", "agent-*.jsonl.gz"} {
 		found, err := filepath.Glob(filepath.Join(subDir, pattern))
 		if err != nil {
 			continue
@@ -743,18 +758,21 @@ func parseClaudeSubagentFile(path, parentProject, source string) []TokenEntry {
 		if msgType, _ := obj["type"].(string); msgType != "assistant" {
 			return
 		}
+		if isErr, _ := obj["isApiErrorMessage"].(bool); isErr {
+			return
+		}
 		counts := countSkillToolUses(obj)
 		mcpCounts := countMCPToolUses(obj)
 
 		msg, _ := obj["message"].(map[string]interface{})
 		usage, _ := msg["usage"].(map[string]interface{})
 
-		var input, output, cached, cacheCreate, reasoning int64
+		var input, output, cached, cacheCreate, cacheCreate1h, reasoning int64
 		if usage != nil {
 			input = jsonInt64(usage, "input_tokens")
 			output = jsonInt64(usage, "output_tokens")
 			cached = jsonInt64(usage, "cache_read_input_tokens")
-			cacheCreate = jsonInt64(usage, "cache_creation_input_tokens")
+			cacheCreate, cacheCreate1h = claudeCacheCreationTokens(usage)
 			reasoning = jsonInt64(usage, "reasoning_output_tokens")
 		}
 
@@ -789,6 +807,9 @@ func parseClaudeSubagentFile(path, parentProject, source string) []TokenEntry {
 		if model == "" {
 			model = "unknown"
 		}
+		if strings.EqualFold(strings.TrimSpace(model), "<synthetic>") {
+			return
+		}
 
 		// Prefer the Anthropic API message id (msg_01...) as the dedup key.
 		// Sub-agent transcripts re-flush the SAME assistant record across several
@@ -806,22 +827,43 @@ func parseClaudeSubagentFile(path, parentProject, source string) []TokenEntry {
 		}
 
 		entries = append(entries, TokenEntry{
-			Source:                   source,
-			Model:                    model,
-			Project:                  project,
-			Skills:                   skillNames(counts),
-			SkillCounts:              counts,
-			MCPCounts:                mcpCounts,
-			Timestamp:                ts,
-			InputTokens:              input,
-			OutputTokens:             output,
-			CachedInputTokens:        cached,
-			CacheCreationInputTokens: cacheCreate,
-			ReasoningOutputTokens:    reasoning,
-			DedupKey:                 dedupKey,
+			Source:                     source,
+			Model:                      model,
+			Project:                    project,
+			Skills:                     skillNames(counts),
+			SkillCounts:                counts,
+			MCPCounts:                  mcpCounts,
+			Timestamp:                  ts,
+			InputTokens:                input,
+			OutputTokens:               output,
+			CachedInputTokens:          cached,
+			CacheCreationInputTokens:   cacheCreate,
+			CacheCreation1hInputTokens: cacheCreate1h,
+			ReasoningOutputTokens:      reasoning,
+			DedupKey:                   dedupKey,
 		})
 	})
 	return entries
+}
+
+// claudeCacheCreationTokens extracts total cache creation tokens along with the
+// 1-hour ephemeral cache subset from Anthropic's usage.cache_creation object.
+func claudeCacheCreationTokens(usage map[string]interface{}) (total int64, ephemeral1h int64) {
+	if usage == nil {
+		return 0, 0
+	}
+	total = max(0, jsonInt64(usage, "cache_creation_input_tokens"))
+	if cc, ok := usage["cache_creation"].(map[string]interface{}); ok && cc != nil {
+		eph5m := max(0, jsonInt64(cc, "ephemeral_5m_input_tokens"))
+		ephemeral1h = max(0, jsonInt64(cc, "ephemeral_1h_input_tokens"))
+		if total == 0 && eph5m+ephemeral1h > 0 {
+			total = eph5m + ephemeral1h
+		}
+		if ephemeral1h > total {
+			ephemeral1h = total
+		}
+	}
+	return total, ephemeral1h
 }
 
 func loadClaudeTelemetrySkills(claudeConfigDirs []string) map[string][]string {

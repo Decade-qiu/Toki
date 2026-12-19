@@ -36,6 +36,7 @@ type Options struct {
 
 // Result is one full pass over everything this machine can see.
 type Result struct {
+	Hostname string
 	Buckets  []BucketPayload
 	Sessions []SessionPayload
 }
@@ -88,6 +89,7 @@ func Collect(ctx context.Context, opts Options) (Result, error) {
 	}
 
 	return Result{
+		Hostname: config.Hostname,
 		Buckets:  buckets,
 		Sessions: dedupeSessionsBySourceHash(sessions),
 	}, nil

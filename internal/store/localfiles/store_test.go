@@ -181,3 +181,67 @@ func TestMergeRepricesStoredRowsFromTheCurrentCatalog(t *testing.T) {
 		t.Fatalf("cost = %#v, want $10 recomputed from 8M gpt-5 input tokens", events)
 	}
 }
+
+func TestReplaceAllAndReplaceHostPreserveForeignHosts(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "usage")
+	store, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	oldMonth := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	sharedMonth := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
+	localOnlyMonth := time.Date(2025, 11, 1, 12, 0, 0, 0, time.UTC)
+
+	if err := store.Merge(ctx, []domain.UsageEvent{
+		{EventID: "foreign-mar", Hostname: "DF7MW6052R", Source: "cursor", Model: "claude-sonnet-4-5", Project: "p", Timestamp: oldMonth, InputTokens: 500},
+		{EventID: "foreign-aug", Hostname: "DF7MW6052R", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: sharedMonth, InputTokens: 600},
+		{EventID: "local-old", Hostname: "MacBook-M3.local", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: localOnlyMonth, InputTokens: 700},
+		{EventID: "local-aug-stale", Hostname: "MacBook-M3.local", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: sharedMonth, InputTokens: 800},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// ReplaceAll with explicit local hostname must replace local events/months while keeping foreign host rows intact.
+	if err := store.ReplaceAll(ctx, []domain.UsageEvent{
+		{EventID: "local-aug-fresh", Hostname: "MacBook-M3.local", Source: "codex", Model: "gpt-5", Project: "p", Timestamp: sharedMonth, InputTokens: 900},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := store.ReadAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]domain.UsageEvent, len(events))
+	for _, ev := range events {
+		byID[ev.EventID] = ev
+	}
+	if len(byID) != 3 || byID["foreign-mar"].InputTokens != 500 || byID["foreign-aug"].InputTokens != 600 || byID["local-aug-fresh"].InputTokens != 900 {
+		t.Fatalf("unexpected events after ReplaceAll: %#v", byID)
+	}
+	if _, err := os.Stat(filepath.Join(root, "2025-11.json")); !os.IsNotExist(err) {
+		t.Fatalf("obsolete local-only month should be removed, stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "2026-03.json")); err != nil {
+		t.Fatalf("foreign-only month 2026-03.json should be preserved: %v", err)
+	}
+
+	// ReplaceHost with empty local events must clear local rows without touching foreign hosts.
+	if err := store.ReplaceHost(ctx, "MacBook-M3.local", nil); err != nil {
+		t.Fatal(err)
+	}
+	events, err = store.ReadAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected 2 foreign events preserved after empty ReplaceHost, got %d: %#v", len(events), events)
+	}
+	for _, ev := range events {
+		if ev.Hostname != "DF7MW6052R" {
+			t.Fatalf("unexpected non-foreign event survived empty ReplaceHost: %#v", ev)
+		}
+	}
+}

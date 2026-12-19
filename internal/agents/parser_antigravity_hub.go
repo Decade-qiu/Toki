@@ -12,14 +12,37 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-// Hub stores a copy of the earlier steps when a conversation branches.
-// Deduplicate across databases, not just within each conversation.
+// Hub and IDE both store local SQLite conversation DBs under ~/.gemini/<dir>/conversations.
+// Deduplicate across databases per source, not just within each conversation.
 func parseAntigravityHub() ([]*ParseResult, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".gemini", "antigravity", "conversations")
+	type localSource struct {
+		source string
+		subDir string
+	}
+	targets := []localSource{
+		{source: "antigravity", subDir: "antigravity"},
+		{source: "antigravity-ide", subDir: "antigravity-ide"},
+	}
+
+	var results []*ParseResult
+	for _, target := range targets {
+		res, err := parseAntigravityLocalConversations(filepath.Join(home, ".gemini", target.subDir, "conversations"), target.source)
+		if err != nil {
+			logf("  %s: read conversations dir: %v", target.source, err)
+			continue
+		}
+		if res != nil {
+			results = append(results, res)
+		}
+	}
+	return results, nil
+}
+
+func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error) {
 	files, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -34,9 +57,9 @@ func parseAntigravityHub() ([]*ParseResult, error) {
 		if !f.Type().IsRegular() || filepath.Ext(f.Name()) != ".db" {
 			continue
 		}
-		conv, err := readHubConversation(filepath.Join(dir, f.Name()), names)
+		conv, err := readHubConversationWithSource(filepath.Join(dir, f.Name()), source, names)
 		if err != nil {
-			logf("  antigravity: read conversation: %v", err)
+			logf("  %s: read conversation: %v", source, err)
 			continue
 		}
 		entries = append(entries, conv.entries...)
@@ -69,7 +92,7 @@ func parseAntigravityHub() ([]*ParseResult, error) {
 			events = append(events, e)
 		}
 	}
-	return []*ParseResult{{Entries: dedupeTokenEntriesByKey(entries), Events: events}}, nil
+	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
 }
 
 type hubConversation struct {
@@ -79,6 +102,10 @@ type hubConversation struct {
 }
 
 func readHubConversation(path string, names map[string]string) (*hubConversation, error) {
+	return readHubConversationWithSource(path, "antigravity", names)
+}
+
+func readHubConversationWithSource(path, source string, names map[string]string) (*hubConversation, error) {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
 	db, err := sql.Open(sqliteDriver, uri.String())
 	if err != nil {
@@ -96,7 +123,7 @@ func readHubConversation(path string, names map[string]string) (*hubConversation
 		}
 	}
 	defer rows.Close()
-	session := "antigravity:" + filepath.Base(path)
+	session := source + ":" + filepath.Base(path)
 	missing := make(map[string]bool)
 	for rows.Next() {
 		var data sql.RawBytes
@@ -104,7 +131,7 @@ func readHubConversation(path string, names map[string]string) (*hubConversation
 		if err := rows.Scan(&kind, &data); err != nil {
 			return nil, err
 		}
-		entry, ok := parseHubStep(data)
+		entry, ok := parseHubStepWithSource(data, source)
 		// User input (14) and planner response (15) are conversational
 		// messages. Tool steps and internal summaries are not messages.
 		if kind == 14 || kind == 15 || (kind == 0 && ok) {
@@ -117,7 +144,7 @@ func readHubConversation(path string, names map[string]string) (*hubConversation
 				if id == "" && ok {
 					id = entry.DedupKey
 				}
-				conv.events = append(conv.events, SessionEvent{Source: "antigravity", Project: "antigravity", SessionID: session, EventID: id, Timestamp: ts, Role: role})
+				conv.events = append(conv.events, SessionEvent{Source: source, Project: source, SessionID: session, EventID: id, Timestamp: ts, Role: role})
 			}
 		}
 		if !ok {
@@ -173,13 +200,20 @@ func hubTime(data []byte) time.Time {
 }
 
 func parseHubStep(data []byte) (TokenEntry, bool) {
+	return parseHubStepWithSource(data, "antigravity")
+}
+
+func parseHubStepWithSource(data []byte, source string) (TokenEntry, bool) {
 	usage := hubBytes(data, 9)
 	if len(usage) == 0 {
 		return TokenEntry{}, false
 	}
 	ts := hubTime(data)
-	input, output, cached := int64(hubNumber(usage, 2)), int64(hubNumber(usage, 3)), int64(hubNumber(usage, 5))
-	if ts.IsZero() || input < 0 || output < 0 || cached < 0 || (input == 0 && output == 0 && cached == 0) {
+	input := int64(hubNumber(usage, 2))
+	output := int64(hubNumber(usage, 3))
+	cached := int64(hubNumber(usage, 5))
+	cacheCreate := int64(hubNumber(usage, 6))
+	if ts.IsZero() || input < 0 || output < 0 || cached < 0 || cacheCreate < 0 || (input == 0 && output == 0 && cached == 0 && cacheCreate == 0) {
 		return TokenEntry{}, false
 	}
 	// Field 3 already includes thinking (9) and visible output (10).
@@ -189,11 +223,22 @@ func parseHubStep(data []byte) (TokenEntry, bool) {
 	}
 
 	model := hubModelID(usage)
-	key := contentDedupKey("antigravity", ts, model, input, output, cached, thinking)
+	key := contentDedupKey(source, ts, model, input, output, cached, thinking, formatInt(cacheCreate))
 	if id := hubBytes(usage, 7); len(id) > 0 {
-		key = fmt.Sprintf("antigravity:request:%s", id)
+		key = fmt.Sprintf("%s:request:%s", source, id)
 	}
-	return TokenEntry{Source: "antigravity", Project: "antigravity", Model: model, Timestamp: ts, InputTokens: input, OutputTokens: output - thinking, ReasoningOutputTokens: thinking, CachedInputTokens: cached, DedupKey: key}, true
+	return TokenEntry{
+		Source:                   source,
+		Project:                  source,
+		Model:                    model,
+		Timestamp:                ts,
+		InputTokens:              input,
+		OutputTokens:             output - thinking,
+		ReasoningOutputTokens:    thinking,
+		CachedInputTokens:        cached,
+		CacheCreationInputTokens: cacheCreate,
+		DedupKey:                 key,
+	}, true
 }
 
 // Skip unrelated protobuf fields without decoding chat or tool content.

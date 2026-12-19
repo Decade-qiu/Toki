@@ -260,11 +260,15 @@ func findJsonlFilesForScanOptions(dir string, opts scanOptions) []string {
 
 func isJSONLPath(path string) bool {
 	lower := strings.ToLower(path)
-	return strings.HasSuffix(lower, ".jsonl") || strings.HasSuffix(lower, ".jsonl.zst") || strings.HasSuffix(lower, ".jsonl.gz")
+	return strings.HasSuffix(lower, ".jsonl") ||
+		strings.HasSuffix(lower, ".jsonl.zst") ||
+		strings.HasSuffix(lower, ".jsonl.zstd") ||
+		strings.HasSuffix(lower, ".jsonl.gz")
 }
 
 func isZstdJSONLPath(path string) bool {
-	return strings.HasSuffix(strings.ToLower(path), ".jsonl.zst")
+	lower := strings.ToLower(path)
+	return strings.HasSuffix(lower, ".jsonl.zst") || strings.HasSuffix(lower, ".jsonl.zstd")
 }
 
 func isGzipJSONLPath(path string) bool {
@@ -277,7 +281,7 @@ func isCompressedJSONLPath(path string) bool {
 
 func trimJSONLSuffix(path string) string {
 	lower := strings.ToLower(path)
-	for _, suffix := range []string{".jsonl.zst", ".jsonl.gz", ".jsonl"} {
+	for _, suffix := range []string{".jsonl.zstd", ".jsonl.zst", ".jsonl.gz", ".jsonl"} {
 		if strings.HasSuffix(lower, suffix) {
 			return path[:len(path)-len(suffix)]
 		}

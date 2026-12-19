@@ -175,18 +175,49 @@ func (s *Store) Merge(ctx context.Context, events []domain.UsageEvent) error {
 	return nil
 }
 
-// ReplaceAll discards the stored history and rewrites it from a single scan.
-// Merge is what a normal refresh uses; this exists so a corrected parser or
-// price catalog can be applied to rows that Merge would otherwise preserve
-// unchanged, at the cost of dropping anything the current scan cannot see.
+// ReplaceAll rewrites stored history from a single scan. Merge is what a
+// normal refresh uses; this exists so a corrected parser or price catalog can
+// be applied to rows that Merge would otherwise preserve unchanged.
+//
+// When incoming events carry explicit hostnames, stored events belonging to
+// other non-empty hostnames (for example, history imported from another
+// machine) are preserved so a local rebuild never wipes cross-machine history.
 func (s *Store) ReplaceAll(ctx context.Context, events []domain.UsageEvent) error {
 	events = domain.DeduplicateEvents(events)
+	replaceHosts := make(map[string]bool)
 	for _, event := range events {
 		if err := event.Validate(); err != nil {
 			return err
 		}
+		if host := strings.TrimSpace(event.Hostname); host != "" {
+			replaceHosts[host] = true
+		}
 	}
+	return s.replaceScoped(ctx, replaceHosts, events)
+}
 
+// ReplaceHost replaces stored history belonging to hostname (and legacy
+// hostless rows) with events while preserving all stored events belonging to
+// other non-empty hostnames—even when events is empty.
+func (s *Store) ReplaceHost(ctx context.Context, hostname string, events []domain.UsageEvent) error {
+	hostname = strings.TrimSpace(hostname)
+	if hostname == "" {
+		return s.ReplaceAll(ctx, events)
+	}
+	events = domain.DeduplicateEvents(events)
+	replaceHosts := map[string]bool{hostname: true}
+	for _, event := range events {
+		if err := event.Validate(); err != nil {
+			return err
+		}
+		if host := strings.TrimSpace(event.Hostname); host != "" {
+			replaceHosts[host] = true
+		}
+	}
+	return s.replaceScoped(ctx, replaceHosts, events)
+}
+
+func (s *Store) replaceScoped(ctx context.Context, replaceHosts map[string]bool, events []domain.UsageEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -195,6 +226,25 @@ func (s *Store) ReplaceAll(ctx context.Context, events []domain.UsageEvent) erro
 		return err
 	}
 	replacement := make(map[string]monthFile)
+
+	// Preserve stored events belonging to other machines whenever we know
+	// which host(s) this rebuild covers.
+	if len(replaceHosts) > 0 {
+		for _, shard := range existing {
+			for _, event := range shard.Events {
+				host := strings.TrimSpace(event.Hostname)
+				if host == "" || replaceHosts[host] {
+					continue
+				}
+				month := event.Timestamp.UTC().Format("2006-01")
+				dst := replacement[month]
+				dst.Month = month
+				dst.Events = append(dst.Events, event)
+				replacement[month] = dst
+			}
+		}
+	}
+
 	for _, event := range events {
 		month := event.Timestamp.UTC().Format("2006-01")
 		shard := replacement[month]

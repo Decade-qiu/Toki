@@ -58,28 +58,56 @@ type openClawSessionIndexRecord struct {
 	SessionFile string `json:"sessionFile"`
 }
 
-func openClawSessionFiles(home string) []openClawSessionFile {
-	agentsDir := filepath.Join(home, ".openclaw", "agents")
-	agents, err := os.ReadDir(agentsDir)
-	if err != nil {
+func openClawAgentDirs(home string) []string {
+	var roots []string
+	for _, env := range []string{"DECADE_COLLECTOR_OPENCLAW_DIRS", "OPENCLAW_STATE_DIR", "OPENCLAW_HOME"} {
+		if raw := strings.TrimSpace(os.Getenv(env)); raw != "" {
+			for _, dir := range parsePathList(raw, nil) {
+				if filepath.Base(dir) == "agents" {
+					roots = appendPathList(roots, dir)
+				} else {
+					roots = appendPathList(roots, filepath.Join(dir, "agents"))
+				}
+			}
+		}
+	}
+	if len(roots) > 0 {
+		return roots
+	}
+	if strings.TrimSpace(home) == "" {
 		return nil
 	}
+	for _, base := range []string{".openclaw", ".clawdbot", ".moltbot"} {
+		dir := filepath.Join(home, base, "agents")
+		if fileExists(dir) {
+			roots = appendPathList(roots, dir)
+		}
+	}
+	return roots
+}
 
+func openClawSessionFiles(home string) []openClawSessionFile {
 	var out []openClawSessionFile
 	seen := map[string]bool{}
-	for _, agent := range agents {
-		if !agent.IsDir() {
+	for _, agentsDir := range openClawAgentDirs(home) {
+		agents, err := os.ReadDir(agentsDir)
+		if err != nil {
 			continue
 		}
-		agentID := agent.Name()
-		sessionsDir := filepath.Join(agentsDir, agentID, "sessions")
-		for _, sf := range openClawIndexedSessionFiles(sessionsDir, agentID) {
-			key := openClawPathKey(sf.path)
-			if seen[key] {
+		for _, agent := range agents {
+			if !agent.IsDir() {
 				continue
 			}
-			seen[key] = true
-			out = append(out, sf)
+			agentID := agent.Name()
+			sessionsDir := filepath.Join(agentsDir, agentID, "sessions")
+			for _, sf := range openClawIndexedSessionFiles(sessionsDir, agentID) {
+				key := openClawPathKey(sf.path)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				out = append(out, sf)
+			}
 		}
 	}
 	return out
@@ -247,11 +275,26 @@ func openClawLineRecords(obj openClawLine, sessionID, project string) (SessionEv
 		return event, hasEvent, TokenEntry{}, false
 	}
 
-	input := jsonInt64(obj.Message.Usage, "input")
-	output := jsonInt64(obj.Message.Usage, "output")
-	cacheRead := jsonInt64(obj.Message.Usage, "cacheRead")
-	cacheWrite := jsonInt64(obj.Message.Usage, "cacheWrite")
-	if input+output+cacheRead+cacheWrite == 0 {
+	input := max(0, jsonInt64(obj.Message.Usage, "input"))
+	outputRaw := max(0, jsonInt64(obj.Message.Usage, "output"))
+	cacheRead := max(0, jsonInt64(obj.Message.Usage, "cacheRead"))
+	cacheWrite := max(0, jsonInt64(obj.Message.Usage, "cacheWrite"))
+	reasoning := max(0, jsonInt64(obj.Message.Usage, "reasoning"))
+	if reasoning == 0 {
+		reasoning = max(0, jsonInt64(obj.Message.Usage, "reasoningTokens"))
+	}
+	totalReported := max(0, jsonInt64(obj.Message.Usage, "totalTokens"))
+	output := outputRaw
+	// When output already includes reasoning (Pi/OpenClaw convention where
+	// totalTokens == input + output + cacheRead + cacheWrite), split reasoning
+	// out so TotalTokens does not double-count it.
+	if reasoning > 0 && (totalReported == 0 || input+outputRaw+cacheRead+cacheWrite >= totalReported) {
+		if reasoning > outputRaw {
+			reasoning = outputRaw
+		}
+		output = max(0, outputRaw-reasoning)
+	}
+	if input+output+cacheRead+cacheWrite+reasoning == 0 {
 		return event, hasEvent, TokenEntry{}, false
 	}
 
@@ -267,18 +310,20 @@ func openClawLineRecords(obj openClawLine, sessionID, project string) (SessionEv
 	if obj.ID != "" {
 		dedupKey = "openclaw:" + obj.ID
 	} else {
-		dedupKey = contentDedupKey("openclaw", ts, model, input, output, cacheRead+cacheWrite, 0, role)
+		dedupKey = contentDedupKey("openclaw", ts, model, input, output, cacheRead, reasoning, formatInt(cacheWrite), role)
 	}
 
 	entry := TokenEntry{
-		Source:            "openclaw",
-		Model:             model,
-		Project:           project,
-		Timestamp:         ts,
-		InputTokens:       input,
-		OutputTokens:      output,
-		CachedInputTokens: cacheRead + cacheWrite,
-		DedupKey:          dedupKey,
+		Source:                   "openclaw",
+		Model:                    model,
+		Project:                  project,
+		Timestamp:                ts,
+		InputTokens:              input,
+		OutputTokens:             output,
+		CachedInputTokens:        cacheRead,
+		CacheCreationInputTokens: cacheWrite,
+		ReasoningOutputTokens:    reasoning,
+		DedupKey:                 dedupKey,
 	}
 	return event, hasEvent, entry, true
 }

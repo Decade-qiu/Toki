@@ -26,30 +26,31 @@ const maxNormalizedNameBytes = 100
 // carry (hostname, source, session_id). Those two keys are what the aggregation
 // layer groups on, so both must survive into the store.
 type UsageEvent struct {
-	EventID                  string           `json:"event_id"`
-	RecordType               string           `json:"record_type,omitempty"`
-	Hostname                 string           `json:"hostname,omitempty"`
-	Source                   string           `json:"source"`
-	Model                    string           `json:"model"`
-	ModelFamily              string           `json:"model_family,omitempty"`
-	Project                  string           `json:"project"`
-	SessionID                string           `json:"session_id,omitempty"`
-	Timestamp                time.Time        `json:"timestamp"`
-	LastMessageAt            *time.Time       `json:"last_message_at,omitempty"`
-	InputTokens              int64            `json:"input_tokens"`
-	OutputTokens             int64            `json:"output_tokens"`
-	CachedInputTokens        int64            `json:"cached_input_tokens"`
-	CacheCreationInputTokens int64            `json:"cache_creation_input_tokens"`
-	ReasoningOutputTokens    int64            `json:"reasoning_output_tokens"`
-	MessageCount             int              `json:"message_count,omitempty"`
-	UserMessageCount         int              `json:"user_message_count,omitempty"`
-	DurationSeconds          int              `json:"duration_seconds,omitempty"`
-	ActiveSeconds            int              `json:"active_seconds,omitempty"`
-	EstimatedCostCents       int64            `json:"estimated_cost_cents,omitempty"`
-	Skills                   []string         `json:"skills,omitempty"`
-	SkillTokens              map[string]int64 `json:"skill_tokens,omitempty"`
-	SkillCounts              map[string]int   `json:"skill_counts,omitempty"`
-	MCPCounts                map[string]int   `json:"mcp_counts,omitempty"`
+	EventID                    string           `json:"event_id"`
+	RecordType                 string           `json:"record_type,omitempty"`
+	Hostname                   string           `json:"hostname,omitempty"`
+	Source                     string           `json:"source"`
+	Model                      string           `json:"model"`
+	ModelFamily                string           `json:"model_family,omitempty"`
+	Project                    string           `json:"project"`
+	SessionID                  string           `json:"session_id,omitempty"`
+	Timestamp                  time.Time        `json:"timestamp"`
+	LastMessageAt              *time.Time       `json:"last_message_at,omitempty"`
+	InputTokens                int64            `json:"input_tokens"`
+	OutputTokens               int64            `json:"output_tokens"`
+	CachedInputTokens          int64            `json:"cached_input_tokens"`
+	CacheCreationInputTokens   int64            `json:"cache_creation_input_tokens"`
+	CacheCreation1hInputTokens int64            `json:"cache_creation_1h_input_tokens,omitempty"`
+	ReasoningOutputTokens      int64            `json:"reasoning_output_tokens"`
+	MessageCount               int              `json:"message_count,omitempty"`
+	UserMessageCount           int              `json:"user_message_count,omitempty"`
+	DurationSeconds            int              `json:"duration_seconds,omitempty"`
+	ActiveSeconds              int              `json:"active_seconds,omitempty"`
+	EstimatedCostCents         int64            `json:"estimated_cost_cents,omitempty"`
+	Skills                     []string         `json:"skills,omitempty"`
+	SkillTokens                map[string]int64 `json:"skill_tokens,omitempty"`
+	SkillCounts                map[string]int   `json:"skill_counts,omitempty"`
+	MCPCounts                  map[string]int   `json:"mcp_counts,omitempty"`
 }
 
 func (e UsageEvent) Validate() error {
@@ -63,7 +64,7 @@ func (e UsageEvent) Validate() error {
 		return errors.New("timestamp is required")
 	}
 	if e.InputTokens < 0 || e.OutputTokens < 0 || e.CachedInputTokens < 0 ||
-		e.CacheCreationInputTokens < 0 || e.ReasoningOutputTokens < 0 {
+		e.CacheCreationInputTokens < 0 || e.CacheCreation1hInputTokens < 0 || e.ReasoningOutputTokens < 0 {
 		return fmt.Errorf("token counts must be non-negative for event %s", e.EventID)
 	}
 	if e.MessageCount < 0 || e.UserMessageCount < 0 {
@@ -107,12 +108,16 @@ func NormalizeEvent(event UsageEvent) UsageEvent {
 	// scan can no longer see, so a stored cost would otherwise pin those rows
 	// to whatever the price catalog said on the day they were first written and
 	// silently survive every later correction to the catalog.
-	event.EstimatedCostCents = pricing.EstimateCostCents(
+	if event.CacheCreation1hInputTokens > event.CacheCreationInputTokens {
+		event.CacheCreation1hInputTokens = event.CacheCreationInputTokens
+	}
+	event.EstimatedCostCents = pricing.EstimateCostCentsWithTiers(
 		event.Model,
 		event.InputTokens,
 		event.OutputTokens,
 		event.CachedInputTokens,
 		event.CacheCreationInputTokens,
+		event.CacheCreation1hInputTokens,
 		event.ReasoningOutputTokens,
 	)
 	return event
@@ -157,6 +162,10 @@ func mergeEvents(current, incoming UsageEvent) UsageEvent {
 	merged.OutputTokens = maxInt64(current.OutputTokens, incoming.OutputTokens)
 	merged.CachedInputTokens = maxInt64(current.CachedInputTokens, incoming.CachedInputTokens)
 	merged.CacheCreationInputTokens = maxInt64(current.CacheCreationInputTokens, incoming.CacheCreationInputTokens)
+	merged.CacheCreation1hInputTokens = maxInt64(current.CacheCreation1hInputTokens, incoming.CacheCreation1hInputTokens)
+	if merged.CacheCreation1hInputTokens > merged.CacheCreationInputTokens {
+		merged.CacheCreation1hInputTokens = merged.CacheCreationInputTokens
+	}
 	merged.ReasoningOutputTokens = maxInt64(current.ReasoningOutputTokens, incoming.ReasoningOutputTokens)
 	merged.MessageCount = maxInt(current.MessageCount, incoming.MessageCount)
 	merged.UserMessageCount = maxInt(current.UserMessageCount, incoming.UserMessageCount)
@@ -186,12 +195,13 @@ func mergeEvents(current, incoming UsageEvent) UsageEvent {
 	// Each column took its own maximum, so the merged row can exceed both
 	// inputs and its cost has to come from the merged tokens rather than from
 	// either side's already-computed figure.
-	merged.EstimatedCostCents = pricing.EstimateCostCents(
+	merged.EstimatedCostCents = pricing.EstimateCostCentsWithTiers(
 		merged.Model,
 		merged.InputTokens,
 		merged.OutputTokens,
 		merged.CachedInputTokens,
 		merged.CacheCreationInputTokens,
+		merged.CacheCreation1hInputTokens,
 		merged.ReasoningOutputTokens,
 	)
 	return merged

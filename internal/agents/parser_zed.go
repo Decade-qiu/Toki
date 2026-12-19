@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -84,18 +86,26 @@ type zedModelInfo struct {
 }
 
 type zedTokenUsage struct {
-	InputTokens          int64 `json:"input_tokens"`
-	OutputTokens         int64 `json:"output_tokens"`
-	CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 }
 
 // zedDataDirs returns candidate directories for Zed's application data.
 func zedDataDirs(home string) []string {
+	var out []string
 	dirs := currentHostDirectories(home)
 	if dir := applicationDataDir(dirs.ApplicationDataRoot, "Zed"); dir != "" {
-		return []string{dir}
+		out = appendPathList(out, dir)
 	}
-	return nil
+	if xdgData := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdgData != "" {
+		out = appendPathList(out, filepath.Join(xdgData, "zed"))
+	}
+	if home != "" {
+		out = appendPathList(out, filepath.Join(home, ".local", "share", "zed"))
+	}
+	return out
 }
 
 // zedThreadsDBPath returns the path to Zed's threads SQLite database, or ""
@@ -145,7 +155,33 @@ func ParseZedWithOptions(opts scanOptions) (*ParseResult, error) {
 	if opts.FullReportStore != nil && opts.FullScan {
 		return parseZedThreadsDBToFullReportStore(threadsDB, opts.FullReportStore)
 	}
-	return parseZedThreadsDB(threadsDB, nil)
+	ctx := contextForScan(opts)
+	file := zedScanFile(ctx, threadsDB)
+	result, err := parseSourceFilesWithCache(zedSourceName, []scanFile{file}, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
+}
+
+func zedScanFile(ctx context.Context, threadsDB string) scanFile {
+	return scanFile{
+		Path: threadsDB,
+		CanReuse: func(state json.RawMessage) bool {
+			return string(state) == `"zed-v2"` && standaloneSQLite(threadsDB)
+		},
+		Parse: func() (*ParseResult, error) {
+			standalone := standaloneSQLite(threadsDB)
+			result, err := parseZedThreadsDBContext(ctx, threadsDB, nil)
+			if err != nil {
+				return nil, err
+			}
+			if standalone && standaloneSQLite(threadsDB) && result != nil {
+				result.CacheState = json.RawMessage(`"zed-v2"`)
+			}
+			return result, nil
+		},
+	}
 }
 
 func parseZedThreadsDBToFullReportStore(threadsDB string, store *fullReportStore) (*ParseResult, error) {
@@ -186,6 +222,27 @@ func parseZedThreadsDBToFullReportStore(threadsDB string, store *fullReportStore
 }
 
 func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult, error) {
+	return parseZedThreadsDBContext(context.Background(), threadsDB, sink)
+}
+
+func zedTableHasColumn(db *sql.DB, table, column string) bool {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, dtype string
+		var dflt sql.NullString
+		if rows.Scan(&cid, &name, &dtype, &notnull, &dflt, &pk) == nil && name == column {
+			return true
+		}
+	}
+	return false
+}
+
+func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullReportFileSink) (*ParseResult, error) {
 	db, err := sql.Open(sqliteDriver, threadsDB+"?mode=ro")
 	if err != nil {
 		return &ParseResult{}, fmt.Errorf("zed: open threads db: %w", err)
@@ -196,9 +253,22 @@ func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult,
 	// session_id (which equals threads.id).
 	worktrees := zedLoadWorktreeMap()
 
+	folderExpr := "''"
+	if zedTableHasColumn(db, "threads", "folder_paths") {
+		folderExpr = "COALESCE(folder_paths, '')"
+	}
+	createdExpr := "''"
+	if zedTableHasColumn(db, "threads", "created_at") {
+		createdExpr = "COALESCE(created_at, '')"
+	}
+	dataTypeExpr := "'zstd'"
+	if zedTableHasColumn(db, "threads", "data_type") {
+		dataTypeExpr = "COALESCE(data_type, 'zstd')"
+	}
+
 	rows, err := db.Query(`
-		SELECT id, summary, updated_at, data_type, data,
-		       COALESCE(folder_paths, ''), COALESCE(created_at, '')
+		SELECT id, COALESCE(summary, ''), COALESCE(updated_at, ''), ` + dataTypeExpr + `, data,
+		       ` + folderExpr + `, ` + createdExpr + `
 		FROM threads
 	`)
 	if err != nil {
@@ -212,36 +282,14 @@ func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult,
 	}
 	defer decoder.Close()
 
-	var entries []TokenEntry
+	type zedPendingEntry struct {
+		entry TokenEntry
+		key   zedRequestAnchorKey
+	}
+	var pending []zedPendingEntry
+	anchorCandidates := make(map[zedRequestAnchorKey]time.Time)
 	var events []SessionEvent
 	var editLines []EditLineEntry
-	var sinkErr error
-	emitThread := func(tEntries []TokenEntry, tEvents []SessionEvent, tEdits []EditLineEntry) {
-		if sinkErr != nil {
-			return
-		}
-		if sink == nil {
-			entries = append(entries, tEntries...)
-			events = append(events, tEvents...)
-			editLines = append(editLines, tEdits...)
-			return
-		}
-		for _, entry := range tEntries {
-			if sinkErr = sink.AddEntry(entry); sinkErr != nil {
-				return
-			}
-		}
-		for _, event := range tEvents {
-			if sinkErr = sink.AddEvent(event); sinkErr != nil {
-				return
-			}
-		}
-		for _, edit := range tEdits {
-			if sinkErr = sink.AddEditLine(edit); sinkErr != nil {
-				return
-			}
-		}
-	}
 
 	for rows.Next() {
 		var row zedThreadRow
@@ -250,28 +298,63 @@ func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult,
 			continue
 		}
 
-		tEntries, tEvents, tEdits, err := zedParseThread(row, worktrees, decoder)
+		tEntries, tKeys, tEvents, tEdits, err := zedParseThreadAnchored(row, worktrees, decoder)
 		if err != nil {
 			return &ParseResult{}, fmt.Errorf("zed: parse thread %s from %s: %w", row.ID, threadsDB, err)
 		}
-		emitThread(tEntries, tEvents, tEdits)
-		if sinkErr != nil {
-			return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", sinkErr)
+		for i, entry := range tEntries {
+			key := tKeys[i]
+			pending = append(pending, zedPendingEntry{entry: entry, key: key})
+			anchorCandidates[key] = entry.Timestamp
 		}
+		events = append(events, tEvents...)
+		editLines = append(editLines, tEdits...)
 	}
 	if err := rows.Err(); err != nil {
-		return &ParseResult{
-			Entries:   dedupeTokenEntriesByKey(entries),
-			Events:    events,
-			EditLines: editLines,
-		}, fmt.Errorf("zed: threads rows: %w", err)
+		return &ParseResult{}, fmt.Errorf("zed: threads rows: %w", err)
 	}
 
+	// Anchor request timestamps in zed-usage.db so resuming an older thread does
+	// not migrate historical requests into a newer bucket and double-count them.
+	if len(anchorCandidates) > 0 {
+		if ledger, err := openZedRequestLedger(ctx); err == nil {
+			if anchored, err := ledger.anchorTimestamps(ctx, anchorCandidates); err == nil {
+				for i := range pending {
+					if ts, ok := anchored[pending[i].key]; ok && !ts.IsZero() {
+						pending[i].entry.Timestamp = ts
+					}
+				}
+			}
+			_ = ledger.close()
+		}
+	}
+
+	entries := make([]TokenEntry, 0, len(pending))
+	for _, p := range pending {
+		entries = append(entries, p.entry)
+	}
+	entries = dedupeTokenEntriesByKey(entries)
+
 	if sink != nil {
+		for _, entry := range entries {
+			if err := sink.AddEntry(entry); err != nil {
+				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
+			}
+		}
+		for _, event := range events {
+			if err := sink.AddEvent(event); err != nil {
+				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
+			}
+		}
+		for _, edit := range editLines {
+			if err := sink.AddEditLine(edit); err != nil {
+				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
+			}
+		}
 		return &ParseResult{fullReportStored: true, fullReportSource: zedSourceName}, nil
 	}
 	return &ParseResult{
-		Entries:   dedupeTokenEntriesByKey(entries),
+		Entries:   entries,
 		Events:    events,
 		EditLines: editLines,
 	}, nil
@@ -281,48 +364,88 @@ func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult,
 // TokenEntry records (one per request_token_usage key), session events, and
 // EditLineEntry records extracted from write_file / edit_file tool uses.
 func zedParseThread(row zedThreadRow, worktrees map[string]string, decoder *zstd.Decoder) ([]TokenEntry, []SessionEvent, []EditLineEntry, error) {
+	entries, _, events, edits, err := zedParseThreadAnchored(row, worktrees, decoder)
+	return entries, events, edits, err
+}
+
+func zedParseThreadAnchored(row zedThreadRow, worktrees map[string]string, decoder *zstd.Decoder) ([]TokenEntry, []zedRequestAnchorKey, []SessionEvent, []EditLineEntry, error) {
 	if len(row.Data) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
-	raw, err := zedDecompress(decoder, row.Data)
+	raw, err := zedDecodeThreadBlob(decoder, row.DataType, row.Data)
 	if err != nil {
 		if errors.Is(err, errFullReportCapacity) {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	var data zedThreadData
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	project := zedProjectForThread(row, worktrees)
 	model := zedModelName(data.Model)
+	if model == "" {
+		model = "unknown"
+	}
 	updatedAt := zedParseTime(row.UpdatedAt)
+	if updatedAt.IsZero() {
+		updatedAt = zedParseTime(data.UpdatedAt)
+	}
 	createdAt := zedParseTime(row.CreatedAt)
 	if createdAt.IsZero() {
 		createdAt = updatedAt
 	}
+	if updatedAt.IsZero() {
+		updatedAt = createdAt
+	}
 
 	// Per-request token entries. Each request_token_usage key is a stable
-	// request UUID, perfect for dedup.
+	// ClientUserMessageId UUID, perfect for dedup and timestamp anchoring.
 	var entries []TokenEntry
-	for reqID, usage := range data.RequestTokenUsage {
-		if usage == nil || (usage.InputTokens == 0 && usage.OutputTokens == 0 && usage.CacheReadInputTokens == 0) {
-			continue
+	var keys []zedRequestAnchorKey
+	if len(data.RequestTokenUsage) > 0 {
+		reqIDs := make([]string, 0, len(data.RequestTokenUsage))
+		for reqID := range data.RequestTokenUsage {
+			reqIDs = append(reqIDs, reqID)
 		}
+		sort.Strings(reqIDs)
+		for _, reqID := range reqIDs {
+			usage := data.RequestTokenUsage[reqID]
+			if usage == nil || (usage.InputTokens == 0 && usage.OutputTokens == 0 &&
+				usage.CacheReadInputTokens == 0 && usage.CacheCreationInputTokens == 0) {
+				continue
+			}
+			entries = append(entries, TokenEntry{
+				Source:                   zedSourceName,
+				Model:                    model,
+				Project:                  project,
+				Timestamp:                updatedAt,
+				InputTokens:              max(0, usage.InputTokens),
+				OutputTokens:             max(0, usage.OutputTokens),
+				CachedInputTokens:        max(0, usage.CacheReadInputTokens),
+				CacheCreationInputTokens: max(0, usage.CacheCreationInputTokens),
+				DedupKey:                 zedRequestDedupKey(row.ID, reqID, model, usage),
+			})
+			keys = append(keys, zedRequestAnchorKey{ThreadID: row.ID, ReqID: reqID})
+		}
+	} else if u := data.CumulativeTokenUsage; u != nil &&
+		(u.InputTokens > 0 || u.OutputTokens > 0 || u.CacheReadInputTokens > 0 || u.CacheCreationInputTokens > 0) {
 		entries = append(entries, TokenEntry{
-			Source:            zedSourceName,
-			Model:             model,
-			Project:           project,
-			Timestamp:         updatedAt,
-			InputTokens:       usage.InputTokens,
-			OutputTokens:      usage.OutputTokens,
-			CachedInputTokens: usage.CacheReadInputTokens,
-			DedupKey:          zedRequestDedupKey(row.ID, reqID, model, usage),
+			Source:                   zedSourceName,
+			Model:                    model,
+			Project:                  project,
+			Timestamp:                updatedAt,
+			InputTokens:              max(0, u.InputTokens),
+			OutputTokens:             max(0, u.OutputTokens),
+			CachedInputTokens:        max(0, u.CacheReadInputTokens),
+			CacheCreationInputTokens: max(0, u.CacheCreationInputTokens),
+			DedupKey:                 zedRequestDedupKey(row.ID, "__cumulative__", model, u),
 		})
+		keys = append(keys, zedRequestAnchorKey{ThreadID: row.ID, ReqID: "__cumulative__"})
 	}
 
 	// Session boundary events so ExtractSessions can compute duration.
@@ -354,7 +477,21 @@ func zedParseThread(row zedThreadRow, worktrees map[string]string, decoder *zstd
 	// tool_results.is_error so failed / rejected edits don't inflate the count.
 	editLines := zedExtractEditLines(data.Messages, model, project, updatedAt)
 
-	return entries, sessionEvents, editLines, nil
+	return entries, keys, sessionEvents, editLines, nil
+}
+
+// zedDecodeThreadBlob decodes either uncompressed JSON (`data_type == "json"` or
+// leading `{`) or zstd-compressed JSON (`data_type == "zstd"`).
+func zedDecodeThreadBlob(decoder *zstd.Decoder, dataType string, blob []byte) ([]byte, error) {
+	trimmed := bytes.TrimSpace(blob)
+	if strings.EqualFold(strings.TrimSpace(dataType), "json") || (len(trimmed) > 0 && trimmed[0] == '{') {
+		maxBytes := zedMaxBlobBytes()
+		if int64(len(blob)) > maxBytes {
+			return nil, fmt.Errorf("%w: zed thread JSON is %s, limit=%s", errFullReportCapacity, formatBytes(int64(len(blob))), formatBytes(maxBytes))
+		}
+		return blob, nil
+	}
+	return zedDecompress(decoder, blob)
 }
 
 // zedExtractEditLines walks a thread's messages array and extracts real
@@ -579,7 +716,7 @@ func zedParseTime(s string) time.Time {
 // token usage so dedupe skips already-seen requests across scans.
 func zedRequestDedupKey(threadID, reqID, model string, u *zedTokenUsage) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "zed|%s|%s|%s|%d|%d|%d",
-		threadID, reqID, model, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens)
+	fmt.Fprintf(h, "zed|%s|%s|%s|%d|%d|%d|%d",
+		threadID, reqID, model, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens)
 	return zedSourceName + ":" + hex.EncodeToString(h.Sum(nil)[:16])
 }

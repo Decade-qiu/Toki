@@ -13,44 +13,124 @@ import (
 
 // Gemini CLI.
 
+func geminiCLIDirs(home string) []string {
+	var raw string
+	switch {
+	case strings.TrimSpace(os.Getenv("DECADE_COLLECTOR_GEMINI_DIRS")) != "":
+		raw = os.Getenv("DECADE_COLLECTOR_GEMINI_DIRS")
+	case strings.TrimSpace(os.Getenv("GEMINI_CLI_HOME")) != "":
+		raw = os.Getenv("GEMINI_CLI_HOME")
+	case strings.TrimSpace(os.Getenv("GEMINI_HOME")) != "":
+		raw = os.Getenv("GEMINI_HOME")
+	case strings.TrimSpace(os.Getenv("GEMINI_DATA_DIR")) != "":
+		raw = os.Getenv("GEMINI_DATA_DIR")
+	}
+	var fallback []string
+	if strings.TrimSpace(home) != "" {
+		fallback = []string{filepath.Join(home, ".gemini")}
+	}
+	return parsePathList(raw, fallback)
+}
+
 func ParseGeminiCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
-	tmpDir := filepath.Join(home, ".gemini", "tmp")
-	if !fileExists(tmpDir) {
+	dirs := geminiCLIDirs(home)
+	if len(dirs) == 0 {
 		return &ParseResult{}, nil
 	}
 
-	files := geminiCLISessionFiles(tmpDir)
-	if opts.FullReportStore != nil && opts.FullScan {
-		scanFiles := make([]scanFile, 0, len(files))
-		for _, fp := range files {
+	var scanFiles []scanFile
+	for _, root := range dirs {
+		tmpDir := filepath.Join(root, "tmp")
+		if !fileExists(tmpDir) {
+			continue
+		}
+		projectMap := geminiCLIProjectMap(root)
+		for _, fp := range geminiCLISessionFiles(tmpDir) {
 			path := fp
+			project := geminiCLIProjectForPath(path, tmpDir, projectMap)
 			scanFiles = append(scanFiles, scanFile{
 				Path: path,
 				Parse: func() (*ParseResult, error) {
-					return parseGeminiCLIFile(path)
+					return parseGeminiCLIFileWithProject(path, project)
 				},
 				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseGeminiCLIFileToSink(path, sink)
+					return nil, parseGeminiCLIFileToSinkWithProject(path, project, sink)
 				},
 			})
 		}
-		return parseSourceFilesToFullReportStore("gemini-cli", scanFiles, opts)
+	}
+	if len(scanFiles) == 0 {
+		return &ParseResult{}, nil
 	}
 
-	var entries []TokenEntry
-	var events []SessionEvent
+	result, err := parseSourceFilesWithCache("gemini-cli", scanFiles, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
+}
 
-	for _, fp := range files {
-		result, err := parseGeminiCLIFile(fp)
-		if err != nil {
-			continue
+func geminiCLIProjectMap(root string) map[string]string {
+	out := make(map[string]string)
+	data, err := os.ReadFile(filepath.Join(root, "projects.json"))
+	if err != nil {
+		return out
+	}
+	var obj struct {
+		Projects map[string]string `json:"projects"`
+	}
+	if json.Unmarshal(data, &obj) == nil && len(obj.Projects) > 0 {
+		for k, v := range obj.Projects {
+			key := strings.TrimSpace(k)
+			val := strings.TrimSpace(v)
+			if key == "" || val == "" {
+				continue
+			}
+			// projects.json may map path -> shortName or hash -> path.
+			if strings.Contains(key, string(filepath.Separator)) || strings.HasPrefix(key, "/") {
+				out[val] = filepath.Base(filepath.Clean(key))
+			} else {
+				out[key] = projectNameFromCWD(val)
+			}
 		}
-		entries = append(entries, result.Entries...)
-		events = append(events, result.Events...)
 	}
+	return out
+}
 
-	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
+func geminiCLIProjectForPath(path, tmpDir string, projectMap map[string]string) string {
+	rel, err := filepath.Rel(tmpDir, path)
+	if err != nil {
+		return "unknown"
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 2 {
+		return "unknown"
+	}
+	dirName := strings.TrimSpace(parts[0])
+	if dirName == "" {
+		return "unknown"
+	}
+	if mapped := strings.TrimSpace(projectMap[dirName]); mapped != "" {
+		return mapped
+	}
+	// Newer Gemini CLI names project tmp dirs by readable slug instead of SHA-256 hex.
+	if !looksLikeHexHash(dirName) {
+		return dirName
+	}
+	return "unknown"
+}
+
+func looksLikeHexHash(s string) bool {
+	if len(s) != 32 && len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
 
 func geminiCLISessionFiles(tmpDir string) []string {
@@ -80,6 +160,10 @@ func geminiCLISessionFiles(tmpDir string) []string {
 }
 
 func parseGeminiCLIFile(path string) (*ParseResult, error) {
+	return parseGeminiCLIFileWithProject(path, "unknown")
+}
+
+func parseGeminiCLIFileWithProject(path, project string) (*ParseResult, error) {
 	var entries []TokenEntry
 	var events []SessionEvent
 	backfillModel := func(model string) error {
@@ -94,7 +178,7 @@ func parseGeminiCLIFile(path string) (*ParseResult, error) {
 		}
 		return nil
 	}
-	err := parseGeminiCLIFileWithEmit(path, func(entry TokenEntry) error {
+	err := parseGeminiCLIFileWithEmit(path, project, func(entry TokenEntry) error {
 		entries = append(entries, entry)
 		return nil
 	}, func(event SessionEvent) error {
@@ -105,10 +189,16 @@ func parseGeminiCLIFile(path string) (*ParseResult, error) {
 }
 
 func parseGeminiCLIFileToSink(path string, sink fullReportFileSink) error {
-	return parseGeminiCLIFileWithEmit(path, sink.AddEntry, sink.AddEvent, sink.BackfillUnknownModel)
+	return parseGeminiCLIFileToSinkWithProject(path, "unknown", sink)
+}
+
+func parseGeminiCLIFileToSinkWithProject(path, project string, sink fullReportFileSink) error {
+	return parseGeminiCLIFileWithEmit(path, project, sink.AddEntry, sink.AddEvent, sink.BackfillUnknownModel)
 }
 
 type geminiCLIMessage struct {
+	ID            string                 `json:"id"`
+	Type          string                 `json:"type"`
 	Timestamp     string                 `json:"timestamp"`
 	CreateTime    string                 `json:"createTime"`
 	Role          string                 `json:"role"`
@@ -117,7 +207,10 @@ type geminiCLIMessage struct {
 	UsageMetadata map[string]interface{} `json:"usageMetadata"`
 }
 
-func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error, backfillModel func(string) error) error {
+func parseGeminiCLIFileWithEmit(path, project string, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error, backfillModel func(string) error) error {
+	if strings.TrimSpace(project) == "" {
+		project = "unknown"
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -135,6 +228,7 @@ func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, ad
 	}
 
 	model := ""
+	sessionID := path
 	streamedMessages := false
 	for dec.More() {
 		keyTok, err := dec.Token()
@@ -147,6 +241,14 @@ func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, ad
 		}
 
 		switch key {
+		case "sessionId":
+			var sid string
+			if err := dec.Decode(&sid); err != nil {
+				return err
+			}
+			if strings.TrimSpace(sid) != "" {
+				sessionID = strings.TrimSpace(sid)
+			}
 		case "model":
 			var nextModel string
 			if err := dec.Decode(&nextModel); err != nil {
@@ -159,7 +261,7 @@ func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, ad
 				}
 			}
 		case "messages":
-			if err := parseGeminiCLIMessageArray(dec, path, model, addEntry, addEvent); err != nil {
+			if err := parseGeminiCLIMessageArray(dec, path, sessionID, project, model, addEntry, addEvent); err != nil {
 				return err
 			}
 			streamedMessages = true
@@ -170,7 +272,7 @@ func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, ad
 				}
 				continue
 			}
-			if err := parseGeminiCLIMessageArray(dec, path, model, addEntry, addEvent); err != nil {
+			if err := parseGeminiCLIMessageArray(dec, path, sessionID, project, model, addEntry, addEvent); err != nil {
 				return err
 			}
 			streamedMessages = true
@@ -188,7 +290,7 @@ func parseGeminiCLIFileWithEmit(path string, addEntry func(TokenEntry) error, ad
 	return nil
 }
 
-func parseGeminiCLIMessageArray(dec *json.Decoder, path, model string, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error) error {
+func parseGeminiCLIMessageArray(dec *json.Decoder, path, sessionID, project, model string, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -206,7 +308,7 @@ func parseGeminiCLIMessageArray(dec *json.Decoder, path, model string, addEntry 
 		if consumed := dec.InputOffset() - startOffset; maxMessageBytes > 0 && consumed > maxMessageBytes {
 			return fmt.Errorf("%w: gemini-cli message in %s exceeds %s", errJSONLRecordTooLarge, path, formatBytes(maxMessageBytes))
 		}
-		if err := emitGeminiCLIMessage(path, model, msg, addEntry, addEvent); err != nil {
+		if err := emitGeminiCLIMessage(sessionID, project, model, msg, addEntry, addEvent); err != nil {
 			return err
 		}
 	}
@@ -218,7 +320,7 @@ func parseGeminiCLIMessageArray(dec *json.Decoder, path, model string, addEntry 
 	return nil
 }
 
-func emitGeminiCLIMessage(path, model string, msg geminiCLIMessage, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error) error {
+func emitGeminiCLIMessage(sessionID, project, model string, msg geminiCLIMessage, addEntry func(TokenEntry) error, addEvent func(SessionEvent) error) error {
 	tsStr := msg.Timestamp
 	if tsStr == "" {
 		tsStr = msg.CreateTime
@@ -230,16 +332,19 @@ func emitGeminiCLIMessage(path, model string, msg geminiCLIMessage, addEntry fun
 	if err != nil {
 		return nil
 	}
+	// Gemini CLI session JSON uses `"type": "user" | "gemini"`, while older or
+	// alternate exports may use `"role": "user" | "model" | "assistant"`.
 	role := "assistant"
-	if msg.Role == "user" {
+	if strings.EqualFold(strings.TrimSpace(msg.Type), "user") || strings.EqualFold(strings.TrimSpace(msg.Role), "user") {
 		role = "user"
 	}
 	if err := addEvent(SessionEvent{
-		SessionID: path,
+		SessionID: sessionID,
 		Source:    "gemini-cli",
-		Project:   "unknown",
+		Project:   project,
 		Timestamp: ts,
 		Role:      role,
+		EventID:   strings.TrimSpace(msg.ID),
 	}); err != nil {
 		return err
 	}
@@ -251,37 +356,73 @@ func emitGeminiCLIMessage(path, model string, msg geminiCLIMessage, addEntry fun
 		msgModel = "unknown"
 	}
 	if msg.Tokens != nil {
-		cached := jsonInt64(msg.Tokens, "cached")
-		thoughts := jsonInt64(msg.Tokens, "thoughts")
-		in := max(0, jsonInt64(msg.Tokens, "input")-cached)
-		out := max(0, jsonInt64(msg.Tokens, "output")-thoughts)
+		// In Gemini CLI `tokens`, `input` includes `cached`, while `output`,
+		// `thoughts`, and `tool` are separate non-overlapping components.
+		rawIn := max(0, jsonInt64(msg.Tokens, "input"))
+		cached := max(0, jsonInt64(msg.Tokens, "cached"))
+		if cached > rawIn {
+			cached = rawIn
+		}
+		out := max(0, jsonInt64(msg.Tokens, "output"))
+		thoughts := max(0, jsonInt64(msg.Tokens, "thoughts"))
+		toolTokens := max(0, jsonInt64(msg.Tokens, "tool"))
+		totalReported := max(0, jsonInt64(msg.Tokens, "total"))
+
+		in := max(0, rawIn-cached)
+		// Include tool-use prompt tokens as uncached input only when they are
+		// separate from `input` (verified against `total` when present).
+		if toolTokens > 0 && (totalReported == 0 || rawIn+out+thoughts+toolTokens <= totalReported+1) {
+			in += toolTokens
+		}
+		if in+out+cached+thoughts == 0 {
+			return nil
+		}
+		dedupKey := contentDedupKey("gemini-cli", ts, msgModel, in, out, cached, thoughts, role)
+		if id := strings.TrimSpace(msg.ID); id != "" {
+			dedupKey = "gemini-cli:" + id
+		}
 		return addEntry(TokenEntry{
 			Source:                "gemini-cli",
 			Model:                 msgModel,
-			Project:               "unknown",
+			Project:               project,
 			Timestamp:             ts,
 			InputTokens:           in,
 			OutputTokens:          out,
 			CachedInputTokens:     cached,
 			ReasoningOutputTokens: thoughts,
-			DedupKey:              contentDedupKey("gemini-cli", ts, msgModel, in, out, cached, thoughts, role),
+			DedupKey:              dedupKey,
 		})
 	}
 	if msg.UsageMetadata != nil {
-		cached := jsonInt64(msg.UsageMetadata, "cachedContentTokenCount")
-		thoughts := jsonInt64(msg.UsageMetadata, "thoughtsTokenCount")
-		in := max(0, jsonInt64(msg.UsageMetadata, "promptTokenCount")-cached)
-		out := max(0, jsonInt64(msg.UsageMetadata, "candidatesTokenCount")-thoughts)
+		// In Gemini API `usageMetadata`, `promptTokenCount` includes
+		// `cachedContentTokenCount`; `candidatesTokenCount` and
+		// `thoughtsTokenCount` are separate fields.
+		rawIn := max(0, jsonInt64(msg.UsageMetadata, "promptTokenCount"))
+		cached := max(0, jsonInt64(msg.UsageMetadata, "cachedContentTokenCount"))
+		if cached > rawIn {
+			cached = rawIn
+		}
+		out := max(0, jsonInt64(msg.UsageMetadata, "candidatesTokenCount"))
+		thoughts := max(0, jsonInt64(msg.UsageMetadata, "thoughtsTokenCount"))
+		toolTokens := max(0, jsonInt64(msg.UsageMetadata, "toolUsePromptTokenCount"))
+		in := max(0, rawIn-cached) + toolTokens
+		if in+out+cached+thoughts == 0 {
+			return nil
+		}
+		dedupKey := contentDedupKey("gemini-cli", ts, msgModel, in, out, cached, thoughts, role)
+		if id := strings.TrimSpace(msg.ID); id != "" {
+			dedupKey = "gemini-cli:" + id
+		}
 		return addEntry(TokenEntry{
 			Source:                "gemini-cli",
 			Model:                 msgModel,
-			Project:               "unknown",
+			Project:               project,
 			Timestamp:             ts,
 			InputTokens:           in,
 			OutputTokens:          out,
 			CachedInputTokens:     cached,
 			ReasoningOutputTokens: thoughts,
-			DedupKey:              contentDedupKey("gemini-cli", ts, msgModel, in, out, cached, thoughts, role),
+			DedupKey:              dedupKey,
 		})
 	}
 	return nil

@@ -44,8 +44,12 @@ type TokenEntry struct {
 	// parsers historically fold cache writes into InputTokens). Kept out of
 	// OutputTokens.
 	CacheCreationInputTokens int64
-	ReasoningOutputTokens    int64
-	DedupKey                 string `json:"dedupKey,omitempty"`
+	// CacheCreation1hInputTokens is the subset of CacheCreationInputTokens
+	// written with a 1-hour ephemeral TTL (billed at 2.0x input for Anthropic
+	// rather than 1.25x). It is NOT added to TotalTokens a second time.
+	CacheCreation1hInputTokens int64
+	ReasoningOutputTokens      int64
+	DedupKey                   string `json:"dedupKey,omitempty"`
 	// CodexReplayFingerprint is a model-agnostic fingerprint used only to
 	// reconcile inherited Codex Desktop subagent history with its ancestors.
 	// DedupKey remains model-aware and keeps its existing global contract.
@@ -173,6 +177,7 @@ func AggregateToBuckets(entries []TokenEntry) []BucketPayload {
 		b.OutputTokens += e.OutputTokens
 		b.CachedInputTokens += e.CachedInputTokens
 		b.CacheCreationInputTokens += e.CacheCreationInputTokens
+		b.CacheCreation1hInputTokens += min(e.CacheCreation1hInputTokens, e.CacheCreationInputTokens)
 		b.ReasoningOutputTokens += e.ReasoningOutputTokens
 	}
 
@@ -218,6 +223,7 @@ func mergeBucketsByKey(buckets []BucketPayload) []BucketPayload {
 			out[idx].OutputTokens += b.OutputTokens
 			out[idx].CachedInputTokens += b.CachedInputTokens
 			out[idx].CacheCreationInputTokens += b.CacheCreationInputTokens
+			out[idx].CacheCreation1hInputTokens += min(b.CacheCreation1hInputTokens, b.CacheCreationInputTokens)
 			out[idx].ReasoningOutputTokens += b.ReasoningOutputTokens
 			out[idx].TotalTokens += b.TotalTokens
 			out[idx].LinesAdded += b.LinesAdded

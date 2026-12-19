@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/decade-app/decade/internal/agents"
@@ -23,7 +24,8 @@ import (
 // everything they can still see on disk, and the store merges that into the
 // history it already holds.
 type AgentLogs struct {
-	dataDir string
+	dataDir  string
+	lastHost atomic.Value
 }
 
 func NewAgentLogs(dataDir string) *AgentLogs {
@@ -36,6 +38,13 @@ func (s *AgentLogs) ID() string {
 
 func (s *AgentLogs) FullSnapshot() bool {
 	return true
+}
+
+func (s *AgentLogs) Hostname() string {
+	if v, ok := s.lastHost.Load().(string); ok {
+		return v
+	}
+	return ""
 }
 
 func (s *AgentLogs) Scan(ctx context.Context) ([]domain.UsageEvent, error) {
@@ -72,6 +81,9 @@ func (s *AgentLogs) scan(ctx context.Context, fresh bool) ([]domain.UsageEvent, 
 	if err != nil {
 		return nil, err
 	}
+	if host := strings.TrimSpace(result.Hostname); host != "" {
+		s.lastHost.Store(host)
+	}
 	return convertAgentResult(result)
 }
 
@@ -87,22 +99,23 @@ func convertAgentResult(result agents.Result) ([]domain.UsageEvent, error) {
 		events = append(events, domain.UsageEvent{
 			EventID: eventID("bucket", bucket.Hostname, bucket.Source, bucket.Model,
 				bucket.Project, at.UTC().Format(time.RFC3339Nano)),
-			RecordType:               domain.UsageRecordBucket,
-			Hostname:                 bucket.Hostname,
-			Source:                   bucket.Source,
-			Model:                    bucket.Model,
-			ModelFamily:              pricing.Family(bucket.Model),
-			Project:                  bucket.Project,
-			Timestamp:                at,
-			InputTokens:              bucket.InputTokens,
-			OutputTokens:             bucket.OutputTokens,
-			CachedInputTokens:        bucket.CachedInputTokens,
-			CacheCreationInputTokens: bucket.CacheCreationInputTokens,
-			ReasoningOutputTokens:    bucket.ReasoningOutputTokens,
-			Skills:                   append([]string(nil), bucket.Skills...),
-			SkillTokens:              bucket.SkillTokens,
-			SkillCounts:              bucketSkillCounts(bucket),
-			MCPCounts:                copyCounts(bucket.MCPCounts),
+			RecordType:                 domain.UsageRecordBucket,
+			Hostname:                   bucket.Hostname,
+			Source:                     bucket.Source,
+			Model:                      bucket.Model,
+			ModelFamily:                pricing.Family(bucket.Model),
+			Project:                    bucket.Project,
+			Timestamp:                  at,
+			InputTokens:                bucket.InputTokens,
+			OutputTokens:               bucket.OutputTokens,
+			CachedInputTokens:          bucket.CachedInputTokens,
+			CacheCreationInputTokens:   bucket.CacheCreationInputTokens,
+			CacheCreation1hInputTokens: bucket.CacheCreation1hInputTokens,
+			ReasoningOutputTokens:      bucket.ReasoningOutputTokens,
+			Skills:                     append([]string(nil), bucket.Skills...),
+			SkillTokens:                bucket.SkillTokens,
+			SkillCounts:                bucketSkillCounts(bucket),
+			MCPCounts:                  copyCounts(bucket.MCPCounts),
 		})
 	}
 

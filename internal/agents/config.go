@@ -13,6 +13,7 @@ type Config struct {
 	ClaudeConfigDirs []string
 	CodexConfigDirs  []string
 	GrokBuildDirs    []string
+	DSHDirs          []string
 	Hostname         string
 	CanonicalHost    string // user-chosen stable hostname, persisted locally
 }
@@ -30,6 +31,7 @@ func loadConfig() *Config {
 	cfg.ClaudeConfigDirs = parseClaudeDirs()
 	cfg.CodexConfigDirs = parseCodexDirs()
 	cfg.GrokBuildDirs = parseGrokBuildDirs()
+	cfg.DSHDirs = parseDSHDirs()
 
 	// Hostname resolution: prefer DECADE_COLLECTOR_HOSTNAME env, then locally persisted
 	// canonical hostname, then os.Hostname().
@@ -61,7 +63,38 @@ func parseClaudeDirs() []string {
 	}
 
 	home, _ := os.UserHomeDir()
-	return parsePathList(raw, []string{filepath.Join(home, ".claude")})
+	fallback := []string{filepath.Join(home, ".claude")}
+	// Claude Code v1.0.30+ also supports XDG config storage at ~/.config/claude.
+	xdgDir := filepath.Join(home, ".config", "claude")
+	if xdgHome := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdgHome != "" {
+		xdgDir = filepath.Join(xdgHome, "claude")
+	}
+	if fileExists(xdgDir) {
+		fallback = append(fallback, xdgDir)
+	}
+	return parsePathList(raw, fallback)
+}
+
+func parseDSHDirs() []string {
+	var raw string
+	if v := os.Getenv("DECADE_COLLECTOR_DSH_DIRS"); v != "" {
+		raw = v
+	} else if v := os.Getenv("DSH_HOME"); v != "" {
+		raw = v
+	}
+	home, _ := os.UserHomeDir()
+	return parsePathList(raw, defaultDSHDirs(home))
+}
+
+func defaultDSHDirs(home string) []string {
+	if strings.TrimSpace(home) == "" {
+		return nil
+	}
+	dir := filepath.Join(home, ".dsh")
+	if fileExists(dir) {
+		return []string{dir}
+	}
+	return nil
 }
 
 // parseCodexDirs resolves which Codex home directories to scan.

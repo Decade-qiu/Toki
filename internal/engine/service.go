@@ -3,12 +3,15 @@ package engine
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/decade-app/decade/internal/application"
 	"github.com/decade-app/decade/internal/collector"
 	"github.com/decade-app/decade/internal/collector/sources"
 	"github.com/decade-app/decade/internal/config"
+	"github.com/decade-app/decade/internal/pricing"
 	"github.com/decade-app/decade/internal/providers"
 	"github.com/decade-app/decade/internal/store/localfiles"
 	"github.com/gofrs/flock"
@@ -29,6 +32,11 @@ func Lock(paths config.Paths) (*flock.Flock, error) {
 }
 
 func New(paths config.Paths) (*application.Service, error) {
+	if overridePath := strings.TrimSpace(os.Getenv("DECADE_PRICING_OVERRIDES")); overridePath != "" {
+		_ = pricing.LoadOverrides(overridePath)
+	} else if paths.DataDir != "" {
+		_ = pricing.LoadOverrides(filepath.Join(paths.DataDir, "pricing-overrides.json"))
+	}
 	store, err := localfiles.New(paths.UsageDir)
 	if err != nil {
 		return nil, err

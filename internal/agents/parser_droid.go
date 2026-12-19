@@ -15,6 +15,9 @@ import (
 const droidSource = "droid"
 
 func droidSessionsDir(home string) string {
+	if raw := strings.TrimSpace(os.Getenv("DROID_SESSIONS_DIR")); raw != "" {
+		return expandHomePath(raw, home)
+	}
 	return filepath.Join(home, ".factory", "sessions")
 }
 
@@ -353,14 +356,12 @@ func (info *droidSessionLogInfo) observeActivity(timestamp time.Time, assistant 
 func droidSessionSnapshotFromSettings(settings droidSessionSettings, settingsInfo os.FileInfo, info droidSessionLogInfo) droidSessionSnapshot {
 	usage := settings.TokenUsage
 	input := max(0, usage.InputTokens)
-	outputRaw := max(0, usage.OutputTokens)
+	// Factory Droid's .settings.json reports outputTokens and thinkingTokens as
+	// separate, disjoint counters (totalTokens == input+output+cacheRead+cacheCreate+thinking).
+	output := max(0, usage.OutputTokens)
 	cacheRead := max(0, usage.CacheReadTokens)
 	cacheCreate := max(0, usage.CacheCreationTokens)
 	reasoning := max(0, usage.ThinkingTokens)
-	if reasoning > outputRaw {
-		reasoning = outputRaw
-	}
-	output := max(0, outputRaw-reasoning)
 
 	model := strings.TrimSpace(info.Model)
 	if model == "" {
@@ -370,13 +371,18 @@ func droidSessionSnapshotFromSettings(settings droidSessionSettings, settingsInf
 		model = "unknown"
 	}
 
+	var settingsModTime time.Time
+	if settingsInfo != nil {
+		settingsModTime = settingsInfo.ModTime()
+	}
+
 	firstActivity := info.TokenAnchor
 	providerLockTimestamp, _ := parseDroidTimestamp(settings.ProviderLockTimestamp)
 	if firstActivity.IsZero() {
 		firstActivity = providerLockTimestamp
 	}
 	if firstActivity.IsZero() {
-		firstActivity = settingsInfo.ModTime()
+		firstActivity = settingsModTime
 	}
 	latestActivity := info.LatestAssistantActivity
 	if latestActivity.IsZero() {
@@ -386,7 +392,7 @@ func droidSessionSnapshotFromSettings(settings droidSessionSettings, settingsInf
 		latestActivity = providerLockTimestamp
 	}
 	if latestActivity.IsZero() {
-		latestActivity = settingsInfo.ModTime()
+		latestActivity = settingsModTime
 	}
 
 	return droidSessionSnapshot{
@@ -395,7 +401,7 @@ func droidSessionSnapshotFromSettings(settings droidSessionSettings, settingsInf
 		Project:        info.Project,
 		FirstActivity:  firstActivity,
 		LatestActivity: latestActivity,
-		ObservedAt:     laterTime(settingsInfo.ModTime(), latestActivity),
+		ObservedAt:     laterTime(settingsModTime, latestActivity),
 		Usage: droidUsageCounters{
 			Input:         input,
 			Output:        output,
@@ -513,6 +519,10 @@ func droidNormalizeSettingsModel(model string) string {
 		if idx := strings.LastIndex(model, "-"); idx > 0 && droidAllDigits(model[idx+1:]) {
 			model = strings.TrimSpace(model[:idx])
 		}
+	}
+	// Strip provider tags like "Claude-Sonnet-4-[Anthropic]" -> "Claude-Sonnet-4".
+	if openIdx := strings.LastIndex(model, "["); openIdx > 0 && strings.HasSuffix(model, "]") {
+		model = strings.TrimRight(strings.TrimSpace(model[:openIdx]), "- ")
 	}
 	return model
 }

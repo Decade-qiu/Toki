@@ -14,68 +14,86 @@ const (
 	openCodeSource = "opencode"
 )
 
+func openCodeBaseDirs(home string) []string {
+	var dirs []string
+	for _, env := range []string{"DECADE_COLLECTOR_OPENCODE_DIRS", "OPENCODE_DATA_DIR", "OPENCODE_DATA"} {
+		if raw := strings.TrimSpace(os.Getenv(env)); raw != "" {
+			dirs = appendPathList(dirs, parsePathList(raw, nil)...)
+		}
+	}
+	if len(dirs) > 0 {
+		return dirs
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		if dir := filepath.Join(xdg, "opencode"); fileExists(dir) {
+			dirs = appendPathList(dirs, dir)
+		}
+	}
+	if home != "" {
+		if dir := filepath.Join(home, ".local", "share", "opencode"); fileExists(dir) {
+			dirs = appendPathList(dirs, dir)
+		}
+		hostDirs := currentHostDirectories(home)
+		if dir := applicationDataDir(hostDirs.ApplicationDataRoot, "opencode"); dir != "" && fileExists(dir) {
+			dirs = appendPathList(dirs, dir)
+		}
+	}
+	return dirs
+}
+
+func openCodeDiscoverFiles(home string) (dbFiles []string, legacyDirs []string) {
+	if explicitDB := strings.TrimSpace(os.Getenv("OPENCODE_DB")); explicitDB != "" {
+		for _, p := range parsePathList(explicitDB, nil) {
+			if fileExists(p) {
+				dbFiles = appendPathList(dbFiles, p)
+			}
+		}
+	}
+	for _, baseDir := range openCodeBaseDirs(home) {
+		matches, _ := filepath.Glob(filepath.Join(baseDir, "opencode*.db"))
+		for _, p := range filterSQLitePrimaryFiles(matches) {
+			dbFiles = appendPathList(dbFiles, p)
+		}
+		storageDir := filepath.Join(baseDir, "storage", "message")
+		if fileExists(storageDir) {
+			legacyDirs = appendPathList(legacyDirs, storageDir)
+		}
+	}
+	return dbFiles, legacyDirs
+}
+
 func ParseOpenCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
-	baseDir := filepath.Join(home, ".local", "share", "opencode")
-	if !fileExists(baseDir) {
+	dbFiles, legacyDirs := openCodeDiscoverFiles(home)
+	if len(dbFiles) == 0 && len(legacyDirs) == 0 {
 		return &ParseResult{}, nil
 	}
 
-	// Try SQLite databases first (v1.2+). Multiple channel DBs may exist:
-	// opencode.db, opencode-stable.db, opencode-nightly.db, etc.
-	var entries []TokenEntry
-	var events []SessionEvent
-
-	dbFiles, _ := filepath.Glob(filepath.Join(baseDir, "opencode*.db"))
-	dbFiles = filterSQLitePrimaryFiles(dbFiles)
 	if opts.FullReportStore != nil && opts.FullScan {
-		return parseOpenCodeToFullReportStore(baseDir, dbFiles, openCodeSource, nil, "", opts)
-	}
-	if len(dbFiles) > 0 {
-		files := make([]scanFile, 0, len(dbFiles))
-		for _, dbPath := range dbFiles {
-			files = append(files, openCodeScanFile(dbPath, nil, ""))
-		}
-		result, err := parseSourceFilesWithCache(openCodeSource, files, opts)
-		if err != nil {
-			return nil, err
-		}
-		entries, events = result.Entries, result.Events
+		return parseOpenCodeToFullReportStore(dbFiles, legacyDirs, openCodeSource, nil, "v2", opts)
 	}
 
-	if len(entries) > 0 {
-		entries = dedupeTokenEntriesByKey(entries)
-		return &ParseResult{Entries: entries, Events: events}, nil
+	var files []scanFile
+	for _, dbPath := range dbFiles {
+		files = append(files, openCodeScanFile(dbPath, nil, "v2"))
+	}
+	// Dual-read SQLite AND legacy JSON message files so sessions not migrated
+	// into opencode.db are preserved; overlapping message IDs collapse below.
+	for _, storageDir := range legacyDirs {
+		files = append(files, openCodeLegacyMessageScanFiles(storageDir, openCodeSource, nil)...)
+	}
+	if len(files) == 0 {
+		return &ParseResult{}, nil
 	}
 
-	// Fallback: legacy JSON file storage
-	storageDir := filepath.Join(baseDir, "storage", "message")
-	if !fileExists(storageDir) {
-		return &ParseResult{Events: events}, nil
+	result, err := parseSourceFilesWithCache(openCodeSource, files, opts)
+	if err != nil {
+		return nil, err
 	}
-
-	sessionDirs, _ := os.ReadDir(storageDir)
-	for _, sess := range sessionDirs {
-		if !sess.IsDir() {
-			continue
-		}
-		sessionID := sess.Name()
-		msgDir := filepath.Join(storageDir, sessionID)
-		msgFiles, _ := os.ReadDir(msgDir)
-
-		for _, f := range msgFiles {
-			if !strings.HasSuffix(f.Name(), ".json") {
-				continue
-			}
-			fp := filepath.Join(msgDir, f.Name())
-			e, ev := parseOpenCodeMessageFileWithSource(fp, sessionID, openCodeSource, nil)
-			entries = append(entries, e...)
-			events = append(events, ev...)
-		}
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
 	}
-
-	entries = dedupeTokenEntriesByKey(entries)
-	return &ParseResult{Entries: entries, Events: events}, nil
+	return result, nil
 }
 
 // SQLite can commit changes to a WAL without touching the main file.
@@ -122,7 +140,7 @@ func filterSQLitePrimaryFiles(paths []string) []string {
 	return out
 }
 
-func parseOpenCodeToFullReportStore(baseDir string, dbFiles []string, defaultSource string, sessionOverrides map[string]bool, extraFingerprint string, opts scanOptions) (*ParseResult, error) {
+func parseOpenCodeToFullReportStore(dbFiles, legacyDirs []string, defaultSource string, sessionOverrides map[string]bool, extraFingerprint string, opts scanOptions) (*ParseResult, error) {
 	files := make([]scanFile, 0, len(dbFiles))
 	for _, dbPath := range dbFiles {
 		path := dbPath
@@ -138,23 +156,13 @@ func parseOpenCodeToFullReportStore(baseDir string, dbFiles []string, defaultSou
 			FullReportSemanticKey: extraFingerprint,
 		})
 	}
-	result, err := parseSourceFilesToFullReportStore(defaultSource, files, opts)
-	if err != nil {
-		return result, err
+	for _, storageDir := range legacyDirs {
+		files = append(files, openCodeLegacyMessageScanFiles(storageDir, defaultSource, sessionOverrides)...)
 	}
-	if countStoredFullReportRows(opts.FullReportStore, defaultSource, "full_report_entries") > 0 {
-		return result, nil
+	if len(files) == 0 {
+		return &ParseResult{fullReportStored: true, fullReportSource: defaultSource}, nil
 	}
-
-	storageDir := filepath.Join(baseDir, "storage", "message")
-	if !fileExists(storageDir) {
-		return result, nil
-	}
-	legacyFiles := openCodeLegacyMessageScanFiles(storageDir, defaultSource, sessionOverrides)
-	if len(legacyFiles) == 0 {
-		return result, nil
-	}
-	return parseSourceFilesToFullReportStore(defaultSource, legacyFiles, opts)
+	return parseSourceFilesToFullReportStore(defaultSource, files, opts)
 }
 
 func openCodeLegacyMessageScanFiles(storageDir, defaultSource string, sessionOverrides map[string]bool) []scanFile {
@@ -210,17 +218,6 @@ func parseOpenCodeDBWithSourceToSink(dbPath, defaultSource string, sessionOverri
 		return err
 	}
 	return nil
-}
-
-func countStoredFullReportRows(store *fullReportStore, source, table string) int {
-	if store == nil {
-		return 0
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	var count int
-	_ = store.db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE owner_source=?`, source).Scan(&count)
-	return count
 }
 
 func parseOpenCodeDBWithSource(dbPath, defaultSource string, sessionOverrides map[string]bool) ([]TokenEntry, []SessionEvent) {
@@ -1509,19 +1506,20 @@ func openCodeTokenEntry(source string, tokens openCodeTokens, model, project str
 		source = openCodeSource
 	}
 	entry := TokenEntry{
-		Source:                source,
-		Model:                 model,
-		Project:               project,
-		Timestamp:             ts,
-		InputTokens:           max(0, tokens.Input) + max(0, tokens.Cache.Write),
-		OutputTokens:          max(0, tokens.Output),
-		CachedInputTokens:     max(0, tokens.Cache.Read),
-		ReasoningOutputTokens: max(0, tokens.Reasoning),
+		Source:                   source,
+		Model:                    model,
+		Project:                  project,
+		Timestamp:                ts,
+		InputTokens:              max(0, tokens.Input),
+		OutputTokens:             max(0, tokens.Output),
+		CachedInputTokens:        max(0, tokens.Cache.Read),
+		CacheCreationInputTokens: max(0, tokens.Cache.Write),
+		ReasoningOutputTokens:    max(0, tokens.Reasoning),
 	}
 	if messageID != "" {
 		entry.DedupKey = source + ":" + messageID
 	}
-	total := entry.InputTokens + entry.OutputTokens + entry.CachedInputTokens + entry.ReasoningOutputTokens
+	total := entry.InputTokens + entry.OutputTokens + entry.CachedInputTokens + entry.CacheCreationInputTokens + entry.ReasoningOutputTokens
 	return entry, total > 0
 }
 

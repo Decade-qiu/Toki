@@ -7,60 +7,89 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 )
 
 // hermes-agent records each session in the sessions table of a SQLite file at
-// ~/.hermes/state.db, with the individual messages in a messages table. The
-// sessions become token entries and the messages become session events, so
-// both map onto the existing TokenEntry and SessionEvent shapes.
+// ~/.hermes/state.db (or $HERMES_HOME/profiles/*/state.db), with the individual
+// messages in a messages table. The sessions become token entries and the
+// messages become session events, so both map onto the existing TokenEntry and
+// SessionEvent shapes.
 
-// defaultHermesAgentDBPaths returns candidate paths for the hermes-agent SQLite DB.
-func defaultHermesAgentDBPaths() []string {
-	home, _ := os.UserHomeDir()
-	return []string{
-		filepath.Join(home, ".hermes", "state.db"),
-	}
-}
-
-// resolveHermesAgentDB returns the first existing DB path, checking env vars first.
-// HERMES_STATE_DB is also honoured so an existing personal-automation setup
-// keeps working without a second configuration.
-func resolveHermesAgentDB() string {
+func resolveHermesAgentDBs() []string {
+	var paths []string
 	for _, env := range []string{"DECADE_COLLECTOR_HERMES_DB", "HERMES_STATE_DB"} {
-		if p := os.Getenv(env); p != "" {
-			if fileExists(p) {
-				return p
+		if raw := strings.TrimSpace(os.Getenv(env)); raw != "" {
+			for _, p := range parsePathList(raw, nil) {
+				if fileExists(p) {
+					paths = appendPathList(paths, p)
+				}
 			}
 		}
 	}
-	for _, p := range defaultHermesAgentDBPaths() {
-		if fileExists(p) {
-			return p
+	if len(paths) > 0 {
+		return paths
+	}
+	hermesHome := strings.TrimSpace(os.Getenv("HERMES_HOME"))
+	if hermesHome == "" {
+		home, _ := os.UserHomeDir()
+		if home != "" {
+			hermesHome = filepath.Join(home, ".hermes")
 		}
 	}
-	return ""
+	if hermesHome == "" {
+		return nil
+	}
+	if p := filepath.Join(hermesHome, "state.db"); fileExists(p) {
+		paths = appendPathList(paths, p)
+	}
+	if matches, err := filepath.Glob(filepath.Join(hermesHome, "profiles", "*", "state.db")); err == nil {
+		sort.Strings(matches)
+		for _, p := range matches {
+			if fileExists(p) {
+				paths = appendPathList(paths, p)
+			}
+		}
+	}
+	return paths
 }
 
 func ParseHermesAgentWithOptions(opts scanOptions) (*ParseResult, error) {
-	dbPath := resolveHermesAgentDB()
-	if dbPath == "" {
+	dbPaths := resolveHermesAgentDBs()
+	if len(dbPaths) == 0 {
 		return &ParseResult{}, nil
 	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		files := []scanFile{{
+	files := make([]scanFile, 0, len(dbPaths))
+	for _, p := range dbPaths {
+		dbPath := p
+		files = append(files, scanFile{
 			Path: dbPath,
+			CanReuse: func(state json.RawMessage) bool {
+				return string(state) == `"hermes-v2"` && standaloneSQLite(dbPath)
+			},
 			Parse: func() (*ParseResult, error) {
-				return parseHermesAgentDB(dbPath)
+				standalone := standaloneSQLite(dbPath)
+				res, err := parseHermesAgentDB(dbPath)
+				if err != nil {
+					return nil, err
+				}
+				if standalone && standaloneSQLite(dbPath) && res != nil {
+					res.CacheState = json.RawMessage(`"hermes-v2"`)
+				}
+				return res, nil
 			},
 			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
 				return nil, parseHermesAgentDBToSink(dbPath, sink)
 			},
-		}}
-		return parseSourceFilesToFullReportStore("hermes-agent", files, opts)
+		})
 	}
-
-	return parseHermesAgentDB(dbPath)
+	result, err := parseSourceFilesWithCache("hermes-agent", files, opts)
+	if result != nil {
+		result.Entries = dedupeTokenEntriesByKey(result.Entries)
+	}
+	return result, err
 }
 
 func parseHermesAgentDB(dbPath string) (*ParseResult, error) {
@@ -156,17 +185,19 @@ func readHermesAgentUsageWithEmit(db *sql.DB, emit func(TokenEntry) error) error
 		// double-count bug a different way.
 		_ = sessionID
 		if err := emit(TokenEntry{
-			Source:                "hermes-agent",
-			Model:                 model,
-			Project:               project,
-			Timestamp:             ts,
-			InputTokens:           input,
-			OutputTokens:          output,
-			CachedInputTokens:     cacheRead + cacheWrite,
-			ReasoningOutputTokens: reasoning,
+			Source:                   "hermes-agent",
+			Model:                    model,
+			Project:                  project,
+			Timestamp:                ts,
+			InputTokens:              max(0, input),
+			OutputTokens:             max(0, output),
+			CachedInputTokens:        max(0, cacheRead),
+			CacheCreationInputTokens: max(0, cacheWrite),
+			ReasoningOutputTokens:    max(0, reasoning),
 			DedupKey: contentDedupKey(
 				"hermes-agent", ts, model,
-				input, output, cacheRead+cacheWrite, reasoning,
+				max(0, input), max(0, output), max(0, cacheRead), max(0, reasoning),
+				formatInt(max(0, cacheWrite)),
 			),
 		}); err != nil {
 			return err

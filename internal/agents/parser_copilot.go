@@ -16,34 +16,66 @@ const defaultCopilotMaxFileKeys int64 = 100_000
 func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
 
-	// Check custom path first
+	// 1. OpenTelemetry file exporter logs (opt-in)
 	customPath := os.Getenv("COPILOT_OTEL_FILE_EXPORTER_PATH")
-	var files []string
-
+	var otelFiles []string
 	if customPath != "" && fileExists(customPath) {
-		files = append(files, customPath)
+		otelFiles = append(otelFiles, customPath)
 	}
-
-	otelDir := filepath.Join(home, ".copilot", "otel")
-	if fileExists(otelDir) {
-		dirFiles := findJsonlFiles(otelDir)
-		files = append(files, dirFiles...)
+	for _, root := range copilotHomes(home) {
+		otelDir := filepath.Join(root, "otel")
+		if fileExists(otelDir) {
+			otelFiles = append(otelFiles, findJsonlFiles(otelDir)...)
+		}
 	}
+	otelFiles = dedupeStrings(otelFiles)
 
-	if len(files) == 0 {
+	// 2. Native GitHub Copilot CLI session logs ($COPILOT_HOME/session-state/)
+	sessionStateFiles := copilotSessionStateFiles(home)
+
+	// 3. Opt-in VS Code GitHub Copilot Chat agent debug logs
+	vscodeDebugFiles := copilotVSCodeDebugLogFiles(home)
+
+	if len(otelFiles) == 0 && len(sessionStateFiles) == 0 && len(vscodeDebugFiles) == 0 {
 		return &ParseResult{}, nil
 	}
 
-	files = dedupeStrings(files)
-
-	var scanFiles []scanFile
-	for _, fp := range files {
+	scanFiles := make([]scanFile, 0, len(otelFiles)+len(sessionStateFiles)+len(vscodeDebugFiles))
+	for _, fp := range sessionStateFiles {
 		path := fp
-		scanFiles = append(scanFiles, scanFile{Path: path, Parse: func() (*ParseResult, error) {
-			return parseCopilotFile(path)
-		}, ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-			return nil, parseCopilotFileToSinkContext(ctx, path, sink)
-		}})
+		scanFiles = append(scanFiles, scanFile{
+			Path: path,
+			Parse: func() (*ParseResult, error) {
+				return parseCopilotCLISessionFile(path)
+			},
+			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseCopilotCLISessionFileToSinkContext(ctx, path, sink)
+			},
+		})
+	}
+	for _, fp := range otelFiles {
+		path := fp
+		scanFiles = append(scanFiles, scanFile{
+			Path: path,
+			Parse: func() (*ParseResult, error) {
+				return parseCopilotFile(path)
+			},
+			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseCopilotFileToSinkContext(ctx, path, sink)
+			},
+		})
+	}
+	for _, fp := range vscodeDebugFiles {
+		path := fp
+		scanFiles = append(scanFiles, scanFile{
+			Path: path,
+			Parse: func() (*ParseResult, error) {
+				return parseCopilotVSCodeDebugLogFile(path)
+			},
+			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
+				return nil, parseCopilotVSCodeDebugLogFileToSinkContext(ctx, path, sink)
+			},
+		})
 	}
 
 	result, err := parseSourceFilesWithCache("copilot", scanFiles, opts)
@@ -294,30 +326,32 @@ type copilotTraceContext struct {
 }
 
 type copilotUsageCandidate struct {
-	source     copilotUsageSource
-	traceID    string
-	responseID string
-	model      string
-	sessionID  string
-	timestamp  time.Time
-	input      int64
-	output     int64
-	cacheRead  int64
-	reasoning  int64
-	dedupKey   string
+	source      copilotUsageSource
+	traceID     string
+	responseID  string
+	model       string
+	sessionID   string
+	timestamp   time.Time
+	input       int64
+	output      int64
+	cacheRead   int64
+	cacheCreate int64
+	reasoning   int64
+	dedupKey    string
 }
 
 func (c copilotUsageCandidate) toDecade() (TokenEntry, SessionEvent) {
 	entry := TokenEntry{
-		Source:                "copilot",
-		Model:                 c.model,
-		Project:               "unknown",
-		Timestamp:             c.timestamp,
-		InputTokens:           c.input,
-		OutputTokens:          c.output,
-		CachedInputTokens:     c.cacheRead,
-		ReasoningOutputTokens: c.reasoning,
-		DedupKey:              c.dedupKey,
+		Source:                   "copilot",
+		Model:                    c.model,
+		Project:                  "unknown",
+		Timestamp:                c.timestamp,
+		InputTokens:              c.input,
+		OutputTokens:             c.output,
+		CachedInputTokens:        c.cacheRead,
+		CacheCreationInputTokens: c.cacheCreate,
+		ReasoningOutputTokens:    c.reasoning,
+		DedupKey:                 c.dedupKey,
 	}
 	event := SessionEvent{
 		SessionID: c.sessionID,
@@ -352,20 +386,20 @@ func copilotCandidateFromRecord(record map[string]interface{}, index int, fallba
 	}
 
 	input := copilotAttrInt64First(attrs, "gen_ai.usage.input_tokens")
-	output := copilotAttrInt64First(attrs, "gen_ai.usage.output_tokens")
+	outputRaw := copilotAttrInt64First(attrs, "gen_ai.usage.output_tokens")
 	cacheRead := copilotAttrInt64First(attrs, "gen_ai.usage.cache_read.input_tokens")
+	cacheCreate := copilotAttrInt64First(attrs, "gen_ai.usage.cache_creation.input_tokens", "gen_ai.usage.cache_write.input_tokens")
 	reasoning := copilotAttrInt64First(attrs, "gen_ai.usage.reasoning.output_tokens", "gen_ai.usage.reasoning_tokens")
 
-	// OTel reports input_tokens inclusive of cache reads. Normalize only the
-	// cached-read portion out of input; Decade has no separate cache-write field.
-	normalizedInput := input - minNonNegative(input, cacheRead)
-	if normalizedInput < 0 {
-		normalizedInput = 0
-	}
-	output = max(0, output)
-	cacheRead = max(0, cacheRead)
-	reasoning = max(0, reasoning)
-	if normalizedInput+output+cacheRead+reasoning == 0 {
+	// OTel GenAI Semantic Conventions report input_tokens inclusive of cache
+	// reads/writes and output_tokens inclusive of reasoning tokens. Separate
+	// them so TotalTokens never double-counts cached or reasoning tokens.
+	cacheRead = minNonNegative(input, cacheRead)
+	cacheCreate = minNonNegative(max(0, input-cacheRead), cacheCreate)
+	normalizedInput := max(0, input-cacheRead-cacheCreate)
+	reasoning = minNonNegative(outputRaw, reasoning)
+	output := max(0, outputRaw-reasoning)
+	if normalizedInput+output+cacheRead+cacheCreate+reasoning == 0 {
 		return copilotUsageCandidate{}, false
 	}
 
@@ -399,17 +433,18 @@ func copilotCandidateFromRecord(record map[string]interface{}, index int, fallba
 	responseID := strings.TrimSpace(copilotAttrString(attrs, "gen_ai.response.id"))
 
 	return copilotUsageCandidate{
-		source:     source,
-		traceID:    traceID,
-		responseID: responseID,
-		model:      model,
-		sessionID:  sessionID,
-		timestamp:  ts,
-		input:      normalizedInput,
-		output:     output,
-		cacheRead:  cacheRead,
-		reasoning:  reasoning,
-		dedupKey:   copilotDedupKey(source, record, attrs, traceID, sessionID, ts, index),
+		source:      source,
+		traceID:     traceID,
+		responseID:  responseID,
+		model:       model,
+		sessionID:   sessionID,
+		timestamp:   ts,
+		input:       normalizedInput,
+		output:      output,
+		cacheRead:   cacheRead,
+		cacheCreate: cacheCreate,
+		reasoning:   reasoning,
+		dedupKey:    copilotDedupKey(source, record, attrs, traceID, responseID, sessionID, ts, index),
 	}, true
 }
 
@@ -540,7 +575,13 @@ func copilotCandidateResponses(candidates []copilotUsageCandidate, source copilo
 	return out
 }
 
-func copilotDedupKey(source copilotUsageSource, record map[string]interface{}, attrs map[string]interface{}, traceID, sessionID string, ts time.Time, index int) string {
+func copilotDedupKey(source copilotUsageSource, record map[string]interface{}, attrs map[string]interface{}, traceID, responseID, sessionID string, ts time.Time, index int) string {
+	// Prefer provider response ID when present so records mirrored in both
+	// Copilot CLI session-state (apiCallId) and OTel (gen_ai.response.id)
+	// collapse to a single entry.
+	if responseID != "" && (source == copilotSourceChatSpan || source == copilotSourceInferenceLog) {
+		return "copilot:resp:" + responseID
+	}
 	spanID := copilotSpanID(record)
 	tsPart := ts.UTC().Format(time.RFC3339Nano)
 

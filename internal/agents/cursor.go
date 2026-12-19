@@ -1076,6 +1076,17 @@ func cursorEntryFromCSVRow(row []string, indexes cursorCSVColumnIndexes) (TokenE
 		return TokenEntry{}, false
 	}
 
+	kindHint := ""
+	if indexes.kindIdx >= 0 {
+		kindHint = strings.ToLower(strings.TrimSpace(safeIdx(row, indexes.kindIdx)))
+		// Skip failed/aborted rows that Cursor explicitly marks as uncharged.
+		if strings.Contains(kindHint, "not charged") ||
+			strings.HasPrefix(kindHint, "errored") ||
+			strings.HasPrefix(kindHint, "aborted") {
+			return TokenEntry{}, false
+		}
+	}
+
 	inputCacheWrite := csvInt(safeIdx(row, indexes.inputCacheWriteIdx))
 	inputNoCache := csvInt(safeIdx(row, indexes.inputNoCacheIdx))
 	cacheRead := csvInt(safeIdx(row, indexes.cacheReadIdx))
@@ -1085,9 +1096,8 @@ func cursorEntryFromCSVRow(row []string, indexes cursorCSVColumnIndexes) (TokenE
 	}
 
 	source := "cursor"
-	if indexes.kindIdx >= 0 {
-		kind := strings.ToLower(strings.TrimSpace(safeIdx(row, indexes.kindIdx)))
-		switch kind {
+	if kindHint != "" {
+		switch kindHint {
 		case "agent", "cloud agent":
 			source = "cursor-agent"
 		case "autocomplete", "tab":
@@ -1100,11 +1110,6 @@ func cursorEntryFromCSVRow(row []string, indexes cursorCSVColumnIndexes) (TokenE
 		costCents = parseCursorCost(safeIdx(row, indexes.costIdx))
 	}
 	_ = costCents // cost is tracked server-side via pricing service
-
-	kindHint := ""
-	if indexes.kindIdx >= 0 {
-		kindHint = strings.ToLower(strings.TrimSpace(safeIdx(row, indexes.kindIdx)))
-	}
 
 	return TokenEntry{
 		Source:                   source,
