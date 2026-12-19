@@ -26,12 +26,19 @@ All local usage parsers are compiled directly into `internal/agents` and run ins
 
 Toki monitors live or cached subscription tier, usage/remaining percentage, and reset windows for the following providers:
 
-- **Claude Code**: Read from the local statusline snapshot (no outbound network request).
+- **Claude Code**: Queries `api.anthropic.com/api/oauth/usage` using local OAuth credentials (`$CLAUDE_CONFIG_DIR/.credentials.json`, `~/.claude/.credentials.json`, or manual Settings token; no macOS Keychain lookup), falling back to the local statusline snapshot.
 - **Codex**: Queried from `chatgpt.com` using local OAuth credentials.
-- **Cursor**: Queried from `cursor.com` / `www.cursor.com` using local Cursor session credentials.
-- **Grok**: Queried from `cli-chat-proxy.grok.com` using local session credentials.
+- **Cursor**: Queried from `cursor.com` / `www.cursor.com` using manual Settings credentials (token or cookie), `cursor-credentials.json`, plaintext Cursor Desktop `state.vscdb` (read-only, normalized to `userId::jwt`; encrypted Cursor 3.x blobs are skipped without Keychain access), or `~/.config/cursor/auth.json`.
+- **Grok**: Queried from `cli-chat-proxy.grok.com` using manual Settings credentials or `~/.grok/auth.json`.
 - **AntiGravity**: Queried over local loopback (`127.0.0.1`) using the local daemon's CSRF token.
 - **Kimi Code**: Queried from `api.kimi.com` (with token refresh via `auth.kimi.com`).
+- **GitHub Copilot**: Queried from `api.github.com/copilot_internal/user` using manual Settings token, env vars, `~/.config/github-copilot/{apps,hosts}.json`, `~/.copilot/config.json`, or `gh auth token`.
+- **Windsurf** (beta): Queried over local loopback (`127.0.0.1`) via `LanguageServerService/GetUserStatus` using auto-discovered or manually entered loopback URL, CSRF token, and optional Windsurf `state.vscdb` API key.
+- **Zed** (beta): Queried from `cloud.zed.dev` (`/frontend/billing/usage` with session cookie and `/client/users/me` with client token or cookie; no macOS Keychain lookup).
+- **OpenRouter**: Queried from `openrouter.ai` (`/api/v1/credits` for management keys, falling back to `/api/v1/key` for standard keys).
+- **Z.ai**: Queried from `api.z.ai` or `open.bigmodel.cn` (`/api/monitor/usage/quota/limit`), supporting optional CN team `organization` and `project` headers.
+- **Trae** (beta): Queried from `api.trae.cn`, `api-sg-central.trae.ai`, `api-us-east.trae.ai`, or `console.enterprise.trae.cn` using manual token or Trae Desktop `storage.json`.
+- **WorkBuddy** (beta): Queried from `www.codebuddy.cn`, `copilot.tencent.com`, `www.workbuddy.cn`, or `www.codebuddy.ai` using manual token/cookie, env vars, or local WorkBuddy / CodeBuddy `.info` files.
 
 ## Counting & Aggregation Semantics
 

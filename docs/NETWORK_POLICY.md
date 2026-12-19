@@ -27,15 +27,23 @@ For security, PAC (Proxy Auto-Config) script evaluation is intentionally disable
 
 | Provider | Allowed Host(s) | Purpose | Credentials Sent |
 |---|---|---|---|
+| **Claude Code** | `api.anthropic.com` | Fetch OAuth subscription quota (falls back to local statusline snapshot) | Claude OAuth Token |
 | **Codex** | `chatgpt.com` | Fetch subscription plan quota | Codex OAuth Token, Account ID |
 | **Cursor** | `cursor.com`, `www.cursor.com` | Fetch subscription quota and official Usage CSV | Cursor Session Token |
 | **Grok** | `cli-chat-proxy.grok.com` | Fetch monthly quota and plan tier | Grok Session Token |
 | **Kimi Code** | `api.kimi.com` | Fetch plan quota | Kimi OAuth Access Token |
 | **Kimi Code** | `auth.kimi.com` | Refresh expired OAuth token | Kimi OAuth Refresh Token |
 | **AntiGravity** | `127.0.0.1` | Query local agent daemon quota | Local loopback CSRF Token only |
+| **GitHub Copilot** | `api.github.com` | Fetch Copilot quota snapshots | GitHub / Copilot OAuth Token |
+| **Windsurf** | `127.0.0.1`, `localhost`, `::1` | Query local Windsurf language server quota | Local loopback CSRF Token only |
+| **Zed** | `cloud.zed.dev`, `zed.dev` | Fetch Zed plan and optional billing usage | Zed Client Token or Session Cookie |
+| **OpenRouter** | `openrouter.ai` | Fetch credits or API key limit | OpenRouter Management / API Key |
+| **Z.ai** | `api.z.ai`, `open.bigmodel.cn` | Fetch Coding Plan quota limits | Z.ai / BigModel API Key, optional Org/Project headers |
+| **Trae** | `api.trae.cn`, `api-sg-central.trae.ai`, `api-us-east.trae.ai`, `console.enterprise.trae.cn` | Fetch entitlement or enterprise quota | Trae Cloud-IDE-JWT Token |
+| **WorkBuddy** | `copilot.tencent.com`, `www.codebuddy.cn`, `www.workbuddy.cn`, `www.codebuddy.ai` | Fetch resource package / credit quota | WorkBuddy / CodeBuddy Bearer Token or Cookie |
 
-- **Claude Code** reads its local statusline snapshot on disk and makes **no** outbound network requests.
-- **Local usage parsing** (other than Cursor's official Usage CSV) reads local files only. Cursor credentials are read exclusively from Toki's own `cursor-credentials.json` or Cursor's official local login state—never from third-party analytics tools.
+- **User-supplied provider credentials** (API keys, tokens, cookies, custom auth headers, region, loopback overrides) are stored in `~/Library/Application Support/Decade/provider-credentials.json` (`0600`), excluded from `pre-native-v1` backups, and never written to `snapshot-cache.json` or `quota-cache.json`.
+- **Local usage parsing** (other than Cursor's official Usage CSV) reads local files only. Cursor credentials are read exclusively from Toki's own credential files, Cursor Desktop's local `state.vscdb`, or Cursor Agent's official `~/.config/cursor/auth.json`—never from third-party analytics tools.
 
 ## Optional Per-App Proxy Management
 
