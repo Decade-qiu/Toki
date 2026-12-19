@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "DecadeGemini", platforms: [.macOS(.v13)],
-    products: [.library(name: "DecadeGemini", targets: ["DecadeGemini"])],
+    name: "TokiProxy", platforms: [.macOS(.v13)],
+    products: [.library(name: "TokiProxy", targets: ["TokiProxy"])],
     targets: [
-        .target(name: "DecadeGemini"),
-        .testTarget(name: "DecadeGeminiTests", dependencies: ["DecadeGemini"])
+        .target(name: "TokiProxy"),
+        .testTarget(name: "TokiProxyTests", dependencies: ["TokiProxy"])
     ])
 

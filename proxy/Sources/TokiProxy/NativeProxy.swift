@@ -9,18 +9,25 @@ public final class NativeProxy {
     private var started = false
     public var onChange: ((Status) -> Void)?
 
-    public init() {
-        example.socks = true
-        example.tun = false
-        example.handshakeMS = 2
-        example.envCheck = EnvironmentCheck(proxyBridgeOK: true, geminiAppOK: true, checkedAt: Date())
-        example.note("SOCKS5 · 127.0.0.1:7890", kind: .success)
-        example.note("Gemini · TCP 443")
+    private let integration: Integration
+
+    public convenience init() { self.init(integration: .shared) }
+    init(integration: Integration) { self.integration = integration }
+
+    static var requested: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return CommandLine.arguments.contains("--start") || env["TOKI_PROXY_START"] == "1" || env["DECADE_GEMINI_START"] == "1"
+    }
+
+    public func bootIfNeeded() {
+        let model = integration.model
+        model.load()
+        if Self.requested || model.config.active.contains(where: \.follow) { boot() }
     }
 
     public var status: Status {
         guard started else { return .off }
-        let m = Integration.shared.model
+        let m = integration.model
         if m.needsAttention { return .warning }
         if m.phase.busy { return .busy }
         return m.phase == .running ? .running : .off
@@ -29,8 +36,8 @@ public final class NativeProxy {
     public func boot() {
         guard !started else { return }
         started = true
-        Integration.boot()
-        let model = Integration.shared.model
+        integration.boot()
+        let model = integration.model
         let previous = model.onChange
         model.onChange = { [weak self] in
             previous?()
@@ -41,47 +48,47 @@ public final class NativeProxy {
     }
 
     public func configure(theme: String, language: String, sample: Bool) {
-        let model = sample ? example : Integration.shared.model
+        let model = sample ? example : integration.model
         let palette = ProxyVisualTheme.resolve(theme)
         if model.visualTheme != palette { model.visualTheme = palette }
         if model.language != language { model.language = language }
     }
 
-    public func show(_ tab: ProxyTab = .overview, sample: Bool) {
+    public func show(_ tab: ProxyTab = .apps, sample: Bool) {
         if sample {
             example.selectedTab = tab
             return
         }
         boot()
-        let model = Integration.shared.model
-        Integration.shared.nativePageVisible = true
+        let model = integration.model
+        integration.nativePageVisible = true
         model.selectedTab = tab
         model.inspect()
-        model.probe()
-        if tab == .config { model.checkEnvironment() }
+        if !model.environment.checked { model.checkEngine() }
     }
 
     public func resume() {
-        guard started, !Integration.shared.nativePageVisible else { return }
-        show(Integration.shared.model.selectedTab, sample: false)
+        guard started, !integration.nativePageVisible else { return }
+        show(integration.model.selectedTab, sample: false)
     }
 
     public func hide() {
-        if started { Integration.shared.nativePageVisible = false }
+        if started { integration.nativePageVisible = false }
     }
 
     public func view(sample: Bool, back: @escaping () -> Void) -> some View {
-        Panel(m: sample ? example : Integration.shared.model, back: back)
+        Panel(m: sample ? example : integration.model, back: back)
     }
 
-    public var enabled: Bool { started && Integration.shared.model.enabled }
+    public var enabled: Bool { started && integration.model.enabled }
 
     public func toggle() {
         boot()
-        Integration.toggleProxy()
+        let model = integration.model
+        if model.enabled { model.stop() } else { model.start() }
     }
 
     public func shutdown() {
-        if started { Integration.shutdown() }
+        if started { integration.shutdown() }
     }
 }

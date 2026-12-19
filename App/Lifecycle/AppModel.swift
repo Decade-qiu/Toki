@@ -2,7 +2,7 @@ import SwiftUI
 import ServiceManagement
 import TokiCore
 import TokiData
-import DecadeGemini
+import TokiProxy
 
 enum Page { case overview, insights, settings, proxy }
 
@@ -134,20 +134,20 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func navigate(_ next: Page, tab: ProxyTab = .overview) {
+    func navigate(_ next: Page, tab: ProxyTab = .apps) {
         if next == .settings || next == .proxy {
             if history.last == next { history.removeLast() }
             else if page != next { history.append(page) }
         } else { history.removeAll() }
         if page == .proxy { proxy.hide() }
         page = next
-        if next == .proxy { proxy.show(tab, sample: sample) }
+        if next == .proxy { proxy.show(tab, sample: !live) }
     }
 
     func back() {
         if page == .proxy { proxy.hide() }
         page = history.popLast() ?? .overview
-        if page == .proxy && !sample { proxy.resume() }
+        if page == .proxy && live { proxy.resume() }
     }
 
     func change(_ edit: (inout Preferences) -> Void) {
@@ -173,7 +173,7 @@ final class AppModel: ObservableObject {
     private func apply(_ preferences: Preferences) {
         settings = preferences
         if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
-        proxy.configure(theme: theme.rawValue, language: language, sample: sample)
+        proxy.configure(theme: theme.rawValue, language: language, sample: !live)
         let seconds = sample || testing ? 0 : settings.refreshSeconds ?? 300
         if scheduled != seconds {
             scheduled = seconds
@@ -215,9 +215,7 @@ final class AppModel: ObservableObject {
             guard !Task.isCancelled, !started else { return }
             started = true
             if live {
-                if defaults.bool(forKey: "GeminiProxy.follow") ||
-                    CommandLine.arguments.contains("--start") ||
-                    ProcessInfo.processInfo.environment["DECADE_GEMINI_START"] == "1" { proxy.boot() }
+                proxy.bootIfNeeded()
                 if CommandLine.arguments.contains("--refresh") { refresh() }
                 else { refreshIfStale() }
             }

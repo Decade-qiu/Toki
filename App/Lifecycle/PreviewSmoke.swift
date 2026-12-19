@@ -126,10 +126,33 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                   model.settings.used else { throw Failure.settings }
             model.navigate(.proxy)
             try await capture("proxy" + suffix)
-            model.navigate(.proxy, tab: .config)
+            model.navigate(.proxy, tab: .endpoints)
+            try await capture("proxy-endpoints" + suffix)
+            model.navigate(.proxy, tab: .settings)
             try await capture("proxy-config" + suffix)
-            model.navigate(.proxy, tab: .logs)
+            model.navigate(.proxy, tab: .activity)
             try await capture("proxy-logs" + suffix)
+            if !dark {
+                let themes = ["default", "cobalt", "amber", "iris", "rose", "forest", "nord", "graphite"]
+                for mode in ["dark", "light"] {
+                    for theme in themes {
+                        model.change { $0.visualTheme = theme; $0.theme = mode }
+                        model.navigate(.proxy, tab: .apps)
+                        try await capture("proxy-\(theme)-\(mode)")
+                    }
+                }
+                let languages = ["ja", "ko", "es", "fr", "de", "pt", "ru", "it", "zh-hant"]
+                for (i, language) in languages.enumerated() {
+                    model.change {
+                        $0.language = language
+                        $0.visualTheme = themes[i % themes.count]
+                        $0.theme = i.isMultiple(of: 2) ? "dark" : "light"
+                    }
+                    model.navigate(.proxy, tab: [.apps, .endpoints, .settings, .activity][i % 4])
+                    try await capture("proxy-" + language)
+                }
+                model.change { $0.language = "zh"; $0.theme = "light"; $0.visualTheme = "cobalt" }
+            }
             window.cancelOperation(nil)
             guard model.page == .settings else { throw Failure.navigation }
             model.back()
@@ -179,6 +202,9 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         func capture(_ name: String) async throws {
             try await Task.sleep(for: .milliseconds(250))
             view.layoutSubtreeIfNeeded()
+            if name.hasPrefix("proxy"), view.bounds.size != NSSize(width: 372, height: 600) {
+                throw Failure.layout
+            }
             guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.image }
             view.cacheDisplay(in: view.bounds, to: bitmap)
             guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Failure.image }
@@ -186,8 +212,18 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         }
     }
 
+    // Include the global press before the status item's mouse-up, which
+    // performClick alone skips. Check that the next click can reopen it.
+    guard let anchor = button.window?.frame, let controller = status.panel else { throw Failure.statusItem }
+    let center = NSPoint(x: anchor.midX, y: anchor.midY)
+    controller.globalMouseDown(at: center)
+    guard controller.isVisible else { throw Failure.dismissal }
     button.performClick(nil)
-    guard status.panel?.isVisible == false else { throw Failure.dismissal }
+    guard !controller.isVisible else { throw Failure.dismissal }
+    button.performClick(nil)
+    guard controller.isVisible else { throw Failure.dismissal }
+    controller.globalMouseDown(at: NSPoint(x: anchor.minX - 20, y: anchor.midY))
+    guard !controller.isVisible else { throw Failure.dismissal }
     status.show()
     window.cancelOperation(nil)
     guard status.panel?.isVisible == false else { throw Failure.dismissal }

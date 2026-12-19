@@ -136,7 +136,7 @@
 		700000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000001, 600000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		700000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000003, 600000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		800000000000000000000006 = {isa = XCLocalSwiftPackageReference; relativePath = proxy; };
-		800000000000000000000007 = {isa = XCSwiftPackageProductDependency; productName = DecadeGemini; };
+		800000000000000000000007 = {isa = XCSwiftPackageProductDependency; productName = TokiProxy; };
 		800000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/TokiKit; };
 		800000000000000000000002 = {isa = XCSwiftPackageProductDependency; productName = TokiCore; };
 		800000000000000000000003 = {isa = XCSwiftPackageProductDependency; productName = TokiData; };

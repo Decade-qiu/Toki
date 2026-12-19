@@ -1,0 +1,278 @@
+import Foundation
+import XCTest
+@testable import TokiProxy
+
+final class CoreTests: XCTestCase {
+    func testForwardSessionOnlyCountsWhileRunning() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        var session = ForwardSession()
+        session.record(at: start)
+        XCTAssertEqual(session.count, 0)
+        XCTAssertEqual(session.duration(at: start), "—")
+        session = ForwardSession(started: start)
+        session.record(at: start.addingTimeInterval(42))
+        session.finish(at: start.addingTimeInterval(3661))
+        session.record(at: start.addingTimeInterval(4000))
+        XCTAssertEqual(session.count, 1)
+        XCTAssertEqual(session.latest, start.addingTimeInterval(42))
+        XCTAssertEqual(session.duration(at: start.addingTimeInterval(5000)), "01:01:01")
+        session = ForwardSession(started: start)
+        XCTAssertNil(session.latest)
+        XCTAssertEqual(session.count, 0)
+    }
+
+    func testVisualThemeCatalogResolvesAllBuiltInThemes() {
+        let expected = ["default", "cobalt", "amber", "iris", "rose", "forest", "nord", "graphite"]
+        XCTAssertEqual(ProxyVisualTheme.allCases.map(\.rawValue), expected)
+        for name in expected {
+            let resolved = ProxyVisualTheme.resolve(name)
+            XCTAssertEqual(resolved.rawValue, name)
+            _ = resolved.palette(dark: true)
+            _ = resolved.palette(dark: false)
+        }
+        XCTAssertEqual(ProxyVisualTheme.resolve("unknown-theme"), .default)
+        XCTAssertEqual(ProxyVisualTheme.resolve(nil), .default)
+    }
+
+    @MainActor
+    func testSampleTabSelection() {
+        let proxy = NativeProxy()
+        for tab in ProxyTab.allCases {
+            proxy.show(tab, sample: true)
+            XCTAssertEqual(proxy.status, .off)
+            XCTAssertFalse(proxy.enabled)
+            proxy.hide()
+        }
+    }
+
+    @MainActor
+    func testSampleIsInert() async {
+        let model = Model(simulated: true)
+        model.checkEngine()
+        model.inspect()
+        model.probe(model.config.endpoints, user: true)
+        model.start()
+        XCTAssertFalse(model.enabled)
+        XCTAssertFalse(model.inspecting)
+        XCTAssertTrue(model.probing.isEmpty)
+        XCTAssertNil(model.child)
+        XCTAssertThrowsError(try model.save(.init()))
+        model.language = "zh-hant"
+        XCTAssertEqual(model.t("Apps", "应用"), "應用")
+        XCTAssertEqual(ProxyLabels.localize("Settings", language: "ko"), "설정")
+        XCTAssertEqual(ProxyLabels.localize("Settings", language: "ja"), "設定")
+    }
+
+    func configuration() -> ProxyConfiguration {
+        var config = ProxyConfiguration()
+        let a = Endpoint(id: UUID(uuidString: "BCBD0411-70A7-43AF-AEFE-93FBF95799BA")!, name: "A", host: "127.0.0.1", port: 1080)
+        let b = Endpoint(id: UUID(uuidString: "F4C8FD34-D454-446C-85D1-EC2499E1AE4B")!, name: "B", kind: .http, host: "proxy.example.org", port: 8080)
+        config.put(a, preferred: true)
+        config.put(b, preferred: false)
+        config.applications = [
+            .init(bundleID: "org.test.app0", name: "Test App", executable: "Test App", path: "/A.app", endpointID: a.id,
+                  rules: [.init(ports: "80,443,8000-8100"), .init(enabled: false, ports: "22")]),
+            .init(bundleID: "org.test.app1", name: "Example", executable: "Example", path: "/B.app", endpointID: b.id,
+                  rules: [.init(ports: "*")]),
+            .init(bundleID: "org.test.app2", name: "Third", executable: "Third", path: "/C.app", endpointID: b.id,
+                  rules: [.init(ports: "443", hosts: "192.0.2.4,192.0.2.6", endpointID: a.id)])
+        ]
+        return config
+    }
+
+    func testDynamicProfile() throws {
+        var config = configuration()
+        let profile = try Profile(config)
+        let data = try profile.data(credentials: Keychain())
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "Fixtures/MultipleApps.pbprofile")
+        let expected = try JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? NSDictionary
+        XCTAssertEqual(json as NSDictionary, expected)
+        let rules = try XCTUnwrap(json["proxyRules"] as? [[String: Any]])
+        XCTAssertEqual(rules.count, 3)
+        XCTAssertEqual(rules[2]["targetHosts"] as? String, "192.0.2.4;192.0.2.6")
+        XCTAssertEqual(rules[2]["action"] as? String, config.endpoints[0].id.uuidString)
+        XCTAssertEqual(json["dnsEnabled"] as? Bool, false)
+        XCTAssertTrue(rules.allSatisfy { $0["includeLocalhost"] as? Bool == false })
+        XCTAssertTrue(rules.allSatisfy { $0["protocol"] as? String == "TCP" })
+        XCTAssertEqual((json["proxyConfigs"] as? [[String: Any]])?.count, 2)
+        config.endpoints[0].name = "New display name"
+        XCTAssertTrue(try profile.sameRouting(as: Profile(config)))
+        config.applications[1].enabled = false
+        XCTAssertEqual(try Profile(config).endpoints.count, 1)
+        XCTAssertThrowsError(try config.remove(config.endpoints[1].id))
+        config.applications.removeAll()
+        XCTAssertThrowsError(try Profile(config))
+        try config.remove(config.endpoints[0].id)
+        XCTAssertEqual(config.defaultEndpointID, config.endpoints[0].id)
+    }
+
+    func testActivationValidatesCountsAndDNS() throws {
+        let p = try Profile(configuration())
+        var state = Activation()
+        state.receive(.ready)
+        XCTAssertFalse(state.ready)
+        XCTAssertEqual(p.parse("Profile \"Toki\": 2 proxies, 1 rules applied"), .failure(.bridge))
+        XCTAssertEqual(p.parse("DNS proxy: on"), .failure(.bridge))
+        state.receive(try XCTUnwrap(p.parse("DNS proxy: off (host name rules and send hostname do not work)")))
+        state.receive(try XCTUnwrap(p.parse("Profile \"Toki\": 2 proxies, 3 rules applied")))
+        state.receive(try XCTUnwrap(p.parse("Redirecting traffic. Press Ctrl+C to stop.")))
+        XCTAssertTrue(state.ready)
+        state.receive(.stopped)
+        state.receive(.ready)
+        XCTAssertFalse(state.ready)
+        XCTAssertEqual(p.parse("ERROR: app is running"), .failure(.conflict))
+    }
+
+    func testDynamicScope() throws {
+        let p = try Profile(configuration())
+        let line = "[15:25:46] TCP Test App -> 192.0.2.4:8002 via SOCKS5 127.0.0.1:1080"
+        XCTAssertEqual(p.parse(line), .forwarded("org.test.app0"))
+        XCTAssertEqual(p.parse("[14] TCP org.test.app1 -> 2001:db8::1:81 via HTTP proxy.example.org:8080"), .forwarded("org.test.app1"))
+        XCTAssertEqual(p.parse("[14] TCP Third -> 192.0.2.5:443 via SOCKS5 127.0.0.1:1080"), .failure(.scope))
+        for (from, to) in [("Test App", "Browser"), ("8002", "22"), ("TCP", "UDP"), ("1080", "7890"),
+                           ("192.0.2.4", "127.0.0.1"), ("SOCKS5", "HTTP")] {
+            XCTAssertEqual(p.parse(line.replacingOccurrences(of: from, with: to)), .failure(.scope))
+        }
+        XCTAssertNil(p.parse("[14] TCP Other -> example.org:443 via Direct (no rule)"))
+    }
+
+    func testRejectUnsafeOrAmbiguousRules() {
+        for ports in ["", "0", "-1", "22,", "*,443", "65536", "3-1", "4--5"] {
+            XCTAssertThrowsError(try ForwardRule(ports: ports).ranges())
+        }
+        for host in ["", "0.0.0.300", "http://host", "*", "host:333", "example.org/path", "a\r\nb"] {
+            XCTAssertFalse(Endpoint.validHost(host), host)
+        }
+        XCTAssertTrue(Endpoint.validHost("::1"))
+        var c = configuration()
+        c.applications[0].rules.append(.init(ports: "8080"))
+        XCTAssertThrowsError(try c.validate())
+        c.applications[0].rules.removeLast()
+        c.applications[0].bundleID = "org.test;*"
+        XCTAssertThrowsError(try c.validate())
+        c = configuration()
+        c.applications[0].rules[0].hosts = "example.org"
+        XCTAssertThrowsError(try c.validate())
+        c = configuration()
+        c.applications[0].rules[0].endpointID = UUID()
+        XCTAssertThrowsError(try c.validate())
+    }
+
+    func testSystemProxyImport() {
+        let nodes = SystemProxy.endpoints([
+            "HTTPEnable": 1, "HTTPProxy": "proxy.example.com", "HTTPPort": 80,
+            "HTTPSEnable": 1, "HTTPSProxy": "proxy.example.com", "HTTPSPort": 80,
+            "SOCKSEnable": 1, "SOCKSProxy": "::1", "SOCKSPort": 1081,
+            "ProxyAutoConfigEnable": 1, "ProxyAutoConfigURLString": "https://example.org/proxy.pac"
+        ])
+        XCTAssertEqual(nodes.map(\.address), ["[::1]:1081", "proxy.example.com:80"])
+        XCTAssertEqual(nodes.map(\.kind), [.socks5, .http])
+        XCTAssertTrue(SystemProxy.endpoints(["HTTPEnable": 0, "HTTPProxy": "localhost", "HTTPPort": 3128]).isEmpty)
+    }
+
+    func testFreshInstallAndExplicitLegacyOptOut() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let dir = FileManager.default.temporaryDirectory.appending(path: name)
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), defaults: defaults)
+        XCTAssertEqual(try store.load(), ProxyConfiguration())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
+        defaults.set(false, forKey: "GeminiProxy.follow")
+        let migrated = try store.load()
+        XCTAssertEqual(migrated.active.count, 1)
+        XCTAssertEqual(migrated.active.first?.follow, false)
+        XCTAssertEqual(migrated.active.first?.rules.first?.ports, "443")
+        XCTAssertEqual(migrated.used.first?.address, "127.0.0.1:7890")
+        XCTAssertNil(defaults.object(forKey: "GeminiProxy.follow"))
+        XCTAssertEqual(try store.load(), migrated)
+    }
+
+    func testMigrationAndNoSilentOverwrite() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let dir = FileManager.default.temporaryDirectory.appending(path: name)
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), defaults: defaults)
+        XCTAssertTrue(try store.load().applications.isEmpty)
+        defaults.set(true, forKey: "GeminiProxy.follow")
+        var config = try store.load()
+        XCTAssertEqual(config.applications.first?.bundleID, "com.google.GeminiMacOS")
+        XCTAssertEqual(config.applications.first?.follow, true)
+        XCTAssertEqual(config.applications.first?.expectedTeam, "EQHXZ8M8AV")
+        let attributes = try FileManager.default.attributesOfItem(atPath: store.file.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(config.endpoints.first?.port, 7890)
+        XCTAssertNil(defaults.object(forKey: "GeminiProxy.follow"))
+        config.applications.removeAll()
+        try store.save(config)
+        XCTAssertEqual(try store.load(), config)
+        try Data("broken".utf8).write(to: store.file)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(try String(contentsOf: store.file), "broken")
+    }
+
+    final class MemoryCredentials: Credentials {
+        var secrets = [UUID: String]()
+        func read(_ id: UUID) throws -> String { try XCTUnwrap(secrets[id]) }
+        func add(_ password: String, id: UUID) throws { secrets[id] = password }
+        func delete(_ id: UUID) { secrets[id] = nil }
+    }
+
+    func testCredentialsAndWriteRollback() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let secrets = MemoryCredentials()
+        var store = ConfigurationStore(file: dir.appending(path: "proxy.json"), credentials: secrets)
+        var config = configuration()
+        let key = UUID()
+        config.endpoints[0].credentialID = key
+        config.endpoints[0].username = "user"
+        try store.save(config, newSecret: (key, "fake-secret"))
+        XCTAssertFalse(try String(contentsOf: store.file).contains("fake-secret"))
+        XCTAssertTrue(try String(decoding: Profile(config).data(credentials: secrets), as: UTF8.self).contains("fake-secret"))
+        try store.save(.init(), replacing: config)
+        XCTAssertTrue(secrets.secrets.isEmpty)
+        store.file = store.file.appending(path: "impossible")
+        XCTAssertThrowsError(try store.save(config, newSecret: (key, "fake-secret")))
+        XCTAssertTrue(secrets.secrets.isEmpty)
+    }
+}
+
+extension CoreTests {
+    func testOptInHelpersAreScopedToExactExecutables() throws {
+        let helper = "Contents/Helpers/Example Agent"
+        var config = configuration()
+        let line = "[12:00:00] TCP Example Agent -> 192.0.2.4:443 via SOCKS5 127.0.0.1:1080"
+        XCTAssertEqual(try Profile(config).parse(line), .failure(.scope))
+        config.applications[0].helperPaths = [helper]
+        let profile = try Profile(config)
+        XCTAssertEqual(profile.routes[0].processes, "org.test.app0;/A.app/Contents/Helpers/Example Agent")
+        XCTAssertEqual(profile.parse(line), .forwarded("org.test.app0"))
+        for unsafe in ["*", "Contents/Helpers/*", "Contents/Helpers/../tool", "Contents/A;B", "/bin/tool"] {
+            config.applications[0].helperPaths = [unsafe]
+            XCTAssertThrowsError(try config.validate())
+        }
+    }
+
+    func testExtensionState() {
+        let target = "L4HJT32Z59 com.interceptsuite.ProxyBridge.extension (4.3.0/12) extension "
+        XCTAssertEqual(ExtensionState.parse("2 extension(s)\n" + target + "[activated enabled]"), .active)
+        XCTAssertEqual(ExtensionState.parse(target + "[activated waiting for user]"), .approval)
+        XCTAssertEqual(ExtensionState.parse(target + "[terminated disabled]"), .inactive)
+        XCTAssertEqual(ExtensionState.parse("0 extension(s)"), .missing)
+        XCTAssertEqual(ExtensionState.parse("unavailable"), .unknown)
+    }
+
+    func testProxyLanguages() {
+        for (key, row) in ProxyLabels.labels {
+            XCTAssertEqual(row.count, ProxyLabels.languages.count, key)
+            XCTAssertFalse(row.contains(where: \.isEmpty), key)
+        }
+        for lang in ProxyLabels.languages {
+            XCTAssertNotEqual(ProxyLabels.localize("Settings", language: lang), "Settings")
+        }
+    }
+}

@@ -93,7 +93,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         let window = panel ?? makePanel()
         panel = window
         position()
-        if model.page == .proxy && !model.sample { model.proxy.resume() }
+        if model.page == .proxy && model.live { model.proxy.resume() }
         window.orderFrontRegardless()
         // A nonactivating panel can present before AppKit negotiates key
         // status with the foreground app. Submit the live view first.
@@ -108,9 +108,20 @@ final class PanelController: NSObject, NSWindowDelegate {
         if monitor == nil && !pinned {
             monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] _ in
-                MainActor.assumeIsolated { self?.hide() }
+                MainActor.assumeIsolated { self?.globalMouseDown(at: NSEvent.mouseLocation) }
             }
         }
+    }
+
+    // macOS can deliver a status item press to the global monitor before the
+    // button's mouse-up action. Only the button should toggle the panel.
+    func globalMouseDown(at point: NSPoint) {
+        guard !pinned, !isStatusItem(at: point) else { return }
+        hide()
+    }
+
+    private func isStatusItem(at point: NSPoint) -> Bool {
+        anchor?.window?.frame.contains(point) == true
     }
 
     func syncMode() {
@@ -194,11 +205,10 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         // Native menus and child popovers can take key focus temporarily.
-        guard let previous = notification.object as? NSPanel else { return }
+        guard let previous = notification.object as? NSPanel, !isStatusItem(at: NSEvent.mouseLocation) else { return }
         Task { [weak self, weak previous] in
             guard let self, !pinned, isVisible, previous === panel,
-                  panel?.isKeyWindow == false, NSApp.keyWindow == nil,
-                  anchor?.window?.frame.contains(NSEvent.mouseLocation) != true else { return }
+                  panel?.isKeyWindow == false, NSApp.keyWindow == nil else { return }
             hide()
         }
     }

@@ -1,0 +1,51 @@
+{
+  "dnsEnabled": false,
+  "name": "Toki",
+  "proxyConfigs": [
+    {
+      "host": "127.0.0.1",
+      "id": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+      "name": "A",
+      "port": 1080,
+      "sendDomain": false,
+      "type": "socks5"
+    },
+    {
+      "host": "proxy.example.org",
+      "id": "F4C8FD34-D454-446C-85D1-EC2499E1AE4B",
+      "name": "B",
+      "port": 8080,
+      "sendDomain": false,
+      "type": "http"
+    }
+  ],
+  "proxyRules": [
+    {
+      "action": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+      "enabled": true,
+      "includeLocalhost": false,
+      "processNames": "org.test.app0",
+      "protocol": "TCP",
+      "targetHosts": "*",
+      "targetPorts": "80,443,8000-8100"
+    },
+    {
+      "action": "F4C8FD34-D454-446C-85D1-EC2499E1AE4B",
+      "enabled": true,
+      "includeLocalhost": false,
+      "processNames": "org.test.app1",
+      "protocol": "TCP",
+      "targetHosts": "*",
+      "targetPorts": "*"
+    },
+    {
+      "action": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+      "enabled": true,
+      "includeLocalhost": false,
+      "processNames": "org.test.app2",
+      "protocol": "TCP",
+      "targetHosts": "192.0.2.4;192.0.2.6",
+      "targetPorts": "443"
+    }
+  ]
+}

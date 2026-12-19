@@ -2,7 +2,7 @@ import SwiftUI
 import ServiceManagement
 import AppKit
 import TokiCore
-import DecadeGemini
+import TokiProxy
 
 struct SettingsPage: View {
     @ObservedObject var model: AppModel

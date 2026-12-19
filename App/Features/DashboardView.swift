@@ -10,7 +10,7 @@ struct DashboardView: View {
         let palette = model.theme.palette(dark: scheme == .dark)
         Group {
             switch model.page {
-            case .proxy: model.proxy.view(sample: model.sample, back: model.back)
+            case .proxy: model.proxy.view(sample: !model.live, back: model.back)
             case .settings: SettingsPage(model: model)
             default: dashboard
             }
