@@ -2,6 +2,13 @@ import AppKit
 import XCTest
 @testable import TokiProxy
 
+private extension Notice {
+    var connectionNumber: Int? {
+        guard case .connection(_, let number, _) = content else { return nil }
+        return number
+    }
+}
+
 final class SessionTests: XCTestCase {
     final class Fixture: BridgeSession {
         var running = false
@@ -9,6 +16,7 @@ final class SessionTests: XCTestCase {
         var stops = 0
         var waits = 0
         var open = Set<String>()
+        var endpointID: UUID?
         var event: ((BridgeEvent) -> Void)?
         var exit: ((Int32) -> Void)?
         var probe = ProbeResult.success(3)
@@ -24,11 +32,16 @@ final class SessionTests: XCTestCase {
             XCTAssertFalse(running)
             running = true
             launches += 1
+            endpointID = profile.endpoints.first?.id
             event = onEvent
             self.exit = exit
             onEvent(.dnsOff)
             onEvent(.rules)
             onEvent(.ready)
+        }
+        func forward(_ app: String?) {
+            event?(.forwarded(ForwardedConnection(appID: app, process: "Fixture Helper", host: "private.example.org",
+                                                  port: 443, proxyKind: .socks5, endpointID: endpointID)))
         }
         func stop() { stops += 1 }
         func awaitExit() { waits += 1 }
@@ -92,7 +105,7 @@ final class SessionTests: XCTestCase {
         controller.show(.activity, sample: false)
         controller.hide()
         XCTAssertFalse(integration.nativePageVisible)
-        fixture.event?(.forwarded("test.one"))
+        fixture.forward("test.one")
         XCTAssertEqual(model.session.count, 1)
         fixture.probe = .timeout
         integration.changed(Notification(name: NSWorkspace.didWakeNotification))
@@ -184,16 +197,52 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(fixture.launches, 0)
     }
 
+    @MainActor func testEveryForwardIsLoggedEvenBeforeTheTenthConnection() async throws {
+        let fixture = Fixture()
+        let model = try setupModel(fixture)
+        model.start()
+        try await settle(model)
+        for _ in 1...8 { fixture.forward("test.one") }
+        let events = model.events.filter { $0.matches(kind: .connection, app: "test.one") }
+        XCTAssertEqual(events.compactMap(\.connectionNumber), Array((1...8).reversed()))
+        XCTAssertEqual(events.first?.time, model.session.lastByApp["test.one"])
+        XCTAssertEqual(model.session.count, 8)
+        XCTAssertEqual(model.events.filter { $0.matches(kind: nil, app: "test.one") }.count, 9)
+
+        guard case .connection(let connection, _, let node) = events.first?.content else {
+            return XCTFail("Missing destination and route")
+        }
+        XCTAssertEqual(connection.destination, "private.example.org:443")
+        XCTAssertEqual(node, "Test")
+        for value in ["private.example.org", "Fixture Helper", "test.one", "Test"] {
+            XCTAssertFalse(model.diagnostics.contains(value))
+        }
+        model.events.removeAll()
+        fixture.forward("test.one")
+        XCTAssertEqual(model.events.count, 1)
+        XCTAssertEqual(model.events.first?.connectionNumber, 9)
+        fixture.forward(nil)
+        XCTAssertNil(model.events.first?.appID)
+        XCTAssertEqual(model.events.first?.connectionNumber, 10)
+        XCTAssertEqual(model.session.counts["test.one"], 9)
+
+        for _ in 1...81 { fixture.forward("test.one") }
+        XCTAssertEqual(model.events.count, 80)
+        XCTAssertEqual(model.events.first?.connectionNumber, 90)
+        XCTAssertEqual(model.events.last?.connectionNumber, 11)
+        XCTAssertEqual(model.session.count, 91)
+    }
+
     @MainActor func testTransientFailureDuringReloadAndAttribution() async throws {
         let fixture = Fixture()
         let model = try setupModel(fixture)
         model.start()
         try await settle(model)
-        fixture.event?(.forwarded("test.one"))
-        fixture.event?(.forwarded("test.two"))
-        fixture.event?(.forwarded("test.one"))
+        fixture.forward("test.one")
+        fixture.forward("test.two")
+        fixture.forward("test.one")
         XCTAssertEqual(model.session.counts, ["test.one": 2, "test.two": 1])
-        XCTAssertEqual(model.events.filter { $0.matches(kind: .connection, app: "test.one") }.count, 1)
+        XCTAssertEqual(model.events.filter { $0.matches(kind: .connection, app: "test.one") }.count, 2)
         XCTAssertNotNil(model.session.lastByApp["test.two"])
         XCTAssertEqual(model.session.summary(config: model.config, checks: model.checks),
                        "Proxy ready · endpoints [SOCKS5 3 ms] · total 3 · by app [2,1]")

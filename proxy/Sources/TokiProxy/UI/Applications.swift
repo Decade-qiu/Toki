@@ -45,7 +45,7 @@ extension Panel {
                         Spacer(minLength: 0)
                         Image(systemName: "arrow.left.arrow.right").foregroundStyle(tint)
                         Text(m.session.count.formatted()).monospacedDigit()
-                            .accessibilityLabel(t("Connections", "转发连接") + " \(m.session.count)")
+                            .accessibilityLabel(t("Total TCP connections", "累计转发连接数") + " \(m.session.count)")
                         Image(systemName: "clock").foregroundStyle(tint).padding(.leading, 6)
                         sessionTime
                         chevron.padding(.leading, 4)
@@ -144,7 +144,7 @@ extension Panel {
                     if m.phase == .running, app.enabled, let count = m.session.counts[app.id] {
                         Label(count.formatted(), systemImage: "arrow.left.arrow.right")
                             .font(.caption).monospacedDigit().foregroundStyle(p.accent)
-                            .help(t("Connections", "转发连接"))
+                            .help(t("Total TCP connections", "累计转发连接数"))
                     }
                     chevron
                 }.contentShape(Rectangle())

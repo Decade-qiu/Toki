@@ -5,9 +5,14 @@ enum EventKind: String, CaseIterable {
 }
 
 struct Notice: Identifiable {
+    enum Content {
+        case message(ProxyIssue)
+        case connection(ForwardedConnection, number: Int, endpointName: String?)
+    }
+
     let id = UUID()
     var time = Date()
-    let message: ProxyIssue
+    let content: Content
     var warning = false
     var kind: EventKind = .engine
     var appID: String?

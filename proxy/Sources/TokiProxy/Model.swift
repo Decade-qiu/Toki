@@ -79,10 +79,24 @@ struct ProxyRuntime {
         }
     }
 
+    static let eventLimit = 80
+
     func note(_ message: ProxyIssue, warning: Bool = false, kind: EventKind = .engine,
-              appID: String? = nil, endpointID: UUID? = nil) {
-        events.insert(Notice(message: message, warning: warning, kind: kind, appID: appID, endpointID: endpointID), at: 0)
-        events = Array(events.prefix(80))
+              appID: String? = nil, endpointID: UUID? = nil, at time: Date = Date()) {
+        appendEvent(Notice(time: time, content: .message(message), warning: warning, kind: kind, appID: appID, endpointID: endpointID))
+    }
+
+    private func appendEvent(_ event: Notice) {
+        events = [event] + events.prefix(Self.eventLimit - 1)
+    }
+
+    private func recordConnection(_ connection: ForwardedConnection, at time: Date) {
+        let id = connection.appID
+        session.record(at: time, appID: id)
+        let count = id.flatMap { session.counts[$0] } ?? session.count
+        let node = connection.endpointID.flatMap { config.endpoint($0)?.name }
+        appendEvent(Notice(time: time, content: .connection(connection, number: count, endpointName: node),
+                           kind: .connection, appID: id))
     }
 
     func save(_ updated: ProxyConfiguration, secret: (UUID, String)? = nil) throws {
@@ -255,13 +269,9 @@ struct ProxyRuntime {
             for id in Set(profile.routes.map(\.bundle)).sorted() {
                 note(.init("Rules applied", "规则已生效"), kind: .routing, appID: id)
             }
-        case .forwarded(let id):
+        case .forwarded(let connection):
             guard phase == .running else { return }
-            session.record(at: Date(), appID: id)
-            let count = id.flatMap { session.counts[$0] } ?? session.count
-            if count == 1 || count.isMultiple(of: 10) {
-                note(.init("Connections", "次转发", context: String(count)), kind: .connection, appID: id)
-            }
+            recordConnection(connection, at: Date())
         case .failure(let error): fail(error)
         default: break
         }
@@ -306,11 +316,11 @@ struct ProxyRuntime {
     }
 
     private func sample() {
-        let local = Endpoint(name: "Local SOCKS5", host: "127.0.0.1", port: 1080)
+        let local = Endpoint(name: "Local", host: "127.0.0.1", port: 1080)
         let office = Endpoint(name: "Office", kind: .http, host: "192.0.2.8", port: 8080)
         config.put(local, preferred: true)
         config.put(office, preferred: false)
-        for (i, name) in ["Gemini", "Claude", "Cursor", "Codex"].enumerated() {
+        for (i, name) in ["Gemini", "Claude", "Cursor", "ChatGPT"].enumerated() {
             config.applications.append(.init(bundleID: "sample.\(name)", name: name, executable: name,
                 path: "/Applications/\(name).app", endpointID: i == 1 ? office.id : local.id,
                 enabled: i < 3, rules: [ForwardRule(ports: i == 1 ? "80,443" : "443")]))
@@ -320,11 +330,20 @@ struct ProxyRuntime {
         environment = EngineCheck(version: "4.3.0", checked: true, extensionState: .active, signatureOK: true)
         let start = Date().addingTimeInterval(-310)
         session = ForwardSession(started: start)
-        for i in 0..<24 { session.record(at: start.addingTimeInterval(Double(i * 10)), appID: i % 3 == 0 ? "sample.Claude" : "sample.Gemini") }
-        session.finish(at: start.addingTimeInterval(260))
-        note(.init("Rules applied", "规则已生效"), kind: .routing, appID: "sample.Claude")
-        note(.init("2 ms", "2 ms"), kind: .endpoint, endpointID: local.id)
-        note(.init("18 ms", "18 ms"), kind: .endpoint, endpointID: office.id)
-        note(.init("Forwarding stopped", "转发已停止"))
+        note(.init("Rules applied", "规则已生效"), kind: .routing, appID: "sample.Claude", at: start)
+        let hosts = ["api.example.org", "192.0.2.42", "2001:db8:8145:2251:db01:2a2a:7ab6:301a", "chat.example.net"]
+        for i in 0..<24 {
+            let name = i % 3 == 0 ? "Claude" : "Gemini"
+            let node = i % 3 == 0 ? office : local
+            let process = i % 4 == 2 ? name + " Helper" : name
+            let connection = ForwardedConnection(appID: "sample." + name, process: process, host: hosts[i % hosts.count],
+                                                 port: 443, proxyKind: node.kind, endpointID: node.id)
+            recordConnection(connection, at: start.addingTimeInterval(Double(i * 10)))
+        }
+        let end = start.addingTimeInterval(260)
+        session.finish(at: end)
+        note(.init("2 ms", "2 ms"), kind: .endpoint, endpointID: local.id, at: end)
+        note(.init("18 ms", "18 ms"), kind: .endpoint, endpointID: office.id, at: end)
+        note(.init("Forwarding stopped", "转发已停止"), at: end)
     }
 }

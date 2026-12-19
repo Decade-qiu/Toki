@@ -38,9 +38,11 @@ struct ActivityPage: View {
             panel.card {
                 HStack {
                     VStack(alignment: .leading, spacing: 5) {
-                        panel.hint(t("Connections", "转发连接"))
+                        panel.hint(t("Total TCP connections", "累计转发连接数"))
                         Text(m.session.count.formatted()).font(.title2).monospacedDigit()
                     }
+                    .help(t("Counts each TCP connection reported by ProxyBridge during this session.",
+                            "统计本次会话中 ProxyBridge 报告的每一次 TCP 连接。"))
                     Spacer()
                     VStack(alignment: .trailing, spacing: 5) {
                         panel.hint(t("Session duration", "会话时长"))
@@ -73,16 +75,53 @@ struct ActivityPage: View {
                 }
                 Button(t("Clear", "清空")) { m.events.removeAll() }.disabled(m.events.isEmpty || m.simulated)
             }.labelsHidden().controlSize(.small)
+            if m.events.count == Model.eventLimit {
+                panel.hint(t("Only the latest {count} events across all apps are kept.", "仅保留所有应用最近的 {count} 条事件。")
+                    .replacingOccurrences(of: "{count}", with: String(Model.eventLimit)))
+            }
             if visible.isEmpty { panel.hint(t("No events yet.", "暂无活动。")) }
             ForEach(visible) { event in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(event.time.formatted(date: .omitted, time: .standard)).font(.caption).monospacedDigit()
+                    Text(event.time.formatted(date: .omitted, time: .standard)).font(.caption).monospacedDigit().fixedSize()
                         .foregroundStyle(p.textSecondary)
                     Circle().fill(event.warning ? Color.orange : p.accent).frame(width: 6, height: 6)
                     let app = m.config.applications.first { $0.id == event.appID }?.name
-                    let node = event.endpointID.flatMap { m.config.endpoint($0)?.name }
-                    Text((app ?? node ?? title(event.kind)) + " · " + m.text(event.message))
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    switch event.content {
+                    case .message(let message):
+                        let node = event.endpointID.flatMap { m.config.endpoint($0)?.name }
+                        Text((app ?? node ?? title(event.kind)) + " · " + m.text(message))
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    case .connection(let connection, let number, let node):
+                        connectionRow(connection, app: app, number: number, node: node)
+                    }
+                }
+            }
+        }
+    }
+
+    private func connectionRow(_ connection: ForwardedConnection, app: String?, number: Int, node: String?) -> some View {
+        let source = app ?? connection.process
+        let helper = connection.process != source && connection.process != connection.appID ? connection.process : nil
+        let route = ["TCP", connection.proxyKind.label, node, helper].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text(source).fontWeight(.medium).lineLimit(1)
+                Image(systemName: "arrow.right").font(.caption2).foregroundStyle(p.accent)
+                Text(connection.destination).lineLimit(1).truncationMode(.middle)
+            }.font(.callout)
+            HStack(spacing: 6) {
+                Text(route).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                Text("#\(number)").monospacedDigit().fixedSize()
+            }.font(.caption).foregroundStyle(p.textSecondary)
+        }
+        .help("\(source) → \(connection.destination)\n\(route)")
+        .contextMenu {
+            if connection.host != nil {
+                Button(t("Copy destination", "复制目标地址")) {
+                    let board = NSPasteboard.general
+                    board.clearContents()
+                    board.setString(connection.destination, forType: .string)
                 }
             }
         }

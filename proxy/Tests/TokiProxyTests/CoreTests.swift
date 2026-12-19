@@ -128,14 +128,50 @@ final class CoreTests: XCTestCase {
     func testDynamicScope() throws {
         let p = try Profile(configuration())
         let line = "[15:25:46] TCP Test App -> 192.0.2.4:8002 via SOCKS5 127.0.0.1:1080"
-        XCTAssertEqual(p.parse(line), .forwarded("org.test.app0"))
-        XCTAssertEqual(p.parse("[14] TCP org.test.app1 -> 2001:db8::1:81 via HTTP proxy.example.org:8080"), .forwarded("org.test.app1"))
+        XCTAssertEqual(p.parse(line), .forwarded(.init(appID: "org.test.app0", process: "Test App", host: "192.0.2.4",
+                                                      port: 8002, proxyKind: .socks5, endpointID: p.endpoints[0].id)))
+        for host in ["2001:db8::1", "[2001:db8::1]"] {
+            let ipv6 = "[14] TCP org.test.app1 -> \(host):81 via HTTP proxy.example.org:8080"
+            guard case .forwarded(let details) = p.parse(ipv6) else { return XCTFail("IPv6 target lost") }
+            XCTAssertEqual(details.appID, "org.test.app1")
+            XCTAssertEqual(details.destination, "[2001:db8::1]:81")
+            XCTAssertEqual(details.proxyKind, .http)
+            XCTAssertEqual(details.endpointID, p.endpoints[1].id)
+        }
+        let domain = line.replacingOccurrences(of: "192.0.2.4", with: "api.example.org")
+        guard case .forwarded(let named) = p.parse(domain) else { return XCTFail("Hostname lost") }
+        XCTAssertEqual(named.destination, "api.example.org:8002")
+        let invalid = line.replacingOccurrences(of: "192.0.2.4", with: "user@host.invalid/path?secret")
+        guard case .forwarded(let hidden) = p.parse(invalid) else { return XCTFail("Wildcard mismatch") }
+        XCTAssertNil(hidden.host)
+        XCTAssertEqual(p.parse(domain.replacingOccurrences(of: "Test App", with: "Third")
+            .replacingOccurrences(of: "8002", with: "443")), .failure(.scope))
         XCTAssertEqual(p.parse("[14] TCP Third -> 192.0.2.5:443 via SOCKS5 127.0.0.1:1080"), .failure(.scope))
         for (from, to) in [("Test App", "Browser"), ("8002", "22"), ("TCP", "UDP"), ("1080", "7890"),
                            ("192.0.2.4", "127.0.0.1"), ("SOCKS5", "HTTP")] {
             XCTAssertEqual(p.parse(line.replacingOccurrences(of: from, with: to)), .failure(.scope))
         }
         XCTAssertNil(p.parse("[14] TCP Other -> example.org:443 via Direct (no rule)"))
+    }
+
+    func testConnectionDoesNotGuessAmbiguousRoute() throws {
+        var config = configuration()
+        let line = "[14] TCP Test App -> api.example.org:443 via SOCKS5 127.0.0.1:1080"
+        config.applications[1].executable = "Test App"
+        config.applications[1].endpointID = config.endpoints[0].id
+        guard case .forwarded(let shared) = try Profile(config).parse(line) else { return XCTFail("Missing event") }
+        XCTAssertNil(shared.appID)
+        XCTAssertEqual(shared.endpointID, config.endpoints[0].id)
+
+        var duplicate = config.endpoints[0]
+        duplicate.id = UUID()
+        duplicate.name = "Other"
+        config.put(duplicate, preferred: false)
+        config.applications[1].endpointID = duplicate.id
+        guard case .forwarded(let ambiguous) = try Profile(config).parse(line) else { return XCTFail("Missing event") }
+        XCTAssertNil(ambiguous.appID)
+        XCTAssertNil(ambiguous.endpointID)
+        XCTAssertEqual(ambiguous.destination, "api.example.org:443")
     }
 
     func testRejectUnsafeOrAmbiguousRules() {
@@ -250,7 +286,8 @@ extension CoreTests {
         config.applications[0].helperPaths = [helper]
         let profile = try Profile(config)
         XCTAssertEqual(profile.routes[0].processes, "org.test.app0;/A.app/Contents/Helpers/Example Agent")
-        XCTAssertEqual(profile.parse(line), .forwarded("org.test.app0"))
+        XCTAssertEqual(profile.parse(line), .forwarded(.init(appID: "org.test.app0", process: "Example Agent",
+            host: "192.0.2.4", port: 443, proxyKind: .socks5, endpointID: profile.endpoints[0].id)))
         for unsafe in ["*", "Contents/Helpers/*", "Contents/Helpers/../tool", "Contents/A;B", "/bin/tool"] {
             config.applications[0].helperPaths = [unsafe]
             XCTAssertThrowsError(try config.validate())

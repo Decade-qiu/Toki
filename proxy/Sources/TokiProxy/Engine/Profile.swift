@@ -69,16 +69,25 @@ struct Profile: Equatable {
             guard let colon = destination.lastIndex(of: ":"), let port = UInt16(destination[destination.index(after: colon)...])
             else { return .failure(.scope) }
             let host = String(destination[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-            guard !host.hasPrefix("127."), IPv6Address(host) != IPv6Address("::1"), host.lowercased() != "localhost" else { return .failure(.scope) }
+            let displayHost = host.hasSuffix(".") ? String(host.dropLast()) : host
+            guard !host.hasPrefix("127."), IPv6Address(host) != IPv6Address("::1"), displayHost.lowercased() != "localhost" else { return .failure(.scope) }
+            let nodes = endpoints.filter { $0.logLabel == label }
+            guard let kind = nodes.first?.kind else { return .failure(.scope) }
             let matches = routes.filter { route in
                 route.labels.contains(process) &&
                 route.ranges.contains { $0.contains(port) } &&
                 (route.hosts == "*" || route.hosts.components(separatedBy: ",").contains { value in
                     value == host || (IPv6Address(host) != nil && IPv6Address(host) == IPv6Address(value))
-                }) && endpoints.contains { $0.id == route.endpoint && $0.logLabel == label }
+                }) && nodes.contains { $0.id == route.endpoint }
             }
             guard !matches.isEmpty else { return .failure(.scope) }
-            return .forwarded(matches.count == 1 ? matches[0].bundle : nil)
+            let endpointIDs = Set(matches.map(\.endpoint))
+            // Wildcard rules can match arbitrary CLI text. Only display a host or IP.
+            let safeHost = Endpoint.validHost(displayHost) ? displayHost : nil
+            return .forwarded(ForwardedConnection(
+                appID: matches.count == 1 ? matches[0].bundle : nil, process: process,
+                host: safeHost, port: port, proxyKind: kind,
+                endpointID: endpointIDs.count == 1 ? endpointIDs.first : nil))
         }
         if line == "Extension: active" { return .extensionActive }
         if line.hasPrefix("Extension: waiting for your approval") { return .approval }
@@ -93,8 +102,22 @@ struct Profile: Equatable {
     }
 }
 
+struct ForwardedConnection: Equatable {
+    let appID: String?
+    let process: String
+    let host: String?
+    let port: UInt16
+    let proxyKind: EndpointKind
+    let endpointID: UUID?
+
+    var destination: String {
+        guard let host else { return "—:\(port)" }
+        return host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
+    }
+}
+
 enum BridgeEvent: Equatable {
-    case extensionActive, dnsOff, rules, ready, forwarded(String?), stopped, approval, failure(ProxyIssue)
+    case extensionActive, dnsOff, rules, ready, forwarded(ForwardedConnection), stopped, approval, failure(ProxyIssue)
 }
 
 struct Activation {
