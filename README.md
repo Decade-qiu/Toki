@@ -20,9 +20,10 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="docs/assets/overview-dark.png" width="260" alt="Overview (Dark)" /><br /><sub><b>Overview</b> (Dark)</sub></td>
-    <td align="center"><img src="docs/assets/insights-light.png" width="260" alt="Insights (Light)" /><br /><sub><b>Insights</b> (Light)</sub></td>
-    <td align="center"><img src="docs/assets/settings-light.png" width="260" alt="Settings (Light)" /><br /><sub><b>Settings</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/overview-dark.png" width="200" alt="Overview (Dark)" /><br /><sub><b>Overview</b> (Dark)</sub></td>
+    <td align="center"><img src="docs/assets/insights-light.png" width="200" alt="Insights (Light)" /><br /><sub><b>Insights</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/proxy-light.png" width="200" alt="Proxy (Light)" /><br /><sub><b>Proxy</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/settings-light.png" width="200" alt="Settings (Light)" /><br /><sub><b>Settings</b> (Light)</sub></td>
   </tr>
 </table>
 </div>

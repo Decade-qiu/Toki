@@ -95,7 +95,11 @@ Toki excludes loopback destinations, UDP and DNS proxying. Apps may also connect
 | App works but its count stays at zero | Open a fresh connection. Check the port, IP, helper selection and whether the app is using UDP or connecting directly to a local proxy. |
 | Count rises but the app fails | Check whether the proxy can reach the destination. Filter **Activity** by app or event type. **Copy diagnostics** provides a redacted summary. |
 
-Connection counts reset on a new session. If a connection could belong to multiple apps, only the total increases. Events stay in memory and exclude destination addresses. **Clear** removes the event list.
+**Total TCP connections** counts matching TCP connections since the session started. A single connection can carry many requests and still counts once after it closes. The time beside each app is its latest connection. If a connection could belong to multiple apps, only the session total increases.
+
+Each connection adds an event numbered within its app, or within the session if the app is unknown. The arrow points to the destination reported by ProxyBridge. With DNS proxying off this is usually an IP address. Toki displays a hostname when available and does no reverse lookup. The second line shows the transport, proxy type, matched endpoint name when known and any distinct process label. Hover for full details or right-click a connection and choose **Copy destination** to copy the host and port.
+
+Toki keeps the latest 80 events across all apps and event types in memory. Filters apply to those 80 events. **Copy diagnostics** excludes destinations and names. **Clear** empties the list and leaves the counters intact. Starting a new session resets the counters.
 
 ## Saved settings and upgrades
 
