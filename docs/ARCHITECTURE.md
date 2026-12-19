@@ -115,10 +115,13 @@ Toki stores its data files under `~/Library/Application Support/Decade/` by defa
 │   └── YYYY-MM.json                # Cumulative normalized monthly shards
 ├── collector/
 │   ├── scan-cache.db               # Incremental file-parse cache (SQLite)
+│   ├── zed-usage.db                # Anchored first-observed Zed request timestamps
 │   ├── cursor-cache/               # Cursor CSV parse cache
 │   ├── antigravity-gm-cache.json   # Local AntiGravity cache
 │   └── canonical-hostname          # Stable host identifier
 ├── cursor-credentials.json         # Optional local Cursor credentials
+├── provider-credentials.json       # Optional user-supplied provider credentials (0600)
+├── pricing-overrides.json          # Optional pricing catalog overrides
 ├── quota-cache.json                # Latest sanitized provider quota snapshots
 ├── snapshot-cache.json             # Atomic v2 pre-aggregated dashboard snapshot
 ├── proxy.json                      # Optional endpoints, Keychain references, apps and rules
@@ -130,5 +133,5 @@ Toki stores its data files under `~/Library/Application Support/Decade/` by defa
 
 - **Atomic Writes**: Monthly shards, quota caches, and snapshots are written to a sibling temporary file, `fsync`'d, and atomically renamed into place.
 - **Cumulative Merge**: Each `usage/YYYY-MM.json` event carries a deterministic `event_id`—buckets keyed by `(hostname, source, model, project, bucket_start)` and sessions by `(hostname, source, session_hash)`. Repeated scans merge per-column maximums while preserving older events whose source logs have rotated out.
-- **Destructive Rebuild**: Running `make rebuild` (`TokiCollector rebuild`) discards historical shards and regenerates them strictly from logs currently present on disk.
+- **Destructive Rebuild**: Running `make rebuild` (`TokiCollector rebuild`) regenerates the current host's shards strictly from logs currently present on disk while preserving events imported from other hostnames (`hostname`).
 - **No Raw Content**: Prompts, responses, tool arguments, and provider credentials are never stored in usage shards, `quota-cache.json`, or `snapshot-cache.json`.

@@ -15,12 +15,13 @@ All local usage parsers are compiled directly into `internal/agents` and run ins
 | **Kimi Code** | Local session logs | Supported | Supported |
 | **OpenCode** | Local SQLite database and JSON session records | Supported | Supported |
 | **Amp** | Local session logs | Supported | Supported |
-| **GitHub Copilot** | Local session logs | Supported | Supported |
+| **GitHub Copilot** | Local CLI session logs (`session-state/*/events.jsonl`), OTel logs, and VS Code Chat debug logs | Supported | Supported |
 | **OpenClaw** | Local session logs | Supported | Supported |
 | **Hermes Agent** | Local SQLite session database | Supported | Supported |
 | **Droid** | Local session config and usage logs | Supported | Supported |
 | **Pi / oh-my-pi** | Local JSONL session logs | Supported | Supported |
 | **Zed** | Local thread / session records | Supported | Supported |
+| **DeepSeek Harness (`dsh`)** | Local session logs (`.jsonl` / `.jsonl.zstd`) and projection cache fallback | Supported | Supported |
 
 ## Plan Quota Providers
 
@@ -43,7 +44,8 @@ Toki monitors live or cached subscription tier, usage/remaining percentage, and 
 ## Counting & Aggregation Semantics
 
 - **Cumulative Local History**: Normalized events are merged into monthly JSON shards (`usage/YYYY-MM.json`) by deterministic `event_id` using per-column maximums. Even when upstream rolling windows expire (such as Cursor's official Usage CSV), previously collected history is preserved.
-- **Dynamic Cost Calculation**: Estimated cost is computed dynamically from normalized token columns (uncached input, output, cache read, cache creation, reasoning) against the built-in pricing catalog (`internal/pricing`) on read, so pricing updates immediately apply to historical views.
+- **Dynamic Cost Calculation**: Estimated cost is computed dynamically from normalized token columns (uncached input, output, cache read, cache creation, reasoning) against the built-in pricing catalog (`internal/pricing`) on read, so pricing updates immediately apply to historical views. Optional overrides can be supplied via `pricing-overrides.json` in the data directory or `DECADE_PRICING_OVERRIDES`.
+- **Zed Timestamp Anchoring**: Because Zed threads do not store per-message timestamps, first-observed timestamps for each `request_token_usage` entry are anchored in `collector/zed-usage.db` so resuming an older thread never shifts prior requests into a new bucket.
 - **AntiGravity Hub Deduplication**: Reads user prompts and model replies from the local SQLite `steps` table, counting each independent conversation database once. Original session messages take precedence so branched/forked copies are never double-counted, and individual tool steps are not miscounted as separate sessions.
 - **MCP Tool Calls**: Aggregated by MCP server name across full tool names, split `namespace`/`name` forms, and completed programmatic `exec` invocations. Tool capability listings and output echoes are excluded.
 - **Skill Tokens**: Associates same-turn Codex token usage with Skills that were actually read or referenced (via static parsing of `SKILL.md` reads, shell reads, or skill mentions—no commands in logs are ever executed). When multiple skills participate in the same turn, tokens are attributed to each participating skill and should not be summed across skills to derive total spend.

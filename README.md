@@ -45,8 +45,8 @@ Toki brings usage history, estimated costs and live plan quotas for your AI codi
 
 | Category | Supported Tools / Providers |
 |---|---|
-| **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed |
-| **Plan Quotas** | Claude Code (local statusline), Codex, Cursor, Grok, AntiGravity (local loopback), Kimi Code |
+| **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed, DeepSeek Harness (`dsh`) |
+| **Plan Quotas** | Claude Code (OAuth or local statusline), Codex, Cursor, Grok, AntiGravity (local loopback), Kimi Code, GitHub Copilot, Windsurf (beta), Zed (beta), OpenRouter, Z.ai, Trae (beta), WorkBuddy (beta) |
 
 See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for collection methods and counting semantics.
 
