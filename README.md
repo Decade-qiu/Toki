@@ -4,7 +4,7 @@
 
 # Toki
 
-**A local-first native macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional per-app AI proxy management.**
+**A local-first native macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional per-app proxy management.**
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
@@ -31,13 +31,14 @@
 
 ## What is Toki?
 
-Toki lives in your macOS menu bar and gives you a unified, private dashboard for all your AI coding tools. It parses local agent logs into cumulative usage history, monitors live subscription plan quotas across providers, and offers an optional per-app proxy controller for routing AI desktop tools cleanly through your local proxy gateway.
+Toki brings usage history, estimated costs and live plan quotas for your AI coding tools into one macOS menu bar panel.
 
 ## Why Toki
 
-- **Local-First & Zero Telemetry**: All usage history, monthly JSON shards, and caches stay strictly on your Mac—no account, no cloud backend, and zero analytics telemetry. Prompts, replies, and tool payloads are never uploaded or persisted. Outbound traffic is restricted to an explicit HTTPS host allowlist for quota checks.
-- **Lightweight & Native macOS**: Built directly with SwiftUI and AppKit (`NSStatusItem` + `NSPanel`)—no Electron, no WebView, and no resident HTTP server. The bundled Go collector runs on demand, updates the local snapshot atomically, and exits immediately.
-- **Polished UI & Complete Analytics**: Thoughtful native design with **System / Light / Dark** appearance, **8 visual themes**, **11 languages**, and both anchored popover and floating window modes. Tracks tokens (input, output, cache read/write, reasoning), estimated cost, 365-day activity heatmaps, and breakdowns by model, agent, project, skill, MCP server, and messages—with one-click full PNG export (`⇧⌘C`).
+- **Local-first, zero telemetry.** Usage history stays on your Mac. Toki requires no account of its own. Quota checks use approved hosts.
+- **Native macOS.** SwiftUI and AppKit power the interface. The Go collector runs on demand and exits after updating your data.
+- **Detailed analytics.** Explore token counts, costs and 365 days of activity by tool, model or project. Export a full page with `⇧⌘C`. Choose from 8 themes, 11 languages and popover or floating window modes.
+- **Optional per-app proxy.** Route selected apps and helpers through SOCKS5 or HTTP endpoints, set TCP rules and check connection counts without changing the system proxy.
 
 ## Supported AI Tools
 
@@ -50,14 +51,7 @@ See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for collection methods and 
 
 ## Proxy Management (Optional)
 
-Toki includes an optional **Proxy** manager (`⌘3`) for routing AI desktop tools through a local upstream gateway (such as a local SOCKS5 proxy) on a per-app basis—without enabling system-wide TUN mode or modifying global system proxy settings.
-
-- **Per-App Forwarding**: Applies scoped forwarding rules via [ProxyBridge](https://github.com/InterceptSuite/ProxyBridge) so only selected AI apps route through your local gateway, while leaving other apps and loopback traffic untouched.
-- **Built-In Diagnostics & Controls**: Provides a master switch, live forwarding status, upstream SOCKS5 handshake checks, signature/environment verification, optional auto-toggle when launching the target app, and an in-memory event log.
-- **Extensible Profiles**: Currently ships with a ready-to-use macOS AI desktop profile (Gemini app TCP 443 forwarding), with additional customizable AI tool profiles planned.
-
-> [!NOTE]
-> Proxy components are completely optional. If you only use Toki for usage analytics and quota tracking, no proxy setup is required.
+Open **Proxy** (`⌘3`) to add an endpoint and choose an app. Forwarding requires [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge). Usage tracking and quotas work independently. See the [Proxy guide](docs/PROXY.md) for setup and examples.
 
 ## Build & Run
 
@@ -65,7 +59,7 @@ Toki includes an optional **Proxy** manager (`⌘3`) for routing AI desktop tool
 
 - **macOS 13** or later
 - **Xcode 16+** (Swift 6 toolchain)
-- **Go 1.26.3+** (bundled into `Toki.app` at build time; end users do not need Go)
+- **Go 1.26.3+** to build the bundled collector. End users do not need Go.
 
 ### Commands
 
@@ -85,6 +79,7 @@ make scan         # Run an incremental collection and print JSON
 ## Documentation
 
 - [Supported Sources & Counting Rules](docs/SOURCE_SUPPORT.md)
+- [Per-App Proxy Guide](docs/PROXY.md)
 - [Network & Security Policy](docs/NETWORK_POLICY.md)
 - [Architecture Overview](docs/ARCHITECTURE.md)
 

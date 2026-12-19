@@ -11,7 +11,7 @@ flowchart LR
         Panel["PanelController\n(NSPanel + NSHostingView)"]
         Model["AppModel\n(State, Themes, i18n)"]
         Data["TokiKit\n(TokiCore + TokiData)"]
-        Proxy["DecadeGemini\n(Optional Proxy Module)"]
+        Proxy["TokiProxy\n(Optional Proxy Module)"]
     end
 
     subgraph Collector["TokiCollector (Bundled Go Binary)"]
@@ -25,6 +25,7 @@ flowchart LR
         Usage["usage/YYYY-MM.json\n(Cumulative Monthly Shards)"]
         Cache["collector/scan-cache.db\n(Incremental Parse Cache)"]
         Snap["snapshot-cache.json\n(Atomic v2 UI Snapshot)"]
+        Routes["proxy.json\n(Per-App TCP Rules)"]
         Quota["quota-cache.json\n(Sanitized Quota Cache)"]
     end
 
@@ -40,7 +41,9 @@ flowchart LR
     Agents --> Usage
     Providers --> Quota
     CLI -- "atomic write" --> Snap
-    Proxy -- "stdin rules" --> PB["ProxyBridge CLI\n(Optional Per-App TCP 443)"]
+    Proxy <--> Routes
+    Proxy -- "credential references" --> Keychain["macOS Keychain"]
+    Proxy -- "stdin rules" --> PB["ProxyBridge CLI\n(Optional Per-App TCP)"]
 ```
 
 ## Module Breakdown
@@ -53,7 +56,7 @@ The macOS target (`Toki.xcodeproj`) is an `.accessory` app that lives in the men
   - `TokiApp.swift`: Single-instance enforcement, system wake and midnight/timezone rollover observers, and clean shutdown of collector/proxy child processes.
   - `AppModel.swift`: Central `@MainActor` `ObservableObject` owning dashboard state, active period/page navigation (`overview`, `insights`, `settings`, `proxy`), 8 visual themes, 11 languages, UserDefaults preferences (`native.preferences.v1`), and sample/read-only modes.
 - **macOS Integration (`App/Mac/`)**:
-  - `StatusItemController.swift`: Renders the monochrome menu bar icon and configurable live metrics (tokens, quota, combined, warning-only, or icon-only) plus context menu.
+  - `StatusItemController.swift`: Renders the monochrome menu bar icon and configurable live metrics (tokens, quota, combined, warning-only, or icon-only) plus context menu. The status button toggles the panel on mouse-up. The outside-click monitor ignores presses on the status item so a second click closes the panel exactly once.
   - `PanelController.swift`: Manages a borderless, non-activating `NSPanel` supporting both anchored popover and persistent desktop floating modes. Prewarms layout off-screen and listens to macOS `DispatchSourceMemoryPressure` to evict the hosting view when hidden under memory pressure.
   - `HotKeyController.swift`, `PeriodPicker.swift`, `PageExport.swift`: Global keyboard shortcut registration, period selector, and full-height PNG export (`⇧⌘C`) including expanded sections.
 - **Views (`App/Features/`, `App/Design/`)**:
@@ -75,16 +78,34 @@ Compiled into a universal binary at `Toki.app/Contents/Helpers/TokiCollector` an
 - **Quota Providers (`internal/providers/`, `internal/security/`)**: Fetches plan quotas via `AllowlistTransport` (HTTPS-only, strict host allowlist, redirect validation, proxy-aware) and caches sanitized results in `quota-cache.json`.
 - **Aggregation & Pricing (`internal/application/`, `internal/domain/`, `internal/pricing/`)**: Merges parsed events into cumulative monthly shards, computes dynamic costs from the built-in pricing table, and writes the pre-aggregated `snapshot-cache.json` atomically so the UI opens instantaneously (stale-while-revalidate).
 
-### 4. Optional Proxy Module (`proxy/Sources/DecadeGemini/`)
+### 4. Optional Proxy Module (`proxy/Sources/TokiProxy/`)
 
-A standalone Swift package embedded by `Toki.app` and owned at the process level via `NativeProxy` so closing or rebuilding SwiftUI views never interrupts an active proxy session:
+The Swift package runs in Toki’s process independently of the Go collector. See the [Proxy guide](PROXY.md) for setup, routing examples and troubleshooting.
 
-- Manages per-app forwarding rules via the local `ProxyBridge` CLI, local SOCKS5 handshake probing, environment/signature verification, optional app auto-toggle, and an in-memory event ring buffer.
-- Isolated from usage collection and quota monitoring; completely inactive unless the user opens or enables Proxy mode.
+- **Session ownership.** `NativeProxy` connects the panel to a shared `Integration` and `Model`. Closing or rebuilding the panel leaves the session running. AppKit launch and exit notifications drive automatic sessions. On wake, Toki reconciles running apps and rechecks active endpoints. Quitting Toki stops its CLI and waits for exit. Sample and read-only views use a separate, inert model.
+- **Configuration.** `ConfigurationStore` loads a versioned `proxy.json` and migrates an explicit legacy `GeminiProxy.follow` preference once. Fresh profiles start empty. `AppCatalog` finds installed bundles and `EmbeddedTools` discovers helper executables inside each bundle. `SystemProxy` imports fixed macOS settings on request.
+- **Activation.** `EngineCheck` verifies the CLI signature and checks for competing controllers. `Profile` resolves each enabled rule to its explicit endpoint or the app’s endpoint. After `EndpointProbe` checks the referenced servers, `BridgeProcess` sends the profile to the CLI over stdin. Toki waits for confirmation that DNS proxying is off, the expected rules were applied and forwarding is ready.
+- **Runtime changes.** CLI events are checked against the active profile. A scope violation stops forwarding. A failed periodic probe marks the session for attention without changing its routes. Changes to active routes require confirmed cleanup before restart. If activation fails, the saved settings remain available for correction.
+
+#### ProxyBridge compatibility
+
+The offline compatibility fixture [MultipleApps.pbprofile](../proxy/Fixtures/MultipleApps.pbprofile) was checked with the [macOS 4.3.0 CLI profile loader](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/ProxyBridge/CLIProfile.swift) and [extension matcher](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/extension/AppProxyProvider.swift). It exercises two proxy types and three bundle IDs. The CLI expects semicolons between target IPs and accepts commas between ports. The editor accepts commas for both. DNS and hostname forwarding remain disabled. A successful parse does not imply that an installed extension is authorized.
+
+Run `make native-test` for the configuration, loopback probe and simulated engine tests. Run `make smoke` to render the 372 × 600 point panel across all eight themes in both appearances, the four main tabs in English and Chinese and additional localized samples in `bin/native-preview`. Neither command needs a live ProxyBridge session. The [opt-in integration test](../proxy/IntegrationTests/README.md) exercises the installed extension with signed test apps and local SOCKS5 and HTTP gateways. It verifies application and helper matching, bypass rules, reconfiguration and cleanup.
+
+#### Checking an installed application
+
+With Toki closed and a valid app rule saved, run the release binary from the repository root to start forwarding and print a short diagnostic summary.
+
+```sh
+./dist/Toki.app/Contents/MacOS/Toki --start --proxy-check
+```
+
+The [console output](NETWORK_POLICY.md#optional-per-app-proxy-management) stops after five connections, three minutes or the end of the first session, whichever comes first. Toki continues running until you quit it. The saved follow preferences stay unchanged. The ready line requires successful endpoint checks, DNS proxying off, the expected rule count and CLI readiness. The by-app counters follow enabled app order, excluding apps without enabled rules. Ambiguous matches increment the total only. Close and reopen the target app normally if it reuses existing sockets. Check the app for received data separately.
 
 ## Local Storage & Data Format
 
-All local state is stored under `~/Library/Application Support/Decade/` (overrideable via `DECADE_DATA_DIR`), with `0700` directory permissions and `0600` file permissions:
+Toki stores its data files under `~/Library/Application Support/Decade/` by default. Set `DECADE_DATA_DIR` to override this location. Proxy passwords live in macOS Keychain and UI preferences live in `UserDefaults`.
 
 ```text
 ~/Library/Application Support/Decade/
@@ -100,6 +121,7 @@ All local state is stored under `~/Library/Application Support/Decade/` (overrid
 ├── cursor-credentials.json         # Optional local Cursor credentials
 ├── quota-cache.json                # Latest sanitized provider quota snapshots
 ├── snapshot-cache.json             # Atomic v2 pre-aggregated dashboard snapshot
+├── proxy.json                      # Optional endpoints, Keychain references, apps and rules
 ├── settings.json                   # Legacy/shared collector settings
 └── logs/                           # Optional diagnostics logs
 ```
@@ -109,4 +131,4 @@ All local state is stored under `~/Library/Application Support/Decade/` (overrid
 - **Atomic Writes**: Monthly shards, quota caches, and snapshots are written to a sibling temporary file, `fsync`'d, and atomically renamed into place.
 - **Cumulative Merge**: Each `usage/YYYY-MM.json` event carries a deterministic `event_id`—buckets keyed by `(hostname, source, model, project, bucket_start)` and sessions by `(hostname, source, session_hash)`. Repeated scans merge per-column maximums while preserving older events whose source logs have rotated out.
 - **Destructive Rebuild**: Running `make rebuild` (`TokiCollector rebuild`) discards historical shards and regenerates them strictly from logs currently present on disk.
-- **No Raw Content**: Prompts, responses, tool arguments, and provider credentials are never stored in usage shards, `quota-cache.json`, or `snapshot-cache.json`. UI preferences live in `UserDefaults`.
+- **No Raw Content**: Prompts, responses, tool arguments, and provider credentials are never stored in usage shards, `quota-cache.json`, or `snapshot-cache.json`.

@@ -2,7 +2,7 @@
 
 ## Core Principles
 
-Toki is strictly **local-first** and **zero-telemetry**. It only makes outbound network requests to fetch subscription plan quotas (and Cursor's official Usage CSV) directly from the corresponding AI provider APIs. Usage history, prompts, assistant replies, tool payloads, and cross-agent analytics never leave your Mac.
+Toki is strictly **local-first** and **zero-telemetry**. The collector contacts provider APIs for subscription quotas and Cursor's official Usage CSV. The optional Proxy manager also contacts user-configured proxy servers as described below. Toki does not upload collected usage history, prompts, assistant replies, tool payloads or cross-agent analytics.
 
 Every public provider HTTP client is enforced by `internal/security.AllowlistTransport`:
 
@@ -13,7 +13,7 @@ Every public provider HTTP client is enforced by `internal/security.AllowlistTra
 
 ## Outbound Proxy Support
 
-For quota checks, outbound requests resolve proxy settings in the following order:
+The collector resolves outbound proxy settings for quota checks in the following order. Endpoints in the [per-app Proxy manager](PROXY.md) have a separate configuration.
 
 1. Standard environment variables (e.g., `HTTPS_PROXY`).
 2. macOS System Proxy settings (polled every 30 seconds so proxy changes take effect without restarting).
@@ -37,20 +37,22 @@ For security, PAC (Proxy Auto-Config) script evaluation is intentionally disable
 - **Claude Code** reads its local statusline snapshot on disk and makes **no** outbound network requests.
 - **Local usage parsing** (other than Cursor's official Usage CSV) reads local files only. Cursor credentials are read exclusively from Toki's own `cursor-credentials.json` or Cursor's official local login state—never from third-party analytics tools.
 
-## Optional Per-App AI Proxy Management
+## Optional Per-App Proxy Management
 
-The optional **Proxy** manager (`proxy/Sources/DecadeGemini`) is completely decoupled from quota collection and analytics:
+The [Proxy manager](PROXY.md) sends probes to servers chosen by the user. ProxyBridge forwards matching app traffic to those servers. The collector’s provider allowlist applies only to the collector’s requests.
 
-- **Minimal Local Probing**: While the Proxy tab is open or active, Toki performs a minimal SOCKS5 handshake probe against the configured local upstream gateway (default `127.0.0.1:7890`), exchanging only protocol version and auth method.
-- **Scoped Per-App Forwarding**: When enabled, Toki passes an explicit rule profile over stdin to the signed local `ProxyBridge` CLI, forwarding only non-loopback TCP 443 connections for the configured target AI application(s) (currently shipping with a Gemini macOS app profile, with additional customizable AI app profiles planned). UDP, DNS proxying, loopback traffic, and unrelated processes are excluded.
-- **No Global System Mutation**: Toki never modifies macOS system proxy settings, TUN mode toggles, system certificates, or target app login configurations.
-- **Log & Diagnostics Isolation**: Proxy events are kept in a bounded in-memory buffer by default. ProxyBridge and your upstream proxy (e.g., Clash) manage their own network permissions, routing rules, and logs independently. Do not run multiple controllers against the same ProxyBridge network extension simultaneously.
+- **Probing**. Manual tests contact the chosen SOCKS5 or HTTP endpoints. Startup tests each endpoint referenced by an enabled rule on an enabled app. Periodic checks and wake checks cover only endpoints in the active session. A SOCKS5 negotiation or HTTP `OPTIONS *` response measures server responsiveness. It does not verify a tunnel to an outside site.
+- **Authentication**. Usernames and Keychain references are stored in `proxy.json`. Passwords are stored in macOS Keychain and included in the in-memory profile sent over stdin to the signed CLI. SOCKS5 password negotiation and HTTP Basic authentication do not encrypt credentials on the wire. Use trusted endpoints and networks.
+- **Scope**. Profiles explicitly identify selected application bundle IDs, destination IPs and TCP ports. UDP, DNS proxying, sending hostnames and loopback forwarding are disabled. Users can explicitly select embedded helper executables. Matching uses the full path inside the bundle. No helper wildcard is added. Connections may go directly when the CLI stops or restarts. Toki provides no network kill switch.
+- **System settings**. Users may import a copy of fixed macOS proxy settings. Toki does not run PAC scripts, read third-party VPN preferences or change global proxy settings, certificates or target app login data. ProxyBridge manages its own network extension and permissions.
+- **Diagnostics**. CLI connection lines are checked against the active scope. Toki retains counts and a bounded in-memory event history without retaining observed destination addresses or raw CLI logs. Destination IPs entered in routing rules are part of the saved configuration. Copied diagnostics omit addresses, credentials, application names, identifiers and raw event text.
+- **Opt-in console output.** With the explicit `--start --proxy-check` options, Toki also writes the initial activation and up to five connection summaries to standard output during the first three minutes or until the session ends. These contain endpoint protocols, probe results and aggregate and ordered per-app counts. A redirected output file remains under the caller’s control.
 
 ## Credential & Data Protection
 
 - **File Permissions**: The data directory (`~/Library/Application Support/Decade/`) uses `0700` permissions; sensitive state and cache files use `0600`.
 - **Credential Isolation**: Provider access tokens remain in memory during collection and are never logged, exposed to the SwiftUI layer, or written to `quota-cache.json` or `snapshot-cache.json`.
-- **No Content Persistence**: Only normalized token counts, timestamps, model/project/tool metadata, and sanitized error summaries are persisted to disk.
+- **Usage data**. Only normalized token counts, timestamps, model/project/tool metadata, and sanitized error summaries are persisted to disk.
 
 ## Explicitly Prohibited
 
