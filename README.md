@@ -36,11 +36,11 @@ Toki brings usage history, estimated costs and live plan quotas for your AI codi
 
 ## Why Toki
 
-- **Local-first, zero telemetry.** Usage history stays on your Mac. Toki requires no account of its own. Quota checks use approved hosts.
-- **Native macOS.** SwiftUI and AppKit power the interface. The Go collector runs on demand and exits after updating your data.
-- **Ultra-lightweight.** No WebView, no local HTTP server and no resident daemon. Idle CPU stays near `0%` with a small memory footprint and instant snapshot-backed loading. The collector uses incremental source caching, skips rewriting unchanged monthly shards and exits after each refresh, while the panel evicts hidden views under memory pressure.
-- **Detailed analytics.** Explore token counts, costs and 365 days of activity by tool, model or project. Export a full page with `⇧⌘C`. Choose from 8 themes, 11 languages and popover or floating window modes.
-- **Optional per-app proxy.** Route selected apps and helpers through SOCKS5 or HTTP endpoints, set TCP rules and check connection counts without changing the system proxy.
+- **Unified analytics & live quotas.** Break down token usage, estimated costs, and 365 days of activity by tool, model, or project—alongside real-time plan quotas across 18+ AI coding tools.
+- **Local-first, zero telemetry.** Usage history stays on your Mac with no Toki account required. Outbound requests are strictly limited to approved hosts for quota checks.
+- **Native macOS, ultra-lightweight.** Built with SwiftUI, AppKit, and an on-demand Go collector—no WebView, no local HTTP server, and no resident daemon. Idle CPU stays near `0%` with a small memory footprint and instant snapshot-backed loading.
+- **Optional per-app proxy.** Route selected apps and helper processes through SOCKS5 or HTTP endpoints without changing your system-wide proxy.
+
 
 ## Supported AI Tools
 
