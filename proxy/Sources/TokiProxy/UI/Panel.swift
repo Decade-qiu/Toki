@@ -32,7 +32,7 @@ struct Panel: View {
     @Environment(\.colorScheme) var scheme
     @State var detail: Detail?
     @State var error: ProxyIssue?
-    var p: ProxyPalette { m.visualTheme.palette(dark: scheme == .dark) }
+    var p: ProxyPalette { m.visualTheme.palette(dark: scheme == .dark, gray: m.grayAppearance) }
     var locked: Bool { m.simulated || m.storageFailed || m.phase.busy }
     func t(_ en: String, _ zh: String) -> String { m.t(en, zh) }
 

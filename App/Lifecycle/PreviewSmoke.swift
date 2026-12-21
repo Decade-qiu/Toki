@@ -166,6 +166,22 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.back()
             guard model.page == .insights else { throw Failure.navigation }
         }
+        model.change {
+            $0.theme = "gray"
+            $0.visualTheme = "default"
+            $0.language = "zh"
+        }
+        guard model.isGray, model.colorScheme == .dark else { throw Failure.settings }
+        model.navigate(.overview)
+        try await capture("overview-gray")
+        model.navigate(.settings)
+        try await capture("settings-gray")
+        model.change { $0.language = "en" }
+        try await capture("settings-gray-en")
+        model.navigate(.proxy, tab: .apps)
+        try await capture("proxy-gray")
+        model.change { $0.theme = "dark" }
+        guard !model.isGray, model.colorScheme == .dark else { throw Failure.settings }
         model.navigate(.overview)
         model.change { $0.language = "ja" }
         guard model.counted("Active days", 9, "{count} active days", "{count} 个活跃日").contains("9") else { throw Failure.settings }

@@ -7,7 +7,7 @@ struct DashboardView: View {
 
     var body: some View {
         let scheme = model.colorScheme ?? systemScheme
-        let palette = model.theme.palette(dark: scheme == .dark)
+        let palette = model.theme.palette(dark: scheme == .dark, gray: model.isGray)
         Group {
             switch model.page {
             case .proxy: model.proxy.view(sample: !model.live, back: model.back)

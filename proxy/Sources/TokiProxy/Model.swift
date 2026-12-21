@@ -33,6 +33,7 @@ struct ProxyRuntime {
     @Published var runningApps = Set<String>()
     @Published var selectedTab: ProxyTab = .apps
     @Published var visualTheme: ProxyVisualTheme = .default
+    @Published var grayAppearance = false
     @Published var language = "zh"
     @Published var storageFailed = false
     let simulated: Bool

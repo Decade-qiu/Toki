@@ -141,9 +141,15 @@ struct SettingsPage: View {
         section(t("APPEARANCE", "外观")) {
             HStack {
                 Text(t("Appearance", "外观模式"))
-                Spacer()
-                segments(binding(\.theme, "system"), [("system", t("System","系统")), ("light", t("Light","浅色")), ("dark", t("Dark","深色"))])
-                    .frame(width: 189)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 8)
+                segments(binding(\.theme, "system"), [
+                    ("system", t("System","系统")),
+                    ("light", t("Light","浅色")),
+                    ("dark", t("Dark","深色")),
+                    ("gray", t("Gray","灰色"))
+                ])
+                .frame(width: 224)
             }
             divider
             HStack {

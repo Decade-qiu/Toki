@@ -100,10 +100,12 @@ final class AppModel: ObservableObject {
         return template == "More" ? "+\(count) more" : template.replacingOccurrences(of: "{count}", with: String(count))
     }
 
+    var isGray: Bool { settings.theme == "gray" }
+
     var colorScheme: ColorScheme? {
         switch settings.theme {
         case "light": .light
-        case "dark": .dark
+        case "dark", "gray": .dark
         default: nil
         }
     }
@@ -178,7 +180,7 @@ final class AppModel: ObservableObject {
     private func apply(_ preferences: Preferences) {
         settings = preferences
         if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
-        proxy.configure(theme: theme.rawValue, language: language, sample: !live)
+        proxy.configure(theme: theme.rawValue, language: language, sample: !live, gray: isGray)
         let seconds = sample || testing ? 0 : settings.refreshSeconds ?? 300
         if scheduled != seconds {
             scheduled = seconds

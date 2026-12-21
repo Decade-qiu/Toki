@@ -16,7 +16,12 @@ public enum ProxyVisualTheme: String, CaseIterable {
         return ProxyVisualTheme(rawValue: normalized) ?? .default
     }
 
-    public func palette(dark: Bool) -> ProxyPalette {
+    public static let grayCanvas = Color(hex: 0x242632)
+
+    public func palette(dark: Bool, gray: Bool = false) -> ProxyPalette {
+        if gray {
+            return palette(dark: true).withCanvas(Self.grayCanvas)
+        }
         switch (self, dark) {
         case (.default, true):
             return ProxyPalette(
@@ -225,6 +230,20 @@ public struct ProxyPalette {
     public let textSecondary: Color
     public let divider: Color
     public var warning: Color { .orange }
+
+    public func withCanvas(_ canvas: Color) -> ProxyPalette {
+        ProxyPalette(
+            canvas: canvas,
+            surface: surface,
+            surfaceStrong: surfaceStrong,
+            accent: accent,
+            accentSoft: accentSoft,
+            accentForeground: accentForeground,
+            textPrimary: textPrimary,
+            textSecondary: textSecondary,
+            divider: divider
+        )
+    }
 }
 
 private extension Color {

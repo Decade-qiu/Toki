@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import TokiProxy
 
@@ -29,7 +31,18 @@ final class CoreTests: XCTestCase {
             XCTAssertEqual(resolved.rawValue, name)
             _ = resolved.palette(dark: true)
             _ = resolved.palette(dark: false)
+            let dark = resolved.palette(dark: true)
+            let grayFromDark = resolved.palette(dark: true, gray: true)
+            let grayFromLight = resolved.palette(dark: false, gray: true)
+            XCTAssertEqual(grayFromDark.canvas, ProxyVisualTheme.grayCanvas)
+            XCTAssertEqual(grayFromLight.canvas, ProxyVisualTheme.grayCanvas)
+            XCTAssertEqual(grayFromDark.accent, dark.accent)
+            XCTAssertEqual(grayFromLight.textPrimary, dark.textPrimary)
         }
+        let canvasComponents = NSColor(ProxyVisualTheme.grayCanvas).usingColorSpace(.sRGB)
+        XCTAssertEqual(Int(round((canvasComponents?.redComponent ?? -1) * 255)), 36)
+        XCTAssertEqual(Int(round((canvasComponents?.greenComponent ?? -1) * 255)), 38)
+        XCTAssertEqual(Int(round((canvasComponents?.blueComponent ?? -1) * 255)), 50)
         XCTAssertEqual(ProxyVisualTheme.resolve("unknown-theme"), .default)
         XCTAssertEqual(ProxyVisualTheme.resolve(nil), .default)
     }
