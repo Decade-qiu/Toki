@@ -8,6 +8,8 @@ struct Insights: View {
 
     var body: some View {
         if let r = data.snapshot.periods[model.period.rawValue] {
+            let models = r.tokenRows
+            let tokenOrder = models.map(\.name)
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 0) {
                     metric(model.t("Input", "输入"), r.totals.input)
@@ -17,10 +19,11 @@ struct Insights: View {
                 }
                 .padding(.vertical, 12)
                 .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-                let models = r.tokenRows
                 ranking("models", model.t("TOKENS BY MODEL", "按模型统计 TOKENS"), models)
                 divider
-                ModelCosts(model: model, report: r, tokenOrder: models.map(\.name))
+                ModelCosts(model: model, report: r, tokenOrder: tokenOrder)
+                divider
+                ModelCache(model: model, report: r, tokenOrder: tokenOrder)
                 HStack(spacing: 8) {
                     let messages = (r.messages ?? 0) > 0 ? r.messages ?? 0 : r.userMessages ?? 0
                     let sessions = messages == 0 && (r.sessions ?? 0) > 0
@@ -33,9 +36,10 @@ struct Insights: View {
                 }
                 ranking("agents", r.hasSourceSessions ? model.t("SESSIONS BY AGENT", "按工具统计会话")
                         : model.t("TOKENS BY AGENT", "按工具统计 TOKENS"), r.sourceRows, count: r.hasSourceSessions)
-                ranking("mcp", model.t("MCP CALLS", "MCP 调用"), r.mcpRows, count: true)
-                ranking("skills", r.hasSkillTokens ? model.t("SKILL TOKENS", "技能 TOKENS")
-                        : model.t("SKILL CALLS", "技能调用"), r.skillRows, count: !r.hasSkillTokens)
+                divider
+                SkillBreakdown(model: model, report: r)
+                divider
+                MCPBreakdown(model: model, report: r)
             }
         }
     }
@@ -64,7 +68,7 @@ struct Insights: View {
                 Spacer()
                 if count && !rows.isEmpty {
                     Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
-                         (key == "mcp" ? model.t("servers", "个服务") : key == "agents" ? model.t("agents", "个工具") : model.t("skills", "个技能")))
+                         model.t("agents", "个工具"))
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
                 }
             }
@@ -80,13 +84,12 @@ struct Insights: View {
                     Track(share: max(0.018, value / maximum), fill: accent)
                     Text(count ? item.value.formatted() : compact(item.value))
                         .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
-                    Text(value / total < 0.0005 ? "<0.1%" : String(format: "%.1f%%", 100 * value / total))
+                    Text(shareText(total > 0 ? value / total : 0))
                         .frame(width: 44, alignment: .trailing).bold()
                 }
                 .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 .contentShape(Rectangle())
-                .help(item.name + " · " + item.value.formatted() +
-                      (item.calls.map { model.t(" · \($0) calls", " · 调用 \($0) 次") } ?? ""))
+                .help(item.name + " · " + item.value.formatted())
             }
             MoreRows(model: model, section: key, count: rows.count)
         }
@@ -126,8 +129,15 @@ private func seriesColor(_ i: Int, _ accent: Color) -> Color {
     return Color(hue: hue, saturation: i.isMultiple(of: 2) ? 0.48 : 0.60, brightness: 0.88)
 }
 
-private func swatch(_ color: Color) -> some View {
-    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 7, height: 7)
+private func swatch(_ color: Color, size: CGFloat = 7) -> some View {
+    RoundedRectangle(cornerRadius: 2).fill(color).frame(width: size, height: size)
+}
+
+private func shareText(_ share: Double) -> String {
+    if share <= 0 { return "0.0%" }
+    if share < 0.0005 { return "<0.1%" }
+    if share >= 0.9995 { return "100%" }
+    return String(format: "%.1f%%", 100 * share)
 }
 
 private struct MoreRows: View {
@@ -227,5 +237,293 @@ private struct ModelCosts: View {
                 }
             }
         }
+    }
+}
+
+private struct ModelCache: View {
+    @ObservedObject var model: AppModel
+    let report: Report
+    let tokenOrder: [String]
+    @Environment(\.tokiAccent) private var accent
+
+    var body: some View {
+        let rows = report.cacheRows
+        let indices = Dictionary(tokenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        let expanded = model.breakdowns.contains("cache")
+        let totalCached = rows.reduce(Int64(0)) { $0 + $1.cached }
+        let totalPrompt = rows.reduce(Int64(0)) { $0 + $1.promptTokens }
+        let overallRate = totalPrompt > 0 ? Double(totalCached) / Double(totalPrompt) : report.totals.cacheHitRate
+
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(model.t("CACHE BY MODEL", "按模型统计缓存")).captionStyle()
+                Spacer()
+                if !rows.isEmpty {
+                    Text(compact(totalCached) + " · " + shareText(overallRate) + " " + model.t("hit", "命中"))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
+                }
+            }
+            if rows.isEmpty {
+                let needsRefresh = report.totals.cached > 0 || report.totals.input > 0
+                Text(needsRefresh
+                     ? model.t("Refresh to view per-model cache", "刷新后可查看各模型缓存明细")
+                     : model.t("No data for this period", "当前周期暂无数据"))
+                    .foregroundStyle(Color.muted)
+            }
+            ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
+                let row = rows[i]
+                let color = seriesColor(indices[row.name] ?? i, accent)
+                HStack(spacing: 5) {
+                    swatch(color)
+                    Text(row.name).lineLimit(1).truncationMode(.tail).frame(width: 120, alignment: .leading)
+                    Track(share: row.hitRate > 0 ? max(0.018, row.hitRate) : 0, fill: accent)
+                    Text(compact(row.cached))
+                        .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
+                    Text(shareText(row.hitRate))
+                        .frame(width: 44, alignment: .trailing).bold()
+                }
+                .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .contentShape(Rectangle())
+                .help(tooltip(row))
+            }
+            MoreRows(model: model, section: "cache", count: rows.count)
+        }
+    }
+
+    private func tooltip(_ row: ModelCacheRow) -> String {
+        var parts = [
+            row.name,
+            model.t("Hit rate ", "命中率 ") + shareText(row.hitRate),
+            model.t("Cached ", "缓存读取 ") + row.cached.formatted(),
+            model.t("Uncached input ", "未命中输入 ") + row.input.formatted()
+        ]
+        if row.cacheCreation > 0 {
+            parts.append(model.t("Cache write ", "缓存写入 ") + row.cacheCreation.formatted())
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct SkillBreakdown: View {
+    @ObservedObject var model: AppModel
+    let report: Report
+    @Environment(\.tokiAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let hasBoth = report.hasSkillTokens && report.hasSkillCalls
+        let activeMetric: SkillMetric = hasBoth ? (model.skillMetric ?? report.defaultSkillMetric) : report.defaultSkillMetric
+        let isCount = activeMetric == .calls
+        let rows = report.skillRows(for: activeMetric)
+        let expanded = model.breakdowns.contains("skills")
+        let total = rows.reduce(0.0) { $0 + Double($1.value) }
+        let maximum = Double(max(1, rows.first?.value ?? 0))
+
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(hasBoth ? model.t("SKILLS", "技能用量")
+                     : (isCount ? model.t("SKILL CALLS", "技能调用") : model.t("SKILL TOKENS", "技能 TOKENS")))
+                    .captionStyle()
+                Spacer()
+                if hasBoth {
+                    HStack(spacing: 2) {
+                        metricButton(.tokens, model.t("Tokens", "Tokens"), active: activeMetric == .tokens)
+                        metricButton(.calls, model.t("Calls", "调用"), active: activeMetric == .calls)
+                    }
+                    .padding(2)
+                    .background(Color.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
+                } else if isCount && !rows.isEmpty {
+                    Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
+                         model.t("skills", "个技能"))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
+                }
+            }
+            if rows.isEmpty {
+                Text(model.t("No data for this period", "当前周期暂无数据")).foregroundStyle(Color.muted)
+            }
+            ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
+                let item = rows[i]
+                let drillKey = "skill:\(item.name)"
+                let open = model.drilldowns.contains(drillKey)
+                let canDrill = !item.models.isEmpty
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
+                        guard canDrill else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                            if open { model.drilldowns.remove(drillKey) } else { model.drilldowns.insert(drillKey) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Color.muted)
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                                .opacity(canDrill ? 0.85 : 0)
+                                .frame(width: 8)
+                            swatch(seriesColor(i, accent))
+                            Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 107, alignment: .leading)
+                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent)
+                            Text(isCount ? item.value.formatted() : compact(item.value))
+                                .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
+                            Text(shareText(total > 0 ? Double(item.value) / total : 0))
+                                .frame(width: 44, alignment: .trailing).bold()
+                        }
+                        .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(skillTooltip(item, isCount: isCount))
+
+                    if open && canDrill {
+                        ModelDrilldownList(model: model, rows: item.models, count: isCount)
+                    }
+                }
+            }
+            MoreRows(model: model, section: "skills", count: rows.count)
+        }
+    }
+
+    private func metricButton(_ target: SkillMetric, _ title: String, active: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
+                model.skillMetric = target
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(active ? accent : Color.muted)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4.5))
+        }.buttonStyle(.plain)
+    }
+
+    private func skillTooltip(_ item: InsightRow, isCount: Bool) -> String {
+        var parts = [item.name]
+        if isCount {
+            parts.append(model.counted("Call count", Int(item.value), "{count} calls", "{count} 次调用"))
+            if let tokens = item.secondary, tokens > 0 {
+                parts.append(tokens.formatted() + " tokens")
+            }
+        } else {
+            parts.append(item.value.formatted() + " tokens")
+            if let calls = item.secondary, calls > 0 {
+                parts.append(model.counted("Call count", Int(calls), "{count} calls", "{count} 次调用"))
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct MCPBreakdown: View {
+    @ObservedObject var model: AppModel
+    let report: Report
+    @Environment(\.tokiAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let rows = report.mcpRows
+        let expanded = model.breakdowns.contains("mcp")
+        let total = rows.reduce(0.0) { $0 + Double($1.value) }
+        let maximum = Double(max(1, rows.first?.value ?? 0))
+
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(model.t("MCP CALLS", "MCP 调用")).captionStyle()
+                Spacer()
+                if !rows.isEmpty {
+                    Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
+                         model.t("servers", "个服务"))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
+                }
+            }
+            if rows.isEmpty {
+                Text(model.t("No data for this period", "当前周期暂无数据")).foregroundStyle(Color.muted)
+            }
+            ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
+                let item = rows[i]
+                let drillKey = "mcp:\(item.name)"
+                let open = model.drilldowns.contains(drillKey)
+                let canDrill = !item.models.isEmpty
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
+                        guard canDrill else { return }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                            if open { model.drilldowns.remove(drillKey) } else { model.drilldowns.insert(drillKey) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Color.muted)
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                                .opacity(canDrill ? 0.85 : 0)
+                                .frame(width: 8)
+                            swatch(seriesColor(i, accent))
+                            Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 107, alignment: .leading)
+                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent)
+                            Text(item.value.formatted())
+                                .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
+                            Text(shareText(total > 0 ? Double(item.value) / total : 0))
+                                .frame(width: 44, alignment: .trailing).bold()
+                        }
+                        .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(item.name + " · " + model.counted("Call count", Int(item.value), "{count} calls", "{count} 次调用"))
+
+                    if open && canDrill {
+                        ModelDrilldownList(model: model, rows: item.models, count: true)
+                    }
+                }
+            }
+            MoreRows(model: model, section: "mcp", count: rows.count)
+        }
+    }
+}
+
+private struct ModelDrilldownList: View {
+    @ObservedObject var model: AppModel
+    let rows: [ModelBreakdownRow]
+    let count: Bool
+    @Environment(\.tokiAccent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows.indices, id: \.self) { i in
+                let item = rows[i]
+                HStack(spacing: 5) {
+                    Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 111, alignment: .leading)
+                    Track(share: max(0.02, item.share), fill: accent, height: 4)
+                    Text(count ? item.value.formatted() : compact(item.value))
+                        .frame(width: 48, alignment: .trailing).foregroundStyle(Color.muted)
+                    Text(shareText(item.share))
+                        .frame(width: 42, alignment: .trailing).bold()
+                }
+                .font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .contentShape(Rectangle())
+                .help(tooltip(item))
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(Color.ink.opacity(0.038), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.leading, 12)
+    }
+
+    private func tooltip(_ item: ModelBreakdownRow) -> String {
+        var parts = [
+            item.name,
+            count
+                ? model.counted("Call count", Int(item.value), "{count} calls", "{count} 次调用")
+                : item.value.formatted() + " tokens",
+            shareText(item.share)
+        ]
+        if let secondary = item.secondary, secondary > 0 {
+            parts.append(count
+                         ? secondary.formatted() + " tokens"
+                         : model.counted("Call count", Int(secondary), "{count} calls", "{count} 次调用"))
+        }
+        return parts.joined(separator: " · ")
     }
 }

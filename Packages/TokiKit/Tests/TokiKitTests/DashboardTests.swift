@@ -124,6 +124,61 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(legacy.periods["day"]?.sourceRows.map(\.value) == [100, 1])
 }
 
+@Test func perModelCacheHitRateAndSkillMCPDrilldowns() throws {
+    let details = """
+        "by_model":[
+            {"name":"claude-opus","tokens":1070,"input":100,"output":50,"cached":800,"cache_creation":100,"reasoning":20,"cost_cents":40},
+            {"name":"gpt-5.3-codex","tokens":525,"input":50,"output":25,"cached":450,"cache_creation":0,"cost_cents":20},
+            {"name":"zero-cache","tokens":120,"input":100,"output":20,"cached":0,"cache_creation":0}
+        ],
+        "skills":[
+            {"name":"pets","tokens":1370,"invocations":8,"by_model":[
+                {"name":"claude-opus","tokens":1070,"invocations":3},
+                {"name":"gpt-5.3-codex","tokens":300,"invocations":5}
+            ]}
+        ],
+        "mcp_tools":[
+            {"name":"github","count":6,"by_model":[
+                {"name":"claude-opus","count":4},
+                {"name":"gpt-5.3-codex","count":2}
+            ]}
+        ],
+        "daily":
+        """
+    let json = String(decoding: snapshotJSON(), as: UTF8.self).replacingOccurrences(of: "\"daily\":", with: details)
+    let report = try #require(try SnapshotFileSource.decode(Data(json.utf8)).snapshot.periods["month"])
+
+    // Standard prompt cache hit rate: cached / (input + cached + cache_creation), sorted by cached desc.
+    #expect(report.cacheRows.map(\.name) == ["claude-opus", "gpt-5.3-codex", "zero-cache"])
+    #expect(report.cacheRows[0].cached == 800)
+    #expect(report.cacheRows[0].cacheCreation == 100)
+    #expect(report.cacheRows[0].promptTokens == 1000)
+    #expect(abs(report.cacheRows[0].hitRate - 0.8) < 0.0001)
+    #expect(abs(report.cacheRows[1].hitRate - 0.9) < 0.0001)
+    #expect(report.cacheRows[2].hitRate == 0)
+
+    // Skill rows support both token and call metrics, with model drilldown ordered and scaled by the active metric.
+    #expect(report.hasSkillTokens && report.hasSkillCalls)
+    let byTokens = try #require(report.skillRows(for: .tokens).first)
+    #expect(byTokens.name == "pets" && byTokens.value == 1370 && byTokens.secondary == 8)
+    #expect(byTokens.models.map(\.name) == ["claude-opus", "gpt-5.3-codex"])
+    #expect(byTokens.models[0].value == 1070 && byTokens.models[0].secondary == 3)
+    #expect(abs(byTokens.models[0].share - (1070.0 / 1370.0)) < 0.0001)
+
+    let byCalls = try #require(report.skillRows(for: .calls).first)
+    #expect(byCalls.name == "pets" && byCalls.value == 8 && byCalls.secondary == 1370)
+    #expect(byCalls.models.map(\.name) == ["gpt-5.3-codex", "claude-opus"])
+    #expect(byCalls.models[0].value == 5 && byCalls.models[0].secondary == 300)
+    #expect(abs(byCalls.models[0].share - (5.0 / 8.0)) < 0.0001)
+
+    // MCP rows support model drilldown by call count.
+    let mcp = try #require(report.mcpRows.first)
+    #expect(mcp.name == "github" && mcp.value == 6)
+    #expect(mcp.models.map(\.name) == ["claude-opus", "gpt-5.3-codex"])
+    #expect(mcp.models.map(\.value) == [4, 2])
+    #expect(abs(mcp.models[0].share - (4.0 / 6.0)) < 0.0001)
+}
+
 @Test func independentPreferenceOverrides() throws {
     var base = Preferences()
     base.language = "zh"

@@ -27,22 +27,55 @@ extension Dashboard {
                                 input: total * 3 / 100, output: total * 1 / 100, reasoning: total * 6 / 1000)
             let names = ["GPT-5.3 Codex", "Gemini Pro", "Claude Opus", "Gemini Flash", "Claude Sonnet", "GPT-5 mini", "GPT-5",
                          "Claude Haiku", "Gemini Flash Lite", "GPT-4.1", "GPT-4o mini", "o4-mini"]
+            let hitPerMille: [Int64] = [972, 958, 916, 944, 884, 926, 902, 854, 830, 795, 760, 710]
+            let writePerMille: [Int64] = [0, 0, 48, 0, 62, 0, 0, 74, 0, 0, 0, 0]
             var remainder = totals.costCents
             let models = [42, 23, 12, 7, 4, 3, 2, 2, 2, 1, 1, 1].enumerated().map { index, percent in
                 let cost = index == names.count - 1 ? remainder : totals.costCents * Int64(percent) / 100
                 remainder -= cost
-                return Breakdown(costCents: cost, name: names[index],
-                          tokens: total * Int64(percent) / 100)
+                let modelTokens = total * Int64(percent) / 100
+                let modelOutput = modelTokens * 1 / 100
+                let modelReasoning = modelTokens * 6 / 1000
+                let prompt = max(0, modelTokens - modelOutput - modelReasoning)
+                let modelCached = prompt * hitPerMille[index] / 1000
+                let modelWrite = prompt * writePerMille[index] / 1000
+                let modelInput = max(0, prompt - modelCached - modelWrite)
+                return Breakdown(costCents: cost, input: modelInput, output: modelOutput,
+                                 cached: modelCached, cacheCreation: modelWrite, reasoning: modelReasoning,
+                                 name: names[index], tokens: modelTokens)
             }
             let agents = [Breakdown(sessions: 74, name: "Codex", tokens: total / 2),
                           Breakdown(sessions: 31, name: "AntiGravity", tokens: total / 3),
                           Breakdown(sessions: 12, name: "Claude Code", tokens: total / 6)]
+            let reviewTokens = total / 6
+            let buildTokens = total / 9
+            let skills = [
+                Skill(name: "Review", tokens: reviewTokens, invocations: 24, byModel: [
+                    SkillModel(name: "GPT-5.3 Codex", tokens: reviewTokens * 55 / 100, invocations: 13),
+                    SkillModel(name: "Claude Opus", tokens: reviewTokens * 30 / 100, invocations: 7),
+                    SkillModel(name: "Gemini Pro", tokens: reviewTokens - reviewTokens * 85 / 100, invocations: 4)
+                ]),
+                Skill(name: "Build", tokens: buildTokens, invocations: 16, byModel: [
+                    SkillModel(name: "GPT-5.3 Codex", tokens: buildTokens * 62 / 100, invocations: 10),
+                    SkillModel(name: "Claude Sonnet", tokens: buildTokens - buildTokens * 62 / 100, invocations: 6)
+                ])
+            ]
+            let mcpTools = [
+                CallCount(name: "Xcode", count: 93, byModel: [
+                    CallCount(name: "Claude Opus", count: 52),
+                    CallCount(name: "GPT-5.3 Codex", count: 29),
+                    CallCount(name: "Claude Sonnet", count: 12)
+                ]),
+                CallCount(name: "GitHub", count: 58, byModel: [
+                    CallCount(name: "GPT-5.3 Codex", count: 35),
+                    CallCount(name: "Gemini Pro", count: 15),
+                    CallCount(name: "Claude Opus", count: 8)
+                ])
+            ]
             periods[name] = Report(totals: totals, deltaTokensPercent: name == "all" ? nil : 245.4,
                                    daily: series, userMessages: Int(total / 1_000_000), byModel: models, bySource: agents,
                                    sessions: 117, messages: series.reduce(0) { $0 + ($1.messages ?? 0) },
-                                   skills: [Skill(name: "Review", tokens: total / 6, invocations: 24),
-                                            Skill(name: "Build", tokens: total / 9, invocations: 16)],
-                                   mcpTools: [CallCount(name: "Xcode", count: 93), CallCount(name: "GitHub", count: 58)])
+                                   skills: skills, mcpTools: mcpTools)
         }
         func meter(_ key: String, _ label: String, _ remaining: Double, _ minutes: Double) -> Meter {
             Meter(key: key, label: label, usedPercent: 100 - remaining, remainingPercent: remaining,

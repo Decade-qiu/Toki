@@ -110,11 +110,13 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.insights)
             try await capture("insights" + suffix)
-            model.breakdowns = ["models", "cost"]
+            model.breakdowns = ["models", "cost", "cache"]
+            model.drilldowns = ["skill:Review", "mcp:Xcode"]
             try await capture("expanded" + suffix)
             try export("insights-full" + suffix)
             model.breakdowns = []
             try await captureBottom("insights-detail" + suffix)
+            model.drilldowns = []
             model.navigate(.settings)
             try await capture("settings" + suffix)
             try await captureBottom("settings-detail" + suffix)

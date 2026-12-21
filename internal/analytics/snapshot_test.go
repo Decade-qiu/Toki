@@ -307,3 +307,77 @@ func TestResumedSessionAndAttributedSkillTokens(t *testing.T) {
 		t.Fatal(day.Skills)
 	}
 }
+
+func TestBuildPerModelCacheAndSkillMCPModelDrilldowns(t *testing.T) {
+	t.Parallel()
+	events := []domain.UsageEvent{
+		{
+			EventID:                  "e1",
+			RecordType:               domain.UsageRecordBucket,
+			Source:                   "claude-code",
+			Model:                    "claude-opus-4-6-2026-01-01",
+			Project:                  "decade",
+			Timestamp:                testNow.Add(-time.Hour),
+			InputTokens:              100,
+			OutputTokens:             50,
+			CachedInputTokens:        800,
+			CacheCreationInputTokens: 100,
+			ReasoningOutputTokens:    20,
+			EstimatedCostCents:       40,
+			Skills:                   []string{"pets"},
+			SkillCounts:              map[string]int{"pets": 3},
+			MCPCounts:                map[string]int{"github": 4},
+		},
+		{
+			EventID:            "e2",
+			RecordType:         domain.UsageRecordBucket,
+			Source:             "codex",
+			Model:              "gpt-5.3-codex",
+			Project:            "decade",
+			Timestamp:          testNow.Add(-2 * time.Hour),
+			InputTokens:        50,
+			OutputTokens:       25,
+			CachedInputTokens:  450,
+			EstimatedCostCents: 20,
+			Skills:             []string{"pets"},
+			SkillTokens:        map[string]int64{"pets": 300},
+			SkillCounts:        map[string]int{"pets": 5},
+			MCPCounts:          map[string]int{"github": 2},
+		},
+	}
+
+	day := Build(events, nil, testNow, nil).Periods["day"]
+	if len(day.ByModel) != 2 {
+		t.Fatalf("by_model = %#v", day.ByModel)
+	}
+	opus := day.ByModel[0]
+	if opus.Name != "claude-opus-4-6" || opus.Input != 100 || opus.Cached != 800 || opus.CacheCreation != 100 || opus.Output != 50 || opus.Reasoning != 20 {
+		t.Fatalf("opus breakdown = %#v", opus)
+	}
+	codex := day.ByModel[1]
+	if codex.Name != "gpt-5.3-codex" || codex.Input != 50 || codex.Cached != 450 || codex.CacheCreation != 0 {
+		t.Fatalf("codex breakdown = %#v", codex)
+	}
+
+	if len(day.Skills) != 1 || day.Skills[0].Name != "pets" || day.Skills[0].Models != 2 || day.Skills[0].Invocations != 8 {
+		t.Fatalf("skills = %#v", day.Skills)
+	}
+	skillModels := day.Skills[0].ByModel
+	if len(skillModels) != 2 {
+		t.Fatalf("skill by_model = %#v", skillModels)
+	}
+	if skillModels[0].Name != "claude-opus-4-6" || skillModels[0].Tokens != 1070 || skillModels[0].Invocations != 3 {
+		t.Fatalf("skill model[0] = %#v", skillModels[0])
+	}
+	if skillModels[1].Name != "gpt-5.3-codex" || skillModels[1].Tokens != 300 || skillModels[1].Invocations != 5 {
+		t.Fatalf("skill model[1] = %#v", skillModels[1])
+	}
+
+	if len(day.MCPTools) != 1 || day.MCPTools[0].Name != "github" || day.MCPTools[0].Count != 6 {
+		t.Fatalf("mcp = %#v", day.MCPTools)
+	}
+	mcpModels := day.MCPTools[0].ByModel
+	if len(mcpModels) != 2 || mcpModels[0].Name != "claude-opus-4-6" || mcpModels[0].Count != 4 || mcpModels[1].Name != "gpt-5.3-codex" || mcpModels[1].Count != 2 {
+		t.Fatalf("mcp by_model = %#v", mcpModels)
+	}
+}

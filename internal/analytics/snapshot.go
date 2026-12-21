@@ -111,14 +111,27 @@ type DailyPoint struct {
 }
 
 type Breakdown struct {
-	Name      string      `json:"name"`
-	Family    string      `json:"family,omitempty"`
-	Tokens    int64       `json:"tokens"`
-	CostCents int64       `json:"cost_cents"`
-	Events    int         `json:"events"`
-	Sessions  int         `json:"sessions,omitempty"`
-	Messages  int         `json:"messages,omitempty"`
-	Via       []Breakdown `json:"via,omitempty"`
+	Name          string      `json:"name"`
+	Family        string      `json:"family,omitempty"`
+	Tokens        int64       `json:"tokens"`
+	Input         int64       `json:"input,omitempty"`
+	Output        int64       `json:"output,omitempty"`
+	Cached        int64       `json:"cached,omitempty"`
+	CacheCreation int64       `json:"cache_creation,omitempty"`
+	Reasoning     int64       `json:"reasoning,omitempty"`
+	CostCents     int64       `json:"cost_cents"`
+	Events        int         `json:"events"`
+	Sessions      int         `json:"sessions,omitempty"`
+	Messages      int         `json:"messages,omitempty"`
+	Via           []Breakdown `json:"via,omitempty"`
+}
+
+// SkillModelItem holds one model's share within a skill breakdown row.
+type SkillModelItem struct {
+	Name        string `json:"name"`
+	Tokens      int64  `json:"tokens"`
+	CostCents   int64  `json:"cost_cents,omitempty"`
+	Invocations int64  `json:"invocations"`
 }
 
 // SkillItem holds one skill breakdown row. Tokens and cost are fanned out
@@ -126,17 +139,19 @@ type Breakdown struct {
 // whole token count to each of them, so the skill totals deliberately exceed
 // the period total. ActiveDays counts distinct calendar days with activity.
 type SkillItem struct {
-	Name        string `json:"name"`
-	Tokens      int64  `json:"tokens"`
-	CostCents   int64  `json:"cost_cents"`
-	Invocations int64  `json:"invocations"`
-	ActiveDays  int    `json:"active_days"`
-	Models      int    `json:"models"`
+	Name        string           `json:"name"`
+	Tokens      int64            `json:"tokens"`
+	CostCents   int64            `json:"cost_cents"`
+	Invocations int64            `json:"invocations"`
+	ActiveDays  int              `json:"active_days"`
+	Models      int              `json:"models"`
+	ByModel     []SkillModelItem `json:"by_model,omitempty"`
 }
 
 type CountItem struct {
-	Name  string `json:"name"`
-	Count int64  `json:"count"`
+	Name    string      `json:"name"`
+	Count   int64       `json:"count"`
+	ByModel []CountItem `json:"by_model,omitempty"`
 }
 
 type periodDefinition struct {
@@ -260,6 +275,7 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 	bucketBySource := newBreakdownSet()
 	sessionBySource := newBreakdownSet()
 	mcp := map[string]int64{}
+	mcpByModel := map[string]map[string]int64{}
 	skills := newSkillSet()
 	daily := newTrendSet()
 	hourly := newTrendSet()
@@ -301,12 +317,25 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 		tokens := event.TotalTokens()
 		cost := event.EstimatedCostCents
 		canonical := CanonicalModel(event.Model)
+		modelName := canonical
+		if modelName == "" {
+			modelName = "unknown"
+		}
 
-		models.accumulate(canonical, event.ModelFamily, tokens, cost)
+		models.accumulateUsage(canonical, event.ModelFamily, event)
 		projects.accumulate(event.Project, "", tokens, cost)
 		bucketBySource.accumulate(event.Source, "", tokens, cost)
 		for name, count := range event.MCPCounts {
+			if strings.TrimSpace(name) == "" || count <= 0 {
+				continue
+			}
 			mcp[name] += int64(count)
+			perModel := mcpByModel[name]
+			if perModel == nil {
+				perModel = map[string]int64{}
+				mcpByModel[name] = perModel
+			}
+			perModel[modelName] += int64(count)
 		}
 		skills.accumulate(event)
 		daily.bucket(localDateKey(event.Timestamp), event, canonical)
@@ -325,7 +354,7 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 	stats.ByModel = models.sortedByTokens()
 	stats.ByProject = projects.sortedByTokens()
 	stats.BySource = decomposeSourceBreakdown(joinSourceBreakdown(bucketBySource, sessionBySource))
-	stats.MCPTools = sortedCounts(mcp)
+	stats.MCPTools = sortedMCPCounts(mcp, mcpByModel)
 	stats.Skills = skills.sorted()
 	if definition.hourly {
 		stats.Daily = hourly.expandHours(current.since, 24)
@@ -428,6 +457,21 @@ func (s *breakdownSet) accumulate(rawName, family string, tokens, costCents int6
 	item := s.ensure(rawName)
 	item.Tokens += tokens
 	item.CostCents += costCents
+	item.Events++
+	if family = strings.TrimSpace(family); family > item.Family {
+		item.Family = family
+	}
+}
+
+func (s *breakdownSet) accumulateUsage(rawName, family string, event domain.UsageEvent) {
+	item := s.ensure(rawName)
+	item.Tokens += event.TotalTokens()
+	item.Input += event.InputTokens
+	item.Output += event.OutputTokens
+	item.Cached += event.CachedInputTokens
+	item.CacheCreation += event.CacheCreationInputTokens
+	item.Reasoning += event.ReasoningOutputTokens
+	item.CostCents += event.EstimatedCostCents
 	item.Events++
 	if family = strings.TrimSpace(family); family > item.Family {
 		item.Family = family
@@ -554,7 +598,7 @@ func decomposeSourceBreakdown(rows []Breakdown) []Breakdown {
 type skillAccumulator struct {
 	item   SkillItem
 	days   map[string]bool
-	models map[string]bool
+	models map[string]*SkillModelItem
 }
 
 type skillSet struct {
@@ -571,6 +615,10 @@ func (s *skillSet) accumulate(event domain.UsageEvent) {
 		return
 	}
 	tokens := event.TotalTokens()
+	modelName := CanonicalModel(event.Model)
+	if modelName == "" {
+		modelName = "unknown"
+	}
 	for _, rawName := range event.Skills {
 		name := strings.TrimSpace(rawName)
 		if name == "" {
@@ -581,7 +629,7 @@ func (s *skillSet) accumulate(event domain.UsageEvent) {
 			entry = &skillAccumulator{
 				item:   SkillItem{Name: name},
 				days:   map[string]bool{},
-				models: map[string]bool{},
+				models: map[string]*SkillModelItem{},
 			}
 			s.items[name] = entry
 			s.order = append(s.order, name)
@@ -591,11 +639,19 @@ func (s *skillSet) accumulate(event domain.UsageEvent) {
 			attributed = min(tokens, max(int64(0), exact))
 			cost = int64(float64(cost)*float64(attributed)/float64(tokens) + 0.5)
 		}
+		invocations := int64(event.SkillCounts[name])
 		entry.item.Tokens += attributed
 		entry.item.CostCents += cost
-		entry.item.Invocations += int64(event.SkillCounts[name])
+		entry.item.Invocations += invocations
 		entry.days[localDateKey(event.Timestamp)] = true
-		entry.models[event.Model] = true
+		modelEntry := entry.models[modelName]
+		if modelEntry == nil {
+			modelEntry = &SkillModelItem{Name: modelName}
+			entry.models[modelName] = modelEntry
+		}
+		modelEntry.Tokens += attributed
+		modelEntry.CostCents += cost
+		modelEntry.Invocations += invocations
 	}
 }
 
@@ -605,13 +661,30 @@ func (s *skillSet) sorted() []SkillItem {
 		entry := s.items[name]
 		entry.item.ActiveDays = len(entry.days)
 		entry.item.Models = len(entry.models)
+		byModel := make([]SkillModelItem, 0, len(entry.models))
+		for _, item := range entry.models {
+			byModel = append(byModel, *item)
+		}
+		sort.SliceStable(byModel, func(i, j int) bool {
+			if byModel[i].Tokens != byModel[j].Tokens {
+				return byModel[i].Tokens > byModel[j].Tokens
+			}
+			if byModel[i].Invocations != byModel[j].Invocations {
+				return byModel[i].Invocations > byModel[j].Invocations
+			}
+			return byModel[i].Name < byModel[j].Name
+		})
+		entry.item.ByModel = byModel
 		out = append(out, entry.item)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Tokens == out[j].Tokens {
-			return out[i].Name < out[j].Name
+		if out[i].Tokens != out[j].Tokens {
+			return out[i].Tokens > out[j].Tokens
 		}
-		return out[i].Tokens > out[j].Tokens
+		if out[i].Invocations != out[j].Invocations {
+			return out[i].Invocations > out[j].Invocations
+		}
+		return out[i].Name < out[j].Name
 	})
 	return out
 }
@@ -711,6 +784,27 @@ func topModelForTrend(modelTokens map[string]int64) string {
 		}
 	}
 	return best
+}
+
+func sortedMCPCounts(input map[string]int64, byModel map[string]map[string]int64) []CountItem {
+	out := make([]CountItem, 0, len(input))
+	for name, count := range input {
+		if strings.TrimSpace(name) == "" || count <= 0 {
+			continue
+		}
+		out = append(out, CountItem{
+			Name:    name,
+			Count:   count,
+			ByModel: sortedCounts(byModel[name]),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count == out[j].Count {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Count > out[j].Count
+	})
+	return out
 }
 
 func sortedCounts(input map[string]int64) []CountItem {

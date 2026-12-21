@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published var activityRange = 365
     @Published var expanded = Set<String>()
     @Published var breakdowns = Set<String>()
+    @Published var drilldowns = Set<String>()
+    @Published var skillMetric: SkillMetric?
     @Published private(set) var sample: Bool
     @Published private(set) var proxyStatus: NativeProxy.Status = .off
     @Published var settingsError: String?
@@ -209,6 +211,8 @@ final class AppModel: ObservableObject {
             activityRange = 365
             expanded.removeAll()
             breakdowns.removeAll()
+            drilldowns.removeAll()
+            skillMetric = nil
             sample = useSample
             started = false
             collection = nil

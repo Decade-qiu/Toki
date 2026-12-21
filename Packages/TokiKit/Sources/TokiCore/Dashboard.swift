@@ -27,15 +27,44 @@ public struct Report: Decodable, Sendable {
     public var mcpTools: [CallCount]?
 }
 
+public struct SkillModel: Decodable, Sendable, Equatable {
+    public let name: String
+    public let tokens: Int64
+    public let invocations: Int64
+    public var costCents: Int64?
+
+    public init(name: String, tokens: Int64, invocations: Int64, costCents: Int64? = nil) {
+        self.name = name
+        self.tokens = tokens
+        self.invocations = invocations
+        self.costCents = costCents
+    }
+}
+
 public struct Skill: Decodable, Sendable {
     public let name: String
     public let tokens: Int64
     public let invocations: Int64
+    public var byModel: [SkillModel]?
+
+    public init(name: String, tokens: Int64, invocations: Int64, byModel: [SkillModel]? = nil) {
+        self.name = name
+        self.tokens = tokens
+        self.invocations = invocations
+        self.byModel = byModel
+    }
 }
 
-public struct CallCount: Decodable, Sendable {
+public struct CallCount: Decodable, Sendable, Equatable {
     public let name: String
     public let count: Int64
+    public var byModel: [CallCount]?
+
+    public init(name: String, count: Int64, byModel: [CallCount]? = nil) {
+        self.name = name
+        self.count = count
+        self.byModel = byModel
+    }
 }
 
 public struct Totals: Decodable, Sendable {
@@ -52,6 +81,8 @@ public struct Totals: Decodable, Sendable {
         return read + min(max(0, cacheCreation), max(0, total) - read)
     }
     public var cacheShare: Double { total > 0 ? Double(cacheTotal) / Double(total) : 0 }
+    public var promptTokens: Int64 { max(0, input) + max(0, cached) + max(0, cacheCreation) }
+    public var cacheHitRate: Double { promptTokens > 0 ? Double(max(0, cached)) / Double(promptTokens) : 0 }
     public var cost: String { String(format: "$%.2f", Double(costCents) / 100) }
     public var headline: String {
         total >= 999_995_000 ? String(format: "%.2fB", Double(total) / 1e9)
@@ -70,8 +101,28 @@ public struct Point: Decodable, Sendable {
 public struct Breakdown: Decodable, Sendable {
     public var costCents: Int64?
     public var sessions: Int64?
+    public var input: Int64?
+    public var output: Int64?
+    public var cached: Int64?
+    public var cacheCreation: Int64?
+    public var reasoning: Int64?
     public let name: String
     public let tokens: Int64
+
+    public init(costCents: Int64? = nil, sessions: Int64? = nil,
+                input: Int64? = nil, output: Int64? = nil, cached: Int64? = nil,
+                cacheCreation: Int64? = nil, reasoning: Int64? = nil,
+                name: String, tokens: Int64) {
+        self.costCents = costCents
+        self.sessions = sessions
+        self.input = input
+        self.output = output
+        self.cached = cached
+        self.cacheCreation = cacheCreation
+        self.reasoning = reasoning
+        self.name = name
+        self.tokens = tokens
+    }
 }
 
 public struct Provider: Decodable, Sendable {
