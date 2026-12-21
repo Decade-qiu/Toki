@@ -273,4 +273,27 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(model.enabled)
         XCTAssertEqual(fixture.stops, 0)
     }
+
+    @MainActor func testWorkspaceNotificationOffMainThreadHopsToMainActor() async throws {
+        let fixture = Fixture()
+        fixture.open = ["test.one"]
+        let model = try setupModel(fixture)
+        let integration = Integration(model: model)
+        let controller = NativeProxy(integration: integration)
+        controller.bootIfNeeded()
+        try await settle(model)
+        fixture.probe = .timeout
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                integration.workspaceDidChange(Notification(name: NSWorkspace.didWakeNotification))
+                continuation.resume()
+            }
+        }
+        for _ in 0..<100 where controller.status != .warning {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(controller.status, .warning)
+        controller.shutdown()
+        fixture.finish()
+    }
 }

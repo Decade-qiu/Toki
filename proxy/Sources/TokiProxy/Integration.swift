@@ -15,7 +15,7 @@ import Combine
         guard timer == nil else { return }
         model.load()
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification] {
-            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changed(_:)), name: name, object: nil)
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(workspaceDidChange(_:)), name: name, object: nil)
         }
         if NativeProxy.requested {
             if CommandLine.arguments.contains("--proxy-check") {
@@ -38,11 +38,26 @@ import Combine
         timer?.tolerance = 3
     }
 
-    @objc func changed(_ notification: Notification) {
-        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-           !model.config.applications.contains(where: { $0.id == app.bundleIdentifier }) { return }
+    @objc nonisolated func workspaceDidChange(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        let hasApp = app != nil
+        let bundleID = app?.bundleIdentifier
+        let isWake = notification.name == NSWorkspace.didWakeNotification
+        Task { @MainActor [weak self] in
+            self?.handleWorkspaceChange(hasApp: hasApp, bundleID: bundleID, isWake: isWake)
+        }
+    }
+
+    func changed(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        handleWorkspaceChange(hasApp: app != nil, bundleID: app?.bundleIdentifier,
+                              isWake: notification.name == NSWorkspace.didWakeNotification)
+    }
+
+    private func handleWorkspaceChange(hasApp: Bool, bundleID: String?, isWake: Bool) {
+        if hasApp, !model.config.applications.contains(where: { $0.id == bundleID }) { return }
         model.inspect()
-        if notification.name == NSWorkspace.didWakeNotification { model.refreshActive(force: true) }
+        if isWake { model.refreshActive(force: true) }
     }
 
     func shutdown() {

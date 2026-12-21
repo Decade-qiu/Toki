@@ -71,14 +71,28 @@ final class TokiApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func reopen() { status?.show() }
-    @objc private func wake() { model.refreshIfStale() }
-    @objc private func dayChanged() {
-        model.charts.clear()
-        if model.live { model.refresh() }
+    // Foundation notifications such as NSCalendarDayChanged can be delivered off the main thread.
+    // Keep Obj-C selectors nonisolated so Swift 6 does not trap before hopping to MainActor.
+    @objc nonisolated private func reopen() {
+        Task { @MainActor [weak self] in self?.status?.show() }
+    }
+
+    @objc nonisolated private func wake() {
+        Task { @MainActor [weak self] in self?.model.refreshIfStale() }
+    }
+
+    @objc nonisolated private func dayChanged() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            model.charts.clear()
+            if model.live { model.refresh() }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
         model.stop()
         status?.shutdown()
         model.proxy.shutdown()

@@ -37,6 +37,8 @@ final class ChartCache {
         return values
     }
 
+    var isEmpty: Bool { trend == nil && heatmap == nil }
+
     func clear() {
         trend = nil
         heatmap = nil

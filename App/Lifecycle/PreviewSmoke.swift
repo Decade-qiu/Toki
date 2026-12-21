@@ -7,7 +7,7 @@ import TokiData
 /// Only export views populated by the built-in synthetic fixture.
 @MainActor
 func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws {
-    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, hiddenIconDismissal, hiddenIconToggle, snapshot, periodPicker, navigation, settings }
+    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, hiddenIconDismissal, hiddenIconToggle, snapshot, periodPicker, navigation, settings, backgroundDayChange }
     func picker(in view: NSView) -> NSPopUpButton? {
         if let selector = view as? NSPopUpButton, selector.numberOfItems == 4 { return selector }
         for child in view.subviews {
@@ -289,6 +289,24 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         controller.setMemoryPressure(true)
         guard fresh.contentView == nil else { throw Failure.eviction }
         controller.setMemoryPressure(false)
+    }
+
+    // Foundation posts NSCalendarDayChanged / NSSystemTimeZoneDidChange off the main thread.
+    // Posting them from a background queue must not trigger Swift 6 MainActor isolation traps.
+    if let snapshot = model.dashboard?.snapshot {
+        _ = model.charts.trend(for: snapshot, period: model.period)
+        guard !model.charts.isEmpty else { throw Failure.backgroundDayChange }
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+                NotificationCenter.default.post(name: .NSSystemTimeZoneDidChange, object: nil)
+                continuation.resume()
+            }
+        }
+        for _ in 0..<40 where !model.charts.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard model.charts.isEmpty else { throw Failure.backgroundDayChange }
     }
 
     try await verifyStatusBarIconPersistenceAndConflict()
