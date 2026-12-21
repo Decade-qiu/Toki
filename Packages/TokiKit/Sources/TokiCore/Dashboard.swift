@@ -200,6 +200,8 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var popoverHotkeyEnabled: Bool?
     public var popoverHotkey: String?
     public var theme: String?
+    public var glassBackgroundEnabled: Bool?
+    public var glassTransparencyPercent: Int?
     public var language: String?
     public var homeHeatmapEnabled: Bool?
     public var visibleProviders: [String]?

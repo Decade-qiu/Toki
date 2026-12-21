@@ -182,8 +182,33 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         try await capture("settings-gray-en")
         model.navigate(.proxy, tab: .apps)
         try await capture("proxy-gray")
-        model.change { $0.theme = "dark" }
-        guard !model.isGray, model.colorScheme == .dark else { throw Failure.settings }
+        model.change {
+            $0.theme = "dark"
+            $0.glassBackgroundEnabled = true
+            $0.glassTransparencyPercent = 55
+            $0.language = "zh"
+        }
+        guard model.glassBackground, model.glassTransparencyPercent == 55 else { throw Failure.settings }
+        model.navigate(.overview)
+        try await capture("overview-glass")
+        try export("overview-glass-export")
+        model.navigate(.settings)
+        try await capture("settings-glass")
+        model.change {
+            $0.theme = "light"
+            $0.glassTransparencyPercent = 85
+            $0.language = "en"
+        }
+        guard model.glassTransparencyPercent == 85 else { throw Failure.settings }
+        try await capture("settings-glass-light-en")
+        model.navigate(.proxy, tab: .apps)
+        try await capture("proxy-glass-light")
+        model.change {
+            $0.theme = "dark"
+            $0.glassBackgroundEnabled = false
+            $0.glassTransparencyPercent = Preferences.defaultGlassTransparencyPercent
+        }
+        guard !model.isGray, !model.glassBackground, model.colorScheme == .dark else { throw Failure.settings }
         model.navigate(.overview)
         model.change { $0.language = "ja" }
         guard model.counted("Active days", 9, "{count} active days", "{count} 个活跃日").contains("9") else { throw Failure.settings }

@@ -15,7 +15,16 @@ struct DashboardView: View {
             default: dashboard
             }
         }
-        .background(palette.canvas)
+        .background {
+            WindowCanvasBackground(
+                canvas: palette.canvas,
+                dark: scheme == .dark,
+                glassEnabled: model.glassBackground,
+                transparencyPercent: model.glassTransparencyPercent,
+                cornerRadius: 17,
+                exporting: exporting
+            )
+        }
         .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         .environment(\.exportingPage, exporting)
         .environment(\.tokiAccent, palette.accent)

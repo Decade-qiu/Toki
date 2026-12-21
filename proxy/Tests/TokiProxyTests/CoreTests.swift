@@ -59,6 +59,22 @@ final class CoreTests: XCTestCase {
     }
 
     @MainActor
+    func testProxyConfigureSyncsGlassAndGrayFlags() {
+        let model = Model()
+        let proxy = NativeProxy(integration: Integration(model: model))
+        XCTAssertFalse(model.glassBackground)
+        XCTAssertFalse(model.grayAppearance)
+        proxy.configure(theme: "cobalt", language: "en", sample: false, gray: true, glass: true)
+        XCTAssertEqual(model.visualTheme, .cobalt)
+        XCTAssertEqual(model.language, "en")
+        XCTAssertTrue(model.grayAppearance)
+        XCTAssertTrue(model.glassBackground)
+        proxy.configure(theme: "default", language: "zh", sample: false, gray: false, glass: false)
+        XCTAssertFalse(model.grayAppearance)
+        XCTAssertFalse(model.glassBackground)
+    }
+
+    @MainActor
     func testSampleIsInert() async {
         let model = Model(simulated: true)
         model.checkEngine()

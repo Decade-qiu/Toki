@@ -47,11 +47,12 @@ public final class NativeProxy {
         onChange?(status)
     }
 
-    public func configure(theme: String, language: String, sample: Bool, gray: Bool = false) {
+    public func configure(theme: String, language: String, sample: Bool, gray: Bool = false, glass: Bool = false) {
         let model = sample ? example : integration.model
         let palette = ProxyVisualTheme.resolve(theme)
         if model.visualTheme != palette { model.visualTheme = palette }
         if model.grayAppearance != gray { model.grayAppearance = gray }
+        if model.glassBackground != glass { model.glassBackground = glass }
         if model.language != language { model.language = language }
     }
 

@@ -103,6 +103,8 @@ final class AppModel: ObservableObject {
     }
 
     var isGray: Bool { settings.theme == "gray" }
+    var glassBackground: Bool { settings.isGlassBackgroundEnabled }
+    var glassTransparencyPercent: Int { settings.resolvedGlassTransparencyPercent }
 
     var colorScheme: ColorScheme? {
         switch settings.theme {
@@ -182,7 +184,7 @@ final class AppModel: ObservableObject {
     private func apply(_ preferences: Preferences) {
         settings = preferences
         if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
-        proxy.configure(theme: theme.rawValue, language: language, sample: !live, gray: isGray)
+        proxy.configure(theme: theme.rawValue, language: language, sample: !live, gray: isGray, glass: glassBackground)
         let seconds = sample || testing ? 0 : settings.refreshSeconds ?? 300
         if scheduled != seconds {
             scheduled = seconds

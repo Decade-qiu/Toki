@@ -513,3 +513,52 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(loaded.statusBarShowIcon == false)
     #expect(loaded.titleMode == "icon_only")
 }
+
+@Test func glassBackgroundPreferencesClampingAndPersistence() throws {
+    // Legacy JSON without glass settings defaults to disabled and 55% transparency.
+    let legacy = try JSONDecoder().decode(Preferences.self, from: Data(#"{"theme":"dark"}"#.utf8))
+    #expect(legacy.glassBackgroundEnabled == nil)
+    #expect(!legacy.isGlassBackgroundEnabled)
+    #expect(legacy.glassTransparencyPercent == nil)
+    #expect(legacy.resolvedGlassTransparencyPercent == Preferences.defaultGlassTransparencyPercent)
+
+    // Snake-case settings.json decodes glass settings properly.
+    let fileSettings = Data(#"{"glass_background_enabled":true,"glass_transparency_percent":75}"#.utf8)
+    let decoded = try SnapshotFileSource.decode(snapshotJSON(), settings: fileSettings)
+    #expect(decoded.settings.isGlassBackgroundEnabled)
+    #expect(decoded.settings.resolvedGlassTransparencyPercent == 75)
+
+    // Out-of-bounds transparency percentages clamp cleanly on both resolution and merge.
+    var base = Preferences()
+    base.glassBackgroundEnabled = true
+    base.glassTransparencyPercent = 5
+    #expect(base.resolvedGlassTransparencyPercent == Preferences.glassTransparencyRange.lowerBound)
+    #expect(base.applying(Preferences()).glassTransparencyPercent == Preferences.glassTransparencyRange.lowerBound)
+
+    var high = Preferences()
+    high.glassTransparencyPercent = 150
+    let mergedHigh = base.applying(high)
+    #expect(mergedHigh.isGlassBackgroundEnabled)
+    #expect(mergedHigh.glassTransparencyPercent == Preferences.glassTransparencyRange.upperBound)
+    #expect(mergedHigh.resolvedGlassTransparencyPercent == Preferences.glassTransparencyRange.upperBound)
+
+    var disable = Preferences()
+    disable.glassBackgroundEnabled = false
+    let mergedDisabled = mergedHigh.applying(disable)
+    #expect(!mergedDisabled.isGlassBackgroundEnabled)
+    #expect(mergedDisabled.resolvedGlassTransparencyPercent == Preferences.glassTransparencyRange.upperBound)
+
+    // UserDefaults round-trip preserves glass toggle and transparency value.
+    let domain = "TokiTests.GlassBackground.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    var saved = Preferences()
+    saved.glassBackgroundEnabled = true
+    saved.glassTransparencyPercent = 80
+    let encoded = try JSONEncoder().encode(saved)
+    NativePreferences.migrate(defaults: defaults, preview: [NativePreferences.key: encoded])
+    let loadedData = try #require(defaults.data(forKey: NativePreferences.key))
+    let loaded = try JSONDecoder().decode(Preferences.self, from: loadedData)
+    #expect(loaded.glassBackgroundEnabled == true)
+    #expect(loaded.glassTransparencyPercent == 80)
+}

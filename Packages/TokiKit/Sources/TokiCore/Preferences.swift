@@ -1,9 +1,24 @@
 import Foundation
 
 extension Preferences {
+    public static let defaultGlassTransparencyPercent = 55
+    public static let glassTransparencyRange = 10...100
+
     // Settings, the live status item and its preview must resolve the same choices.
     public var showsStatusBarIcon: Bool {
         statusBarShowIcon ?? true
+    }
+
+    public var isGlassBackgroundEnabled: Bool {
+        glassBackgroundEnabled == true
+    }
+
+    public var resolvedGlassTransparencyPercent: Int {
+        Self.clampedGlassTransparencyPercent(glassTransparencyPercent ?? Self.defaultGlassTransparencyPercent)
+    }
+
+    public static func clampedGlassTransparencyPercent(_ value: Int) -> Int {
+        min(glassTransparencyRange.upperBound, max(glassTransparencyRange.lowerBound, value))
     }
 
     public var statusMetrics: [String] {
@@ -29,6 +44,8 @@ extension Preferences {
             if let value = overrides[keyPath: key] { output[keyPath: key] = value }
         }
         merge(\.theme)
+        merge(\.glassBackgroundEnabled)
+        merge(\.glassTransparencyPercent)
         merge(\.visualTheme)
         merge(\.visualDesign)
         merge(\.language)
@@ -51,6 +68,9 @@ extension Preferences {
         output.popoverHotkeyEnabled = overrides.popoverHotkeyEnabled ?? (inheritWindow ? popoverHotkeyEnabled : nil) ?? false
         output.popoverHotkey = overrides.popoverHotkey ?? popoverHotkey ?? "Cmd+Shift+K"
         output.surfaceMode = overrides.surfaceMode ?? (inheritWindow ? surfaceMode : nil) ?? "popover"
+        if let transparency = output.glassTransparencyPercent {
+            output.glassTransparencyPercent = Self.clampedGlassTransparencyPercent(transparency)
+        }
         let warning = min(99, max(1, output.warningPercent ?? 70))
         output.warningPercent = warning
         output.criticalPercent = min(100, max(warning + 1, output.criticalPercent ?? 90))

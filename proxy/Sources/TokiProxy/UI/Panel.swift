@@ -58,7 +58,7 @@ struct Panel: View {
         }
         .font(.system(size: 13))
         .foregroundStyle(p.textPrimary)
-        .background(p.canvas)
+        .background(m.glassBackground ? Color.clear : p.canvas)
         .tint(p.accent)
         .onChange(of: m.selectedTab) { _ in close() }
     }
@@ -132,7 +132,7 @@ struct Panel: View {
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(scheme == .dark ? p.surfaceStrong : p.canvas)
+                                .fill(scheme == .dark ? p.surfaceStrong : (m.glassBackground ? p.canvas.opacity(0.78) : p.canvas))
                                 .shadow(color: .black.opacity(0.09), radius: 2, y: 1)
                         }
                     }

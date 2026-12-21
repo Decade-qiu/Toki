@@ -8,6 +8,7 @@ struct SettingsPage: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.tokiAccent) private var accent
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var shortcut = ""
     @State private var saved = false
     @State private var noticeTask: Task<Void, Never>?
@@ -120,7 +121,7 @@ struct SettingsPage: View {
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? Color.ink : .muted)
                         .frame(maxWidth: .infinity).frame(height: 22)
-                        .background(selected ? (scheme == .dark ? Color.white.opacity(0.14) : .white) : .clear,
+                        .background(selected ? (scheme == .dark ? Color.white.opacity(0.14) : (model.glassBackground ? Color.white.opacity(0.78) : .white)) : .clear,
                                     in: RoundedRectangle(cornerRadius: 5))
                         .contentShape(Rectangle())
                 }
@@ -175,6 +176,29 @@ struct SettingsPage: View {
                 }
             }
             divider
+            toggle(t("Glass background", "透明玻璃背景"), isOn: binding(\.glassBackgroundEnabled, false))
+            if model.glassBackground {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(t("Transparency", "透明度"))
+                            .foregroundStyle(Color.muted)
+                        Spacer()
+                        Text("\(model.glassTransparencyPercent)%")
+                            .foregroundStyle(Color.muted)
+                            .monospacedDigit()
+                    }
+                    Slider(
+                        value: glassTransparencyBinding,
+                        in: Double(Preferences.glassTransparencyRange.lowerBound)...Double(Preferences.glassTransparencyRange.upperBound)
+                    )
+                    .controlSize(.small)
+                    .accessibilityLabel(t("Transparency", "透明度"))
+                    if reduceTransparency {
+                        help(t("Reduce Transparency is enabled in System Settings.", "系统已开启“降低透明度”，当前已回退为实色背景。"))
+                    }
+                }
+            }
+            divider
             HStack {
                 Text(t("Language", "语言"))
                 Spacer()
@@ -194,6 +218,17 @@ struct SettingsPage: View {
                     .frame(width: 152)
             }
         }
+    }
+
+    private var glassTransparencyBinding: Binding<Double> {
+        Binding(
+            get: { Double(model.glassTransparencyPercent) },
+            set: { value in
+                let next = Preferences.clampedGlassTransparencyPercent(Int(value.rounded()))
+                guard next != model.glassTransparencyPercent else { return }
+                model.change { $0.glassTransparencyPercent = next }
+            }
+        )
     }
 
     private func themeName(_ theme: ProxyVisualTheme) -> String {

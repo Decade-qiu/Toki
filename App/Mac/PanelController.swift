@@ -23,6 +23,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private weak var anchor: NSStatusBarButton?
     private var panel: NSPanel?
     private var pinned = false
+    private var glassBackground = false
     private var monitor: Any?
     private var focusTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
@@ -85,6 +86,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         window.contentView = host
         window.initialFirstResponder = host
         window.delegate = self
+        glassBackground = model.glassBackground
         return window
     }
 
@@ -125,6 +127,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func syncMode() {
+        if glassBackground != model.glassBackground {
+            glassBackground = model.glassBackground
+            panel?.invalidateShadow()
+        }
         if pinned != model.pinned {
             pinned = model.pinned
             if let monitor { NSEvent.removeMonitor(monitor) }
