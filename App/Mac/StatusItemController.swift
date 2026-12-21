@@ -7,18 +7,19 @@ final class StatusItemController: NSObject {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let shortcut = HotKeyController()
     private let model: AppModel
+    private let iconImage: NSImage?
     private(set) var panel: PanelController?
 
     init(model: AppModel) {
         self.model = model
+        let image = NSImage(named: "toki-template")
+        image?.isTemplate = true
+        image?.size = NSSize(width: 20, height: 20)
+        self.iconImage = image
         super.init()
         item.autosaveName = AppModel.name
         item.isVisible = true
         guard let button = item.button else { return }
-        let image = NSImage(named: "toki-template")
-        image?.isTemplate = true
-        image?.size = NSSize(width: 20, height: 20)
-        button.image = image
         button.setAccessibilityLabel(AppModel.name)
         button.setAccessibilityIdentifier(AppModel.name)
         button.target = self
@@ -33,9 +34,20 @@ final class StatusItemController: NSObject {
 
     private func update() {
         guard let button = item.button else { return }
-        let title = model.sample ? "Demo" : (model.dashboard?.title ?? "")
-        button.title = title.isEmpty ? "" : " " + title
-        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeft
+        let presentation = StatusBarPresentation.resolve(
+            dashboard: model.dashboard,
+            settings: model.settings,
+            sample: model.sample
+        )
+        if presentation.showsIcon {
+            button.image = iconImage
+            button.title = presentation.buttonTitle
+            button.imagePosition = presentation.title.isEmpty ? .imageOnly : .imageLeft
+        } else {
+            button.title = presentation.buttonTitle
+            button.imagePosition = .noImage
+            button.image = nil
+        }
         button.toolTip = model.message.isEmpty ? AppModel.name : AppModel.name + " · " + model.message
         panel?.syncMode()
         panel?.prepareIfNeeded()

@@ -1,12 +1,13 @@
 #if DEBUG
 import AppKit
 import TokiCore
+import TokiData
 
 /// Exercises the actual status item and window without screen recording or accessibility access.
 /// Only export views populated by the built-in synthetic fixture.
 @MainActor
 func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws {
-    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, snapshot, periodPicker, navigation, settings }
+    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, hiddenIconDismissal, hiddenIconToggle, snapshot, periodPicker, navigation, settings }
     func picker(in view: NSView) -> NSPopUpButton? {
         if let selector = view as? NSPopUpButton, selector.numberOfItems == 4 { return selector }
         for child in view.subviews {
@@ -117,6 +118,13 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.navigate(.settings)
             try await capture("settings" + suffix)
             try await captureBottom("settings-detail" + suffix)
+            if !dark {
+                model.change { $0.statusBarShowIcon = false }
+                try await capture("settings-no-icon")
+                model.change { $0.titleMode = "icon_only" }
+                try await capture("settings-icon-only-hidden")
+                model.change { $0.statusBarShowIcon = true; $0.titleMode = "plan" }
+            }
             model.change {
                 $0.providerOrder = ["codex", "antigravity"]
                 $0.warningPercent = 60
@@ -224,6 +232,23 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
     guard controller.isVisible else { throw Failure.dismissal }
     controller.globalMouseDown(at: NSPoint(x: anchor.minX - 20, y: anchor.midY))
     guard !controller.isVisible else { throw Failure.dismissal }
+
+    // Verify hiding the toucan icon on the live status item preserves click-to-open.
+    let previousShowIcon = model.settings.statusBarShowIcon
+    model.change { $0.statusBarShowIcon = false }
+    guard button.image == nil, button.imagePosition == .noImage,
+          !button.title.isEmpty, !button.title.hasPrefix(" ") else { throw Failure.statusItem }
+    try await Task.sleep(for: .milliseconds(80))
+    guard let hiddenAnchor = button.window?.frame, hiddenAnchor.width > 0 else { throw Failure.statusItem }
+    button.performClick(nil)
+    guard controller.isVisible else { throw Failure.hiddenIconToggle }
+    controller.globalMouseDown(at: NSPoint(x: hiddenAnchor.midX, y: hiddenAnchor.midY))
+    guard controller.isVisible else { throw Failure.hiddenIconDismissal }
+    button.performClick(nil)
+    guard !controller.isVisible else { throw Failure.hiddenIconToggle }
+    model.change { $0.statusBarShowIcon = previousShowIcon ?? true }
+    guard button.image?.isTemplate == true, button.imagePosition == .imageLeft else { throw Failure.statusItem }
+
     status.show()
     window.cancelOperation(nil)
     guard status.panel?.isVisible == false else { throw Failure.dismissal }
@@ -248,6 +273,187 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         controller.setMemoryPressure(true)
         guard fresh.contentView == nil else { throw Failure.eviction }
         controller.setMemoryPressure(false)
+    }
+
+    try await verifyStatusBarIconPersistenceAndConflict()
+}
+
+private struct SmokeStaticSource: DashboardSource {
+    let result: Result<Dashboard, SourceError>
+    func load() async throws -> Dashboard { try result.get() }
+}
+
+@MainActor
+private func verifyStatusBarIconPersistenceAndConflict() async throws {
+    enum VerificationError: Error {
+        case defaultsSuite, defaultState, iconOnlyVisible, conflictQuota, conflictTokens,
+             conflictNoData, conflictMissingDashboard, persistence, restoredIconOnly, clickToggle
+    }
+
+    func makeDashboard(total: Int, includeQuota: Bool) throws -> Dashboard {
+        let report = """
+            {"totals":{"input":40,"output":30,"cached":100,"cache_creation":15,"total":\(total),
+            "reasoning":0,"cost_cents":0},"daily":[{"date":"2026-03-08","tokens":\(total)}]}
+            """
+        let quotas = includeQuota
+            ? #"[{"provider":"codex","display_name":"Codex","status":"available","quotas":[{"key":"five_hour","label":"5 hours","remaining_percent":60,"used_percent":40}]}]"#
+            : "null"
+        let data = Data("""
+            {"schema_version":2,"generated_at":"2026-03-09T03:00:00Z","heatmap":null,
+             "periods":{"day":\(report),"week":\(report),"month":\(report),"all":\(report)},
+             "quotas":\(quotas)}
+            """.utf8)
+        return try SnapshotFileSource.decode(data)
+    }
+
+    func waitForLoad(_ model: AppModel) async throws {
+        for _ in 0..<40 where model.dashboard == nil && model.failure == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    func assertClickToggles(_ status: StatusItemController) throws {
+        guard let button = status.item.button, let panel = status.panel else { throw VerificationError.clickToggle }
+        guard !panel.isVisible else { throw VerificationError.clickToggle }
+        button.performClick(nil)
+        guard panel.isVisible else { throw VerificationError.clickToggle }
+        button.performClick(nil)
+        guard !panel.isVisible else { throw VerificationError.clickToggle }
+    }
+
+    let suite = "TokiSmoke.StatusIcon.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suite) else { throw VerificationError.defaultsSuite }
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let quotaDashboard = try makeDashboard(total: 2000, includeQuota: true)
+    let tokensOnlyDashboard = try makeDashboard(total: 2000, includeQuota: false)
+    let emptyDashboard = try makeDashboard(total: 0, includeQuota: false)
+
+    // 1. Default state -> icon_only -> hide icon (conflict with quota data) -> persisted in UserDefaults.
+    do {
+        let model = AppModel(source: SmokeStaticSource(result: .success(quotaDashboard)),
+                             defaults: defaults, persist: true, sample: false)
+        let status = StatusItemController(model: model)
+        defer {
+            model.stop()
+            status.shutdown()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        model.reload()
+        try await waitForLoad(model)
+        guard let button = status.item.button else { throw VerificationError.defaultState }
+        guard model.settings.showsStatusBarIcon, button.image?.isTemplate == true,
+              button.title == " 2.0K", button.imagePosition == .imageLeft else {
+            throw VerificationError.defaultState
+        }
+
+        model.change { $0.titleMode = "icon_only" }
+        guard button.image?.isTemplate == true, button.title == "",
+              button.imagePosition == .imageOnly else {
+            throw VerificationError.iconOnlyVisible
+        }
+
+        model.change { $0.statusBarShowIcon = false }
+        guard button.image == nil, button.imagePosition == .noImage, button.title == "60%",
+              model.settings.titleMode == "icon_only", !model.settings.showsStatusBarIcon else {
+            throw VerificationError.conflictQuota
+        }
+        try assertClickToggles(status)
+    }
+
+    // 2. Cold relaunch with same UserDefaults: placeholder before load, then quota without icon, then restore icon.
+    do {
+        let model = AppModel(source: SmokeStaticSource(result: .success(quotaDashboard)),
+                             defaults: defaults, persist: true, sample: false)
+        let status = StatusItemController(model: model)
+        defer {
+            model.stop()
+            status.shutdown()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        guard let button = status.item.button else { throw VerificationError.persistence }
+        guard model.settings.statusBarShowIcon == false, model.settings.titleMode == "icon_only",
+              button.image == nil, button.imagePosition == .noImage,
+              button.title == StatusBarPresentation.placeholder else {
+            throw VerificationError.persistence
+        }
+
+        model.reload()
+        try await waitForLoad(model)
+        guard button.image == nil, button.imagePosition == .noImage, button.title == "60%",
+              model.settings.titleMode == "icon_only" else {
+            throw VerificationError.persistence
+        }
+        try assertClickToggles(status)
+
+        model.change { $0.statusBarShowIcon = true }
+        guard button.image?.isTemplate == true, button.title == "",
+              button.imagePosition == .imageOnly, model.settings.titleMode == "icon_only" else {
+            throw VerificationError.restoredIconOnly
+        }
+
+        // Persist icon hidden again for the remaining conflict fallbacks.
+        model.change { $0.statusBarShowIcon = false }
+    }
+
+    // 3. Conflict fallback: no quota data, has token usage -> shows token usage without icon, keeps icon_only.
+    do {
+        let model = AppModel(source: SmokeStaticSource(result: .success(tokensOnlyDashboard)),
+                             defaults: defaults, persist: true, sample: false)
+        let status = StatusItemController(model: model)
+        defer {
+            model.stop()
+            status.shutdown()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        model.reload()
+        try await waitForLoad(model)
+        guard let button = status.item.button, button.image == nil, button.imagePosition == .noImage,
+              button.title == "2.0K", model.settings.titleMode == "icon_only" else {
+            throw VerificationError.conflictTokens
+        }
+        try assertClickToggles(status)
+    }
+
+    // 4. Conflict fallback: no quota data and zero token usage -> placeholder, clickable, keeps icon_only.
+    do {
+        let model = AppModel(source: SmokeStaticSource(result: .success(emptyDashboard)),
+                             defaults: defaults, persist: true, sample: false)
+        let status = StatusItemController(model: model)
+        defer {
+            model.stop()
+            status.shutdown()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        model.reload()
+        try await waitForLoad(model)
+        guard let button = status.item.button, button.image == nil, button.imagePosition == .noImage,
+              button.title == StatusBarPresentation.placeholder,
+              model.settings.titleMode == "icon_only" else {
+            throw VerificationError.conflictNoData
+        }
+        try assertClickToggles(status)
+    }
+
+    // 5. Conflict fallback: missing snapshot (dashboard == nil) -> placeholder, clickable, keeps icon_only.
+    do {
+        let model = AppModel(source: SmokeStaticSource(result: .failure(.missing)),
+                             defaults: defaults, persist: true, sample: false)
+        let status = StatusItemController(model: model)
+        defer {
+            model.stop()
+            status.shutdown()
+            NSStatusBar.system.removeStatusItem(status.item)
+        }
+        model.reload()
+        try await waitForLoad(model)
+        guard let button = status.item.button, model.dashboard == nil,
+              button.image == nil, button.imagePosition == .noImage,
+              button.title == StatusBarPresentation.placeholder,
+              model.settings.titleMode == "icon_only" else {
+            throw VerificationError.conflictMissingDashboard
+        }
+        try assertClickToggles(status)
     }
 }
 #endif

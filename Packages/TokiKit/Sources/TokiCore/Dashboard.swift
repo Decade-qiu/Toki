@@ -156,6 +156,7 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var warningPercent: Int?
     public var criticalPercent: Int?
     public var titleMode: String?
+    public var statusBarShowIcon: Bool?
     public var widthMode: String?
     public var tokenShortMetric: String?
     public var tokenLongMetrics: [String]?
@@ -176,6 +177,40 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var used: Bool { planValueSemantics == "used" }
 }
 
+public struct StatusBarPresentation: Equatable, Sendable {
+    public static let placeholder = "—"
+
+    public let showsIcon: Bool
+    public let title: String
+
+    public init(showsIcon: Bool, title: String) {
+        self.showsIcon = showsIcon
+        self.title = title
+    }
+
+    public var buttonTitle: String {
+        if showsIcon {
+            return title.isEmpty ? "" : " " + title
+        }
+        return title.isEmpty ? Self.placeholder : title
+    }
+
+    public static func resolve(dashboard: Dashboard?, settings: Preferences, sample: Bool = false) -> Self {
+        let showsIcon = settings.showsStatusBarIcon
+        let rawTitle: String
+        if sample {
+            rawTitle = "Demo"
+        } else if let dashboard {
+            let resolved = dashboard.settings == settings ? dashboard : Dashboard(snapshot: dashboard.snapshot, settings: settings)
+            rawTitle = resolved.title
+        } else {
+            rawTitle = ""
+        }
+        let title = showsIcon ? rawTitle : (rawTitle.isEmpty ? placeholder : rawTitle)
+        return Self(showsIcon: showsIcon, title: title)
+    }
+}
+
 public struct Dashboard: Sendable {
     public let snapshot: Snapshot
     public let settings: Preferences
@@ -192,14 +227,12 @@ public struct Dashboard: Sendable {
     }
 
     public var title: String {
-        let usage = settings.statusMetrics.compactMap { metric -> String? in
-            let key = metric.hasPrefix("seven_day") ? "week" : (metric == "all_time_tokens" ? "all" : "day")
-            guard let totals = snapshot.periods[key]?.totals else { return nil }
-            return metric.hasSuffix("_cost") ? totals.cost : compact(totals.total, status: true)
-        }.joined(separator: " · ")
+        let usage = formattedUsage()
 
         switch settings.titleMode {
-        case "icon_only": return ""
+        case "icon_only":
+            guard !settings.showsStatusBarIcon else { return "" }
+            return hiddenIconFallbackTitle(usage: usage)
         case "alerts":
             let count = providers.filter { $0.status == "available" }.flatMap(\.meters)
                 .filter { $0.usedPercent >= Double(settings.warningPercent ?? 70) }.count
@@ -208,9 +241,37 @@ public struct Dashboard: Sendable {
             let combined = settings.titleMode == "combined"
             var parts = settings.statusQuotas.compactMap(planTitle)
             if combined && !usage.isEmpty { parts.insert(usage, at: 0) }
-            return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+            return parts.isEmpty ? StatusBarPresentation.placeholder : parts.joined(separator: " · ")
         default: return usage
         }
+    }
+
+    private func periodKey(for metric: String) -> String {
+        metric.hasPrefix("seven_day") ? "week" : (metric == "all_time_tokens" ? "all" : "day")
+    }
+
+    private func formattedUsage() -> String {
+        settings.statusMetrics.compactMap { metric -> String? in
+            guard let totals = snapshot.periods[periodKey(for: metric)]?.totals else { return nil }
+            return metric.hasSuffix("_cost") ? totals.cost : compact(totals.total, status: true)
+        }.joined(separator: " · ")
+    }
+
+    private func hiddenIconFallbackTitle(usage: String) -> String {
+        let plans = settings.statusQuotas.compactMap(planTitle)
+        if !plans.isEmpty { return plans.joined(separator: " · ") }
+        if let fallbackPlan = planTitle(.init(provider: "auto", quota: "auto")) { return fallbackPlan }
+        let hasConfiguredUsage = settings.statusMetrics.contains { metric in
+            guard let totals = snapshot.periods[periodKey(for: metric)]?.totals else { return false }
+            return metric.hasSuffix("_cost") ? totals.costCents > 0 : totals.total > 0
+        }
+        if hasConfiguredUsage && !usage.isEmpty { return usage }
+        for period in ["day", "week", "month", "all"] {
+            if let totals = snapshot.periods[period]?.totals, totals.total > 0 {
+                return compact(totals.total, status: true)
+            }
+        }
+        return StatusBarPresentation.placeholder
     }
 
     private func planTitle(_ selection: Preferences.Selection) -> String? {

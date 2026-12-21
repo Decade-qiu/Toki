@@ -2,6 +2,10 @@ import Foundation
 
 extension Preferences {
     // Settings, the live status item and its preview must resolve the same choices.
+    public var showsStatusBarIcon: Bool {
+        statusBarShowIcon ?? true
+    }
+
     public var statusMetrics: [String] {
         guard widthMode == "long" else { return [tokenShortMetric ?? "today_tokens"] }
         var values = tokenLongMetrics ?? []
@@ -35,6 +39,7 @@ extension Preferences {
         merge(\.warningPercent)
         merge(\.criticalPercent)
         merge(\.titleMode)
+        merge(\.statusBarShowIcon)
         merge(\.widthMode)
         merge(\.tokenShortMetric)
         merge(\.tokenLongMetrics)

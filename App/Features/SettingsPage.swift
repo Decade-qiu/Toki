@@ -204,19 +204,22 @@ struct SettingsPage: View {
     }
 
     private var statusBar: some View {
-        section(t("STATUS BAR", "菜单栏")) {
+        let preview = StatusBarPresentation.resolve(dashboard: model.dashboard, settings: settings)
+        let previewTitle = preview.title.isEmpty && mode != "icon_only" ? StatusBarPresentation.placeholder : preview.title
+        return section(t("STATUS BAR", "菜单栏")) {
             HStack {
                 help(t("Preview", "预览"))
                 Spacer()
-                if let glyph = NSImage(named: "toki-template") {
+                if preview.showsIcon, let glyph = NSImage(named: "toki-template") {
                     Image(nsImage: glyph).renderingMode(.template).resizable().frame(width: 18, height: 18)
                 }
-                if mode != "icon_only" { Text(model.dashboard?.title ?? "—").lineLimit(1).minimumScaleFactor(0.65) }
+                if !previewTitle.isEmpty { Text(previewTitle).lineLimit(1).minimumScaleFactor(0.65) }
             }.padding(.horizontal, 8).frame(height: 29).background(Color.ink.opacity(0.045), in: Capsule())
             segments(binding(\.titleMode, "token"), [
                 ("token","Token"), ("plan",t("Plan","额度")), ("combined",t("Both","组合")),
                 ("alerts",t("Alerts","预警")), ("icon_only",t("Icon","图标"))
             ])
+            toggle(t("Show toucan icon", "显示大嘴鸟图标"), isOn: binding(\.statusBarShowIcon, true))
             if mode == "token" || mode == "plan" {
                 HStack {
                     Text(t("Width", "宽度"))
@@ -235,7 +238,12 @@ struct SettingsPage: View {
                 toggle(t("Show provider name", "显示服务商名称"), isOn: binding(\.planTitleShowProvider, false))
             }
             if mode == "alerts" { help(t("Counts visible quotas at or above the warning threshold.", "统计可见额度中达到预警阈值的项目。")) }
-            if mode == "icon_only" { help(t("Show only the Toki icon.", "仅显示 Toki 图标。")) }
+            if mode == "icon_only" {
+                help(settings.showsStatusBarIcon
+                     ? t("Show only the Toki icon.", "仅显示 Toki 图标。")
+                     : t("Toucan icon is hidden. Showing quota or usage text while keeping Icon mode selected.",
+                         "已隐藏大嘴鸟图标，当前改显示用量份额（仍保留“图标”模式设置）。"))
+            }
         }
     }
 

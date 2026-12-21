@@ -17,7 +17,7 @@ final class AppModel: ObservableObject {
     @Published var activityRange = 365
     @Published var expanded = Set<String>()
     @Published var breakdowns = Set<String>()
-    @Published private(set) var sample = ProcessInfo.processInfo.environment["TOKI_SAMPLE"] == "1"
+    @Published private(set) var sample: Bool
     @Published private(set) var proxyStatus: NativeProxy.Status = .off
     @Published var settingsError: String?
     var onUpdate: (() -> Void)?
@@ -47,13 +47,18 @@ final class AppModel: ObservableObject {
     private var clock: Task<Void, Never>?
     private var scheduled: Int?
     private let testing = CommandLine.arguments.contains("--smoke")
+    private let persist: Bool
 
-    init(source: any DashboardSource = SnapshotFileSource.local, defaults: UserDefaults = .standard) {
+    init(source: any DashboardSource = SnapshotFileSource.local,
+         defaults: UserDefaults = .standard,
+         persist: Bool = !CommandLine.arguments.contains("--smoke"),
+         sample: Bool = ProcessInfo.processInfo.environment["TOKI_SAMPLE"] == "1") {
         self.source = source
         self.defaults = defaults
-        local = defaults.data(forKey: storageKey)
-            .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
-        if testing { local = Preferences() }
+        self.persist = persist
+        self.sample = sample
+        local = persist ? (defaults.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()) : Preferences()
         settings = original.applying(sample ? demo : local, inheritWindow: live)
         proxy.onChange = { [weak self] in self?.proxyStatus = $0 }
     }
@@ -165,7 +170,7 @@ final class AppModel: ObservableObject {
         if sample { demo = update }
         else {
             local = update
-            if !testing, let encoded = try? JSONEncoder().encode(local) { defaults.set(encoded, forKey: storageKey) }
+            if persist, let encoded = try? JSONEncoder().encode(local) { defaults.set(encoded, forKey: storageKey) }
         }
         apply(next)
     }

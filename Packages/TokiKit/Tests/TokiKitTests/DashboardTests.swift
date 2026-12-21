@@ -281,3 +281,180 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(kill(pid, 0) == -1)
     #expect(!coordinator.running)
 }
+
+@Test func statusBarIconDefaultAndOtherModes() throws {
+    let snapshot = try SnapshotFileSource.decode(snapshotJSON()).snapshot
+    let emptySnapshot = try SnapshotFileSource.decode(snapshotJSON(total: 0)).snapshot
+
+    let defaults = Preferences()
+    #expect(defaults.statusBarShowIcon == nil)
+    #expect(defaults.showsStatusBarIcon)
+    let defaultPresentation = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: defaults),
+        settings: defaults
+    )
+    #expect(defaultPresentation == .init(showsIcon: true, title: "2.0K"))
+    #expect(defaultPresentation.buttonTitle == " 2.0K")
+
+    // Hidden icon preserves original text across all non-icon_only modes without leading space.
+    var settings = Preferences()
+    settings.statusBarShowIcon = false
+    for (mode, expected) in [("token", "2.0K"), ("plan", "60%"), ("combined", "2.0K · 60%"), ("alerts", "✓")] {
+        settings.titleMode = mode
+        let dashboard = Dashboard(snapshot: snapshot, settings: settings)
+        let presentation = StatusBarPresentation.resolve(dashboard: dashboard, settings: settings)
+        #expect(!presentation.showsIcon)
+        #expect(presentation.title == expected)
+        #expect(presentation.buttonTitle == expected)
+        #expect(settings.titleMode == mode)
+    }
+
+    // Token mode with zero usage still keeps its existing "0" text when icon is hidden.
+    settings.titleMode = "token"
+    let zeroToken = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: emptySnapshot, settings: settings),
+        settings: settings
+    )
+    #expect(zeroToken == .init(showsIcon: false, title: "0"))
+    #expect(zeroToken.buttonTitle == "0")
+
+    // Missing dashboard keeps icon-only when icon is enabled, and uses placeholder when hidden.
+    #expect(StatusBarPresentation.resolve(dashboard: nil, settings: Preferences()).buttonTitle == "")
+    let nilDashboardHidden = StatusBarPresentation.resolve(dashboard: nil, settings: settings)
+    #expect(nilDashboardHidden == .init(showsIcon: false, title: StatusBarPresentation.placeholder))
+    #expect(nilDashboardHidden.buttonTitle == StatusBarPresentation.placeholder)
+
+    // Sample mode keeps "Demo" while honoring icon visibility.
+    #expect(StatusBarPresentation.resolve(dashboard: nil, settings: Preferences(), sample: true).buttonTitle == " Demo")
+    let sampleHidden = StatusBarPresentation.resolve(dashboard: nil, settings: settings, sample: true)
+    #expect(sampleHidden == .init(showsIcon: false, title: "Demo"))
+    #expect(sampleHidden.buttonTitle == "Demo")
+}
+
+@Test func iconOnlyHiddenIconConflictFallbackPriority() throws {
+    let snapshot = try SnapshotFileSource.decode(snapshotJSON()).snapshot
+    let emptyUsageSnapshot = try SnapshotFileSource.decode(snapshotJSON(total: 0)).snapshot
+
+    // Icon enabled in icon_only mode preserves existing icon-only behavior.
+    var settings = Preferences()
+    settings.titleMode = "icon_only"
+    let iconOnlyVisible = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: settings),
+        settings: settings
+    )
+    #expect(iconOnlyVisible == .init(showsIcon: true, title: ""))
+    #expect(iconOnlyVisible.buttonTitle == "")
+
+    // Conflict 1: icon hidden + icon_only with quota data -> prioritizes quota percentage, keeps titleMode.
+    settings.statusBarShowIcon = false
+    let withQuota = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: settings),
+        settings: settings
+    )
+    #expect(withQuota == .init(showsIcon: false, title: "60%"))
+    #expect(withQuota.buttonTitle == "60%")
+    #expect(settings.titleMode == "icon_only")
+
+    // Respects used semantics, provider name option, and auto fallback if configured provider is unavailable.
+    settings.planValueSemantics = "used"
+    settings.planTitleShowProvider = true
+    settings.planShortSelection = .init(provider: "claude_code", quota: "five_hour")
+    let fallbackQuota = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: settings),
+        settings: settings
+    )
+    #expect(fallbackQuota == .init(showsIcon: false, title: "Codex 40%"))
+    #expect(settings.titleMode == "icon_only")
+
+    // Conflict 2: no quota data + has token usage -> displays token usage, keeps titleMode.
+    var noQuotaSettings = Preferences()
+    noQuotaSettings.titleMode = "icon_only"
+    noQuotaSettings.statusBarShowIcon = false
+    noQuotaSettings.visibleProviders = []
+    let withTokensOnly = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: noQuotaSettings),
+        settings: noQuotaSettings
+    )
+    #expect(withTokensOnly == .init(showsIcon: false, title: "2.0K"))
+    #expect(withTokensOnly.buttonTitle == "2.0K")
+    #expect(noQuotaSettings.titleMode == "icon_only")
+
+    // If today has 0 tokens but all-time has token usage, still falls back to available token usage.
+    let zeroDayReport = #"{"totals":{"input":0,"output":0,"cached":0,"cache_creation":0,"total":0,"reasoning":0,"cost_cents":0}}"#
+    let allTimeReport = #"{"totals":{"input":123,"output":45,"cached":0,"cache_creation":0,"total":168,"reasoning":0,"cost_cents":0}}"#
+    let historyOnlyJSON = Data("""
+        {"schema_version":2,"generated_at":"2026-03-09T03:00:00Z","heatmap":null,
+         "periods":{"day":\(zeroDayReport),"week":\(zeroDayReport),"month":\(zeroDayReport),"all":\(allTimeReport)},
+         "quotas":null}
+        """.utf8)
+    let historyOnlySnapshot = try SnapshotFileSource.decode(historyOnlyJSON).snapshot
+    let withHistoricalTokens = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: historyOnlySnapshot, settings: noQuotaSettings),
+        settings: noQuotaSettings
+    )
+    #expect(withHistoricalTokens == .init(showsIcon: false, title: "168"))
+    #expect(noQuotaSettings.titleMode == "icon_only")
+
+    // Conflict 3: neither quota data nor token usage -> placeholder to keep menu bar clickable.
+    let noData = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: emptyUsageSnapshot, settings: noQuotaSettings),
+        settings: noQuotaSettings
+    )
+    #expect(noData == .init(showsIcon: false, title: StatusBarPresentation.placeholder))
+    #expect(noData.buttonTitle == StatusBarPresentation.placeholder)
+    #expect(noQuotaSettings.titleMode == "icon_only")
+
+    // Conflict 4: dashboard not loaded yet -> placeholder, keeps titleMode.
+    let loadingNoData = StatusBarPresentation.resolve(dashboard: nil, settings: noQuotaSettings)
+    #expect(loadingNoData == .init(showsIcon: false, title: StatusBarPresentation.placeholder))
+    #expect(noQuotaSettings.titleMode == "icon_only")
+
+    // Re-enabling icon restores original icon_only behavior cleanly.
+    noQuotaSettings.statusBarShowIcon = true
+    let restored = StatusBarPresentation.resolve(
+        dashboard: Dashboard(snapshot: snapshot, settings: noQuotaSettings),
+        settings: noQuotaSettings
+    )
+    #expect(restored == .init(showsIcon: true, title: ""))
+    #expect(restored.buttonTitle == "")
+    #expect(noQuotaSettings.titleMode == "icon_only")
+}
+
+@Test func statusBarShowIconPersistenceAndOverrides() throws {
+    // Legacy JSON without statusBarShowIcon defaults to showing icon.
+    let legacy = try JSONDecoder().decode(Preferences.self, from: Data(#"{"titleMode":"plan"}"#.utf8))
+    #expect(legacy.statusBarShowIcon == nil)
+    #expect(legacy.showsStatusBarIcon)
+
+    // Snake-case settings.json decodes status_bar_show_icon properly.
+    let fileSettings = Data(#"{"title_mode":"icon_only","status_bar_show_icon":false}"#.utf8)
+    let decodedFromFile = try SnapshotFileSource.decode(snapshotJSON(), settings: fileSettings)
+    #expect(decodedFromFile.settings.titleMode == "icon_only")
+    #expect(decodedFromFile.settings.statusBarShowIcon == false)
+    #expect(!decodedFromFile.settings.showsStatusBarIcon)
+    #expect(decodedFromFile.title == "60%")
+
+    // Overrides merge cleanly in both directions.
+    var base = Preferences()
+    base.titleMode = "icon_only"
+    base.statusBarShowIcon = false
+    #expect(base.applying(Preferences()).statusBarShowIcon == false)
+    var showOverride = Preferences()
+    showOverride.statusBarShowIcon = true
+    #expect(base.applying(showOverride).statusBarShowIcon == true)
+    #expect(base.applying(showOverride).titleMode == "icon_only")
+
+    // UserDefaults round-trip and preview migration preserve explicit false.
+    let domain = "TokiTests.StatusIcon.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    var saved = Preferences()
+    saved.titleMode = "icon_only"
+    saved.statusBarShowIcon = false
+    let encoded = try JSONEncoder().encode(saved)
+    NativePreferences.migrate(defaults: defaults, preview: [NativePreferences.key: encoded])
+    let loadedData = try #require(defaults.data(forKey: NativePreferences.key))
+    let loaded = try JSONDecoder().decode(Preferences.self, from: loadedData)
+    #expect(loaded.statusBarShowIcon == false)
+    #expect(loaded.titleMode == "icon_only")
+}
