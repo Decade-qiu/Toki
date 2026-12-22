@@ -1,5 +1,18 @@
 import Foundation
 
+public enum AgentMetric: String, CaseIterable, Sendable {
+    case tokens, cost, sessions, messages
+
+    fileprivate func value(in source: Breakdown) -> Int64? {
+        switch self {
+        case .tokens: source.tokens
+        case .cost: source.costCents
+        case .sessions: source.sessions
+        case .messages: source.messages
+        }
+    }
+}
+
 public enum SkillMetric: String, CaseIterable, Sendable {
     case tokens
     case calls
@@ -86,10 +99,12 @@ extension Report {
         (byModel ?? []).filter { $0.tokens > 0 && ($0.costCents ?? 0) == 0 }.map(\.name)
     }
     public var hasSourceSessions: Bool { bySource?.contains { ($0.sessions ?? 0) > 0 } == true }
-    public var sourceRows: [InsightRow] {
-        let sessions = hasSourceSessions
-        return InsightRow.ranked((bySource ?? []).map {
-            InsightRow(name: $0.name, value: sessions ? $0.sessions ?? 0 : $0.tokens)
+    public var defaultAgentMetric: AgentMetric { hasSourceSessions ? .sessions : .tokens }
+    public var sourceRows: [InsightRow] { sourceRows(for: defaultAgentMetric) }
+    public func sourceRows(for metric: AgentMetric) -> [InsightRow] {
+        InsightRow.ranked((bySource ?? []).compactMap { source in
+            guard let value = metric.value(in: source) else { return nil }
+            return InsightRow(name: source.name, value: value)
         })
     }
     public var mcpRows: [InsightRow] {

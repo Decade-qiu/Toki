@@ -49,6 +49,26 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         try command("2", key: 19)
         try await Task.sleep(for: .milliseconds(100))
         guard model.page == .insights else { throw Failure.shortcut }
+        // Full Keyboard Access adds other buttons to the tab order.
+        if !NSApp.isFullKeyboardAccessEnabled {
+            let period = model.period
+            for _ in 0..<3 {
+                window.selectNextKeyView(nil)
+                try await Task.sleep(for: .milliseconds(80))
+                let right = "\u{F703}"
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: [.function, .numericPad], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: right,
+                    charactersIgnoringModifiers: right, isARepeat: false, keyCode: 124) else { throw Failure.shortcut }
+                window.sendEvent(event)
+                try await Task.sleep(for: .milliseconds(180))
+            }
+            guard model.period == period, model.modelMetric == .cost, model.agentMetric == .messages,
+                  model.skillMetric == .calls else { throw Failure.shortcut }
+            model.modelMetric = .tokens
+            model.agentMetric = nil
+            model.skillMetric = nil
+        }
         try command("1", key: 18)
         try await Task.sleep(for: .milliseconds(100))
         guard model.page == .overview else { throw Failure.shortcut }
@@ -110,10 +130,13 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.insights)
             try await capture("insights" + suffix)
-            model.breakdowns = ["models", "cost", "cache"]
+            model.breakdowns = ["models", "cache"]
             model.drilldowns = ["skill:Review", "mcp:Xcode"]
             try await capture("expanded" + suffix)
             try export("insights-full" + suffix)
+            model.modelMetric = .cost
+            try export("insights-cost-expanded" + suffix)
+            model.modelMetric = .tokens
             model.breakdowns = []
             try await captureBottom("insights-detail" + suffix)
             model.drilldowns = []
@@ -180,6 +203,14 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         try await capture("settings-gray")
         model.change { $0.language = "en" }
         try await capture("settings-gray-en")
+        model.navigate(.insights)
+        for metric in AgentMetric.allCases {
+            model.agentMetric = metric
+            model.modelMetric = metric == .cost ? .cost : .tokens
+            try export("insights-gray-" + metric.rawValue)
+        }
+        model.agentMetric = nil
+        model.modelMetric = .tokens
         model.navigate(.proxy, tab: .apps)
         try await capture("proxy-gray")
         model.change {

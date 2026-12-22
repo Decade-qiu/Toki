@@ -9,7 +9,7 @@ struct Insights: View {
     var body: some View {
         if let r = data.snapshot.periods[model.period.rawValue] {
             let models = r.tokenRows
-            let tokenOrder = models.map(\.name)
+            let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
                 HStack(spacing: 0) {
                     metric(model.t("Input", "输入"), r.totals.input)
@@ -19,11 +19,6 @@ struct Insights: View {
                 }
                 .padding(.vertical, 12)
                 .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-                ranking("models", model.t("TOKENS BY MODEL", "按模型统计 TOKENS"), models)
-                divider
-                ModelCosts(model: model, report: r, tokenOrder: tokenOrder)
-                divider
-                ModelCache(model: model, report: r, tokenOrder: tokenOrder)
                 HStack(spacing: 8) {
                     let messages = (r.messages ?? 0) > 0 ? r.messages ?? 0 : r.userMessages ?? 0
                     let sessions = messages == 0 && (r.sessions ?? 0) > 0
@@ -34,8 +29,12 @@ struct Insights: View {
                     mini(model.t("COST TREND", "费用趋势"), r.totals.cost,
                          model.periodName, (r.daily ?? []).map { Double($0.costCents ?? 0) }, .fresh)
                 }
-                ranking("agents", r.hasSourceSessions ? model.t("SESSIONS BY AGENT", "按工具统计会话")
-                        : model.t("TOKENS BY AGENT", "按工具统计 TOKENS"), r.sourceRows, count: r.hasSourceSessions)
+                divider
+                modelBreakdown(r, rows: models, indices: indices)
+                divider
+                ModelCache(model: model, report: r, indices: indices)
+                divider
+                agentBreakdown(r)
                 divider
                 SkillBreakdown(model: model, report: r)
                 divider
@@ -57,42 +56,72 @@ struct Insights: View {
         .overlay(alignment: .trailing) { if !count { Color.line.frame(width: 1) } }
     }
 
-    @ViewBuilder private func ranking(_ key: String, _ name: String, _ rows: [InsightRow], count: Bool = false) -> some View {
+    private func modelBreakdown(_ report: Report, rows: [InsightRow], indices: [String: Int]) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(model.t("MODELS", "模型")).captionStyle()
+                Spacer()
+                let unpriced = model.modelMetric == .cost ? report.unpriced : []
+                if !unpriced.isEmpty {
+                    Text(model.counted("Unpriced count", unpriced.count, "{count} unpriced", "{count} 个未计价"))
+                        .font(.caption).foregroundStyle(Color.muted).help(unpriced.joined(separator: "\n"))
+                }
+                MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
+                             selection: model.modelMetric) { model.modelMetric = $0 }
+            }
+            switch model.modelMetric {
+            case .tokens:
+                ranking("models", rows, metric: .tokens, indices: indices)
+            case .cost:
+                ModelCosts(model: model, report: report, indices: indices)
+            }
+        }
+    }
+
+    private func agentBreakdown(_ report: Report) -> some View {
+        let metric = model.agentMetric ?? report.defaultAgentMetric
+        let rows = report.sourceRows(for: metric)
+        let summary = rows.isEmpty ? model.t("No data for this period", "当前周期暂无数据")
+            : metric.display(rows.reduce(0) { $0 + $1.value }) + " · " + "\(rows.count) " + model.t("agents", "个工具")
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(model.t("AGENTS", "工具")).captionStyle().fixedSize().help(summary)
+                Spacer(minLength: 4)
+                MetricSwitch(options: [
+                    (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
+                    (.sessions, model.t("Sessions", "会话")), (.messages, model.t("Messages", "消息"))
+                ], selection: metric) { model.agentMetric = $0 }
+            }
+            ranking("agents", rows, metric: metric, indices: seriesIndices((report.bySource ?? []).map(\.name)))
+        }
+    }
+
+    @ViewBuilder private func ranking(_ key: String, _ rows: [InsightRow], metric: AgentMetric, indices: [String: Int]) -> some View {
         let expanded = model.breakdowns.contains(key)
         let total = rows.reduce(0.0) { $0 + Double($1.value) }
         let maximum = Double(max(1, rows.first?.value ?? 0))
-        divider
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(name).captionStyle()
-                Spacer()
-                if count && !rows.isEmpty {
-                    Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
-                         model.t("agents", "个工具"))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
-                }
-            }
-            if rows.isEmpty {
-                Text(model.t("No data for this period", "当前周期暂无数据")).foregroundStyle(Color.muted)
-            }
-            ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
-                let item = rows[i]
-                let value = Double(item.value)
-                HStack(spacing: 5) {
-                    swatch(seriesColor(i, accent))
-                    Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 120, alignment: .leading)
-                    Track(share: max(0.018, value / maximum), fill: accent)
-                    Text(count ? item.value.formatted() : compact(item.value))
-                        .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
-                    Text(shareText(total > 0 ? value / total : 0))
-                        .frame(width: 44, alignment: .trailing).bold()
-                }
-                .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                .contentShape(Rectangle())
-                .help(item.name + " · " + item.value.formatted())
-            }
-            MoreRows(model: model, section: key, count: rows.count)
+        if rows.isEmpty {
+            Text(metric == .cost ? model.t("No cost data", "暂无费用数据")
+                                 : model.t("No data for this period", "当前周期暂无数据"))
+                .foregroundStyle(Color.muted)
         }
+        ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
+            let item = rows[i]
+            let value = Double(item.value)
+            HStack(spacing: 5) {
+                swatch(seriesColor(indices[item.name] ?? i, accent))
+                Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 120, alignment: .leading)
+                Track(share: max(0.018, value / maximum), fill: accent, rest: model.insightTrackRest)
+                Text(metric.display(item.value))
+                    .frame(width: metric == .cost ? 66 : 54, alignment: .trailing).foregroundStyle(Color.muted)
+                Text(shareText(total > 0 ? value / total : 0))
+                    .frame(width: 44, alignment: .trailing).bold()
+            }
+            .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            .contentShape(Rectangle())
+            .help(item.name + " · " + metric.display(item.value, exact: true) + " · " + shareText(value / total))
+        }
+        MoreRows(model: model, section: key, count: rows.count)
     }
 
     private func mini(_ title: String, _ value: String, _ detail: String, _ values: [Double], _ color: Color) -> some View {
@@ -120,6 +149,75 @@ struct Insights: View {
             Text(detail).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
         }.padding(11).background(Color.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
     }
+}
+
+private func currency(_ cents: Double) -> String { String(format: "$%.2f", cents / 100) }
+
+private extension AgentMetric {
+    func display(_ value: Int64, exact: Bool = false) -> String {
+        switch self {
+        case .tokens: exact ? value.formatted() + " tokens" : compact(value)
+        case .cost: currency(Double(value))
+        case .sessions, .messages: value.formatted()
+        }
+    }
+}
+
+private extension AppModel {
+    var insightTrackRest: Color { .ink.opacity(isGray ? 0.15 : 0.06) }
+}
+
+private struct MetricSwitch<Metric: Hashable>: View {
+    let options: [(Metric, String)]
+    let selection: Metric
+    let select: (Metric) -> Void
+    @Environment(\.tokiAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { metric, title in
+                let active = selection == metric
+                Button {
+                    choose(metric)
+                } label: {
+                    Text(title)
+                        .font(.system(size: 10, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(active ? accent : Color.muted)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4.5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background {
+            // Only Tab should focus the group. Pointer clicks belong to the plain buttons.
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.ink.opacity(0.055))
+                .focusable()
+                .onMoveCommand { direction in
+                    guard direction == .left || direction == .right,
+                          let index = options.firstIndex(where: { $0.0 == selection }) else { return }
+                    let offset = direction == .left ? -1 : 1
+                    choose(options[(index + offset + options.count) % options.count].0)
+                }
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func choose(_ metric: Metric) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
+            select(metric)
+        }
+    }
+}
+
+private func seriesIndices(_ names: [String]) -> [String: Int] {
+    Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
 }
 
 private func seriesColor(_ i: Int, _ accent: Color) -> Color {
@@ -168,73 +266,61 @@ private struct ModelCosts: View {
     @ObservedObject var model: AppModel
     let report: Report
     @Environment(\.tokiAccent) private var accent
-    let tokenOrder: [String]
+    let indices: [String: Int]
     @State private var focus: Int?
-
-    private func currency(_ cents: Double) -> String { String(format: "$%.2f", cents / 100) }
 
     var body: some View {
         let rows = report.costRows
-        let indices = Dictionary(tokenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let colors = rows.enumerated().map { seriesColor(indices[$1.name] ?? $0, accent) }
         let total = rows.reduce(0.0) { $0 + Double($1.value) }
-        let expanded = model.breakdowns.contains("cost")
+        let expanded = model.breakdowns.contains("models")
         let selected = focus.flatMap { rows.indices.contains($0) ? rows[$0] : nil }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(model.t("COST BY MODEL", "按模型统计费用")).captionStyle()
-                Spacer()
-                if !report.unpriced.isEmpty {
-                    Text(model.t("\(report.unpriced.count) unpriced", "\(report.unpriced.count) 个未计价"))
-                        .font(.caption).foregroundStyle(Color.muted).help(report.unpriced.joined(separator: "\n"))
+        HStack(alignment: .top, spacing: 22) {
+            ZStack {
+                Canvas { context, size in
+                    let circle = Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 9, dy: 9))
+                    context.stroke(circle, with: .color(.line), lineWidth: 16)
+                    var start = 0.0
+                    for (i, row) in rows.enumerated() {
+                        let end = start + Double(row.value) / total
+                        let tint = colors[i].opacity(focus == nil || focus == i ? 1 : 0.35)
+                        context.stroke(circle.trimmedPath(from: start, to: end), with: .color(tint), lineWidth: 16)
+                        start = end
+                    }
+                }.rotationEffect(.degrees(-90))
+                Text(total > 0 ? currency(selected.map { Double($0.value) } ?? total) : "—")
+                    .font(.system(size: 16, weight: .heavy, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.55).frame(width: 61)
+            }.frame(width: 104, height: 104)
+            .contentShape(Circle())
+            .onContinuousHover { phase in
+                guard case let .active(p) = phase else { focus = nil; return }
+                let dx = p.x - 52, dy = p.y - 52
+                guard (34...52).contains(hypot(dx, dy)) else { focus = nil; return }
+                let turns = atan2(dx, -dy) / (2 * Double.pi)
+                var remaining = (turns < 0 ? turns + 1 : turns) * total
+                focus = rows.firstIndex { row in
+                    remaining -= Double(row.value)
+                    return remaining < 0
                 }
             }
-            HStack(alignment: .top, spacing: 22) {
-                ZStack {
-                    Canvas { context, size in
-                        let circle = Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 9, dy: 9))
-                        context.stroke(circle, with: .color(.line), lineWidth: 16)
-                        var start = 0.0
-                        for (i, row) in rows.enumerated() {
-                            let end = start + Double(row.value) / total
-                            let tint = colors[i].opacity(focus == nil || focus == i ? 1 : 0.35)
-                            context.stroke(circle.trimmedPath(from: start, to: end), with: .color(tint), lineWidth: 16)
-                            start = end
-                        }
-                    }.rotationEffect(.degrees(-90))
-                    Text(total > 0 ? currency(selected.map { Double($0.value) } ?? total) : "—")
-                        .font(.system(size: 16, weight: .heavy, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.55).frame(width: 61)
-                }.frame(width: 104, height: 104)
-                .contentShape(Circle())
-                .onContinuousHover { phase in
-                    guard case let .active(p) = phase else { focus = nil; return }
-                    let dx = p.x - 52, dy = p.y - 52
-                    guard (34...52).contains(hypot(dx, dy)) else { focus = nil; return }
-                    let turns = atan2(dx, -dy) / (2 * Double.pi)
-                    var remaining = (turns < 0 ? turns + 1 : turns) * total
-                    focus = rows.firstIndex { row in
-                        remaining -= Double(row.value)
-                        return remaining < 0
+            .help(selected?.name ?? model.t("COST BY MODEL", "按模型统计费用"))
+            .onChange(of: model.period) { _ in focus = nil }
+            VStack(alignment: .leading, spacing: 9) {
+                if rows.isEmpty { Text(model.t("No cost data", "暂无费用数据")).foregroundStyle(Color.muted) }
+                ForEach(0..<(expanded ? rows.count : min(rows.count, 5)), id: \.self) { i in
+                    HStack(spacing: 6) {
+                        swatch(colors[i])
+                        Text(rows[i].name).lineLimit(1)
+                        Spacer(minLength: 3)
+                        Text(currency(Double(rows[i].value))).foregroundStyle(Color.muted).fixedSize()
                     }
+                    .foregroundStyle(focus == i ? colors[i] : Color.ink)
+                    .contentShape(Rectangle())
+                    .help(rows[i].name + " · " + currency(Double(rows[i].value)) + " · " + shareText(Double(rows[i].value) / total))
+                    .onHover { focus = $0 ? i : nil }
                 }
-                .help(selected?.name ?? model.t("COST BY MODEL", "按模型统计费用"))
-                .onChange(of: model.period) { _ in focus = nil }
-                VStack(alignment: .leading, spacing: 9) {
-                    if rows.isEmpty { Text(model.t("No cost data", "暂无费用数据")).foregroundStyle(Color.muted) }
-                    ForEach(0..<(expanded ? rows.count : min(rows.count, 5)), id: \.self) { i in
-                        HStack(spacing: 6) {
-                            swatch(colors[i])
-                            Text(rows[i].name).lineLimit(1)
-                            Spacer(minLength: 3)
-                            Text(currency(Double(rows[i].value))).foregroundStyle(Color.muted).fixedSize()
-                        }
-                        .foregroundStyle(focus == i ? colors[i] : Color.ink)
-                        .contentShape(Rectangle()).help(rows[i].name)
-                        .onHover { focus = $0 ? i : nil }
-                    }
-                    MoreRows(model: model, section: "cost", count: rows.count)
-                }
+                MoreRows(model: model, section: "models", count: rows.count)
             }
         }
     }
@@ -243,12 +329,11 @@ private struct ModelCosts: View {
 private struct ModelCache: View {
     @ObservedObject var model: AppModel
     let report: Report
-    let tokenOrder: [String]
+    let indices: [String: Int]
     @Environment(\.tokiAccent) private var accent
 
     var body: some View {
         let rows = report.cacheRows
-        let indices = Dictionary(tokenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let expanded = model.breakdowns.contains("cache")
         let totalCached = rows.reduce(Int64(0)) { $0 + $1.cached }
         let totalPrompt = rows.reduce(Int64(0)) { $0 + $1.promptTokens }
@@ -276,7 +361,7 @@ private struct ModelCache: View {
                 HStack(spacing: 5) {
                     swatch(color)
                     Text(row.name).lineLimit(1).truncationMode(.tail).frame(width: 120, alignment: .leading)
-                    Track(share: row.hitRate > 0 ? max(0.018, row.hitRate) : 0, fill: accent)
+                    Track(share: row.hitRate > 0 ? max(0.018, row.hitRate) : 0, fill: accent, rest: model.insightTrackRest)
                     Text(compact(row.cached))
                         .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
                     Text(shareText(row.hitRate))
@@ -326,12 +411,8 @@ private struct SkillBreakdown: View {
                     .captionStyle()
                 Spacer()
                 if hasBoth {
-                    HStack(spacing: 2) {
-                        metricButton(.tokens, model.t("Tokens", "Tokens"), active: activeMetric == .tokens)
-                        metricButton(.calls, model.t("Calls", "调用"), active: activeMetric == .calls)
-                    }
-                    .padding(2)
-                    .background(Color.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 6))
+                    MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
+                                 selection: activeMetric) { model.skillMetric = $0 }
                 } else if isCount && !rows.isEmpty {
                     Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
                          model.t("skills", "个技能"))
@@ -362,7 +443,7 @@ private struct SkillBreakdown: View {
                                 .frame(width: 8)
                             swatch(seriesColor(i, accent))
                             Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 107, alignment: .leading)
-                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent)
+                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent, rest: model.insightTrackRest)
                             Text(isCount ? item.value.formatted() : compact(item.value))
                                 .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
                             Text(shareText(total > 0 ? Double(item.value) / total : 0))
@@ -381,20 +462,6 @@ private struct SkillBreakdown: View {
             }
             MoreRows(model: model, section: "skills", count: rows.count)
         }
-    }
-
-    private func metricButton(_ target: SkillMetric, _ title: String, active: Bool) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.14)) {
-                model.skillMetric = target
-            }
-        } label: {
-            Text(title)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(active ? accent : Color.muted)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4.5))
-        }.buttonStyle(.plain)
     }
 
     private func skillTooltip(_ item: InsightRow, isCount: Bool) -> String {
@@ -460,7 +527,7 @@ private struct MCPBreakdown: View {
                                 .frame(width: 8)
                             swatch(seriesColor(i, accent))
                             Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 107, alignment: .leading)
-                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent)
+                            Track(share: max(0.018, Double(item.value) / maximum), fill: accent, rest: model.insightTrackRest)
                             Text(item.value.formatted())
                                 .frame(width: 54, alignment: .trailing).foregroundStyle(Color.muted)
                             Text(shareText(total > 0 ? Double(item.value) / total : 0))
@@ -494,7 +561,7 @@ private struct ModelDrilldownList: View {
                 let item = rows[i]
                 HStack(spacing: 5) {
                     Text(item.name).lineLimit(1).truncationMode(.tail).frame(width: 111, alignment: .leading)
-                    Track(share: max(0.02, item.share), fill: accent, height: 4)
+                    Track(share: max(0.02, item.share), fill: accent, rest: model.insightTrackRest, height: 4)
                     Text(count ? item.value.formatted() : compact(item.value))
                         .frame(width: 48, alignment: .trailing).foregroundStyle(Color.muted)
                     Text(shareText(item.share))
