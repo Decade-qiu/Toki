@@ -1,9 +1,15 @@
+import CoreGraphics
 import Foundation
 
 public struct Bucket: Sendable {
     public let date: Date
     public let tokens: Int64
     public let unit: Calendar.Component
+    public init(date: Date, tokens: Int64, unit: Calendar.Component) {
+        self.date = date
+        self.tokens = tokens
+        self.unit = unit
+    }
 }
 
 extension Snapshot {
@@ -67,5 +73,22 @@ extension Snapshot {
             start = next
         }
         return result
+    }
+}
+
+public enum ActivityGrid {
+    public static let step: CGFloat = 13
+    private static let top: CGFloat = 16
+
+    public static func cell(slot: Int, step: CGFloat = step) -> CGRect {
+        CGRect(x: CGFloat(slot / 7) * step, y: top + CGFloat(slot % 7) * step,
+               width: step - 3, height: step - 3)
+    }
+
+    public static func index(at point: CGPoint, offset: Int, count: Int) -> Int? {
+        guard point.x >= 0, point.x < 54 * step, point.y >= top, point.y < top + 7 * step else { return nil }
+        let slot = Int(point.x / step) * 7 + Int((point.y - top) / step)
+        let index = slot - offset
+        return (0..<count).contains(index) && cell(slot: slot).contains(point) ? index : nil
     }
 }

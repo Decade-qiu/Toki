@@ -1,8 +1,7 @@
 // Package analytics performs local usage aggregation entirely on this machine
 // without any account, upload, or network call:
 //
-//   - windows are resolved to client-local midnight boundaries and the current
-//     window has no upper bound;
+//   - windows are resolved to client-local midnight boundaries and capped at the snapshot time;
 //   - bucket rows are deduplicated per conflict key with a per-column maximum
 //     before being summed (each collector report carries a running total, not a
 //     delta), which domain.DeduplicateEvents already did for us;
@@ -30,6 +29,7 @@ type Snapshot struct {
 	GeneratedAt     time.Time              `json:"generated_at"`
 	Periods         map[string]PeriodStats `json:"periods"`
 	Heatmap         []DailyPoint           `json:"heatmap"`
+	HistoryFrom     string                 `json:"history_from,omitempty"`
 	HeatmapTopModel string                 `json:"heatmap_top_model,omitempty"`
 	Sources         []SourceSummary        `json:"sources"`
 	Quotas          []domain.QuotaCard     `json:"quotas"`
@@ -160,11 +160,12 @@ type periodDefinition struct {
 	label      string
 	days       int
 	all        bool
-	hourly     bool
+	step       time.Duration
+	axisEnd    time.Time
 }
 
 var periodDefinitions = []periodDefinition{
-	{key: "day", rangeValue: "1D", label: "Today", days: 1, hourly: true},
+	{key: "day", rangeValue: "1D", label: "Today", days: 1, step: time.Hour},
 	{key: "week", rangeValue: "7D", label: "7 days", days: 7},
 	{key: "month", rangeValue: "30D", label: "30 days", days: 30},
 	{key: "all", rangeValue: "ALL", label: "All time", all: true},
@@ -189,13 +190,23 @@ func Build(events []domain.UsageEvent, quotas []domain.QuotaCard, now time.Time,
 	}
 	yearly := buildPeriod(events, now, heatmapDefinition)
 	snapshot.Heatmap = yearly.Daily
+	// Never turn gaps in legacy or partial snapshots into verified zeroes.
+	complete := true
+	if refresh != nil {
+		for _, source := range refresh.Sources {
+			if source.Error != "" {
+				complete = false
+			}
+		}
+	}
+	if days := snapshot.Periods["all"].Daily; complete && len(days) > 0 {
+		snapshot.HistoryFrom = days[0].Date
+	}
 	snapshot.HeatmapTopModel = topModelName(yearly.ByModel)
 	return snapshot
 }
 
-// window is a half-open [since, until) filter. A zero since matches all
-// history; hasUntil is false for current windows, which are deliberately
-// unbounded above so freshly written future-dated buckets still show up.
+// Windows are half-open instant intervals. Zero since means all history.
 type window struct {
 	since    time.Time
 	until    time.Time
@@ -204,11 +215,10 @@ type window struct {
 }
 
 func (w window) contains(timestamp time.Time) bool {
-	local := timestamp.In(time.Local)
-	if w.hasSince && local.Before(w.since) {
+	if w.hasSince && timestamp.Before(w.since) {
 		return false
 	}
-	if w.hasUntil && !local.Before(w.until) {
+	if w.hasUntil && !timestamp.Before(w.until) {
 		return false
 	}
 	return true
@@ -250,6 +260,18 @@ func resolveWindows(definition periodDefinition, now time.Time) (current window,
 
 func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDefinition) PeriodStats {
 	current, previous, hasPrevious := resolveWindows(definition, now)
+	current.until, current.hasUntil = now.Add(time.Nanosecond), true
+	if definition.step > 0 {
+		definition.axisEnd = current.since.AddDate(0, 0, 1)
+	}
+	return aggregate(events, definition, current, previous, hasPrevious, now.Location())
+}
+
+func aggregate(events []domain.UsageEvent, definition periodDefinition, current, previous window, hasPrevious bool, loc *time.Location) PeriodStats {
+	dateKey := func(at time.Time) string { return at.In(loc).Format(time.DateOnly) }
+	slotKey := func(at time.Time) string {
+		return current.since.Add(at.Sub(current.since) / definition.step * definition.step).UTC().Format(time.RFC3339Nano)
+	}
 
 	stats := PeriodStats{
 		Key:        definition.key,
@@ -290,9 +312,9 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 			if event.RecordType == domain.UsageRecordSession && event.Source == "antigravity" && event.LastMessageAt != nil && current.contains(*event.LastMessageAt) {
 				stats.Sessions++
 				sessionBySource.ensure(event.Source).Sessions++
-				daily.session(localDateKey(*event.LastMessageAt), 0)
-				if definition.hourly {
-					hourly.session(utcHourKey(*event.LastMessageAt), 0)
+				daily.session(dateKey(*event.LastMessageAt), 0)
+				if definition.step > 0 {
+					hourly.session(slotKey(*event.LastMessageAt), 0)
 				}
 			}
 			continue
@@ -306,9 +328,13 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 			item := sessionBySource.ensure(event.Source)
 			item.Sessions++
 			item.Messages += event.MessageCount
-			daily.session(localDateKey(event.Timestamp), event.MessageCount)
-			if definition.hourly {
-				hourly.session(utcHourKey(event.Timestamp), event.MessageCount)
+			daily.session(dateKey(event.Timestamp), event.MessageCount)
+			if event.Source == "antigravity" && event.LastMessageAt != nil &&
+				current.contains(*event.LastMessageAt) && dateKey(*event.LastMessageAt) != dateKey(event.Timestamp) {
+				daily.session(dateKey(*event.LastMessageAt), 0)
+			}
+			if definition.step > 0 {
+				hourly.session(slotKey(event.Timestamp), event.MessageCount)
 			}
 			continue
 		}
@@ -337,10 +363,10 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 			}
 			perModel[modelName] += int64(count)
 		}
-		skills.accumulate(event)
-		daily.bucket(localDateKey(event.Timestamp), event, canonical)
-		if definition.hourly {
-			hourly.bucket(utcHourKey(event.Timestamp), event, canonical)
+		skills.accumulate(event, dateKey(event.Timestamp))
+		daily.bucket(dateKey(event.Timestamp), event, canonical)
+		if definition.step > 0 {
+			hourly.bucket(slotKey(event.Timestamp), event, canonical)
 		}
 	}
 
@@ -356,8 +382,10 @@ func buildPeriod(events []domain.UsageEvent, now time.Time, definition periodDef
 	stats.BySource = decomposeSourceBreakdown(joinSourceBreakdown(bucketBySource, sessionBySource))
 	stats.MCPTools = sortedMCPCounts(mcp, mcpByModel)
 	stats.Skills = skills.sorted()
-	if definition.hourly {
-		stats.Daily = hourly.expandHours(current.since, 24)
+	if definition.step > 0 {
+		for at := current.since; at.Before(definition.axisEnd); at = at.Add(definition.step) {
+			stats.Daily = append(stats.Daily, hourly.finish(hourly.ensure(slotKey(at))))
+		}
 	} else {
 		stats.Daily = daily.sorted()
 	}
@@ -610,7 +638,7 @@ func newSkillSet() *skillSet {
 	return &skillSet{items: map[string]*skillAccumulator{}}
 }
 
-func (s *skillSet) accumulate(event domain.UsageEvent) {
+func (s *skillSet) accumulate(event domain.UsageEvent, day string) {
 	if len(event.Skills) == 0 {
 		return
 	}
@@ -643,7 +671,7 @@ func (s *skillSet) accumulate(event domain.UsageEvent) {
 		entry.item.Tokens += attributed
 		entry.item.CostCents += cost
 		entry.item.Invocations += invocations
-		entry.days[localDateKey(event.Timestamp)] = true
+		entry.days[day] = true
 		modelEntry := entry.models[modelName]
 		if modelEntry == nil {
 			modelEntry = &SkillModelItem{Name: modelName}
@@ -692,7 +720,6 @@ func (s *skillSet) sorted() []SkillItem {
 type trendAccumulator struct {
 	point       DailyPoint
 	modelTokens map[string]int64
-	hasBucket   bool
 }
 
 type trendSet struct {
@@ -717,7 +744,6 @@ func (t *trendSet) ensure(key string) *trendAccumulator {
 
 func (t *trendSet) bucket(key string, event domain.UsageEvent, canonicalModel string) {
 	entry := t.ensure(key)
-	entry.hasBucket = true
 	entry.point.Tokens += event.TotalTokens()
 	entry.point.Input += event.InputTokens
 	entry.point.Output += event.OutputTokens
@@ -742,36 +768,15 @@ func (t *trendSet) finish(entry *trendAccumulator) DailyPoint {
 	return point
 }
 
-// sorted emits only the keys that carry bucket rows. A day with sessions but
-// no token buckets produces no point at all, since the timeline is driven by
-// token buckets.
+// Keep dates with sessions even if the tool did not report token usage.
 func (t *trendSet) sorted() []DailyPoint {
 	out := make([]DailyPoint, 0, len(t.points))
 	for _, entry := range t.points {
-		if !entry.hasBucket {
-			continue
-		}
 		out = append(out, t.finish(entry))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Date < out[j].Date
 	})
-	return out
-}
-
-// expandHours produces exactly `count` consecutive UTC hourly slots starting at
-// the hour containing `since`, filling gaps with zeroed points.
-func (t *trendSet) expandHours(since time.Time, count int) []DailyPoint {
-	start := since.UTC().Truncate(time.Hour)
-	out := make([]DailyPoint, 0, count)
-	for index := 0; index < count; index++ {
-		key := start.Add(time.Duration(index) * time.Hour).Format(time.RFC3339)
-		if entry, ok := t.points[key]; ok {
-			out = append(out, t.finish(entry))
-			continue
-		}
-		out = append(out, DailyPoint{Date: key})
-	}
 	return out
 }
 
@@ -822,12 +827,4 @@ func sortedCounts(input map[string]int64) []CountItem {
 		return out[i].Count > out[j].Count
 	})
 	return out
-}
-
-func localDateKey(timestamp time.Time) string {
-	return timestamp.In(time.Local).Format("2006-01-02")
-}
-
-func utcHourKey(timestamp time.Time) string {
-	return timestamp.UTC().Truncate(time.Hour).Format(time.RFC3339)
 }

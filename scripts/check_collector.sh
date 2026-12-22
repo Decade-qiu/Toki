@@ -16,7 +16,12 @@ echo '{"schema_version":14,"refresh_seconds":600,"unknown":"retained"}' >setting
 cmp usage/2026-05.json pre-native-v1/usage/2026-05.json
 cmp settings.json pre-native-v1/settings.json
 test "$(plutil -extract periods.all.totals.total raw snapshot-cache.json)" = 168
-echo "Offline collector and backup passed"
+cp snapshot-cache.json before-report
+"$1" report '{"start":"2026-05-12T00:00:00Z","end":"2026-05-13T00:00:00Z","zone":"UTC","minutes":60}' > report.json
+test "$(plutil -extract totals.total raw report.json)" = 168
+test "$(plutil -extract daily.12.tokens raw report.json)" = 168
+cmp before-report snapshot-cache.json
+echo "Offline collector, read-only report and backup passed"
 if [[ -n "${2:-}" ]]; then
     TOKI_OFFLINE_FIXTURE=1 TOKI_SAMPLE=0 "$2" --smoke
 fi

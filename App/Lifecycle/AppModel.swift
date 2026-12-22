@@ -13,9 +13,28 @@ final class AppModel: ObservableObject {
     @Published private(set) var settings = Preferences()
     @Published private(set) var loading = false
     @Published private(set) var failure: SourceError?
-    @Published var period: Period = .month
+    @Published var range: UsageRange = .preset(.month) {
+        didSet { if range != oldValue { loadReport() } }
+    }
+    @Published var editingDates = false
+    var customDates: UsageRange?
+    @Published var report: Report?
+    @Published var reportFailed = false
+    var reportCalendar: Calendar?
+    var reportTask: Task<Void, Never>?
+    var reportCache: [(ReportWindow, Report)] = []
+    var series: [Point] = []
+    var bars: [Bucket] = []
     @Published private(set) var page: Page = .overview
+    let activityNavigation = ActivityNavigation()
     @Published var activityRange = 365
+
+    func inspect(_ day: LocalDay) {
+        activityNavigation.previous = range
+        navigate(.insights)
+        range = .custom(day, day)
+    }
+
     @Published var expanded = Set<String>()
     @Published var breakdowns = Set<String>()
     @Published var drilldowns = Set<String>()
@@ -117,15 +136,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var periodName: String {
-        switch period {
-        case .day: t("Today", "今日")
-        case .week: t("7 Days", "近 7 天")
-        case .month: t("30 Days", "近 30 天")
-        case .all: t("All Time", "全部")
-        }
-    }
-
     var message: String {
         switch collection {
         case .busy: return t("Another refresh is running", "已有其他进程在刷新")
@@ -149,6 +159,11 @@ final class AppModel: ObservableObject {
     }
 
     func navigate(_ next: Page, tab: ProxyTab = .apps) {
+        if next != page { activityNavigation.save(page) }
+        if next == .overview, let previous = activityNavigation.previous {
+            activityNavigation.previous = nil
+            range = previous
+        }
         if next == .settings || next == .proxy {
             if history.last == next { history.removeLast() }
             else if page != next { history.append(page) }
@@ -185,8 +200,10 @@ final class AppModel: ObservableObject {
     }
 
     private func apply(_ preferences: Preferences) {
+        let changedWeek = settings.firstWeekday != preferences.firstWeekday
         settings = preferences
         if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
+        if changedWeek { loadReport() }
         proxy.configure(theme: theme.rawValue, language: language, sample: !live, gray: isGray, glass: glassBackground)
         let seconds = sample || testing ? 0 : settings.refreshSeconds ?? 300
         if scheduled != seconds {
@@ -212,7 +229,11 @@ final class AppModel: ObservableObject {
             if page == .proxy || history.contains(.proxy) { navigate(.overview) }
             charts.clear()
             dashboard = nil
+            reportTask?.cancel()
+            reportCache.removeAll()
+            range = .preset(.month)
             original = Preferences()
+            activityNavigation.reset()
             activityRange = 365
             expanded.removeAll()
             breakdowns.removeAll()
@@ -247,6 +268,8 @@ final class AppModel: ObservableObject {
             failure = nil
             original = result.settings
             dashboard = result
+            reportCache.removeAll()
+            loadReport()
         } catch {
             guard !Task.isCancelled else { return }
             failure = error as? SourceError ?? .invalid
@@ -294,6 +317,7 @@ final class AppModel: ObservableObject {
         shuttingDown = true
         clock?.cancel()
         task?.cancel()
+        reportTask?.cancel()
         coordinator.stop()
     }
 
@@ -314,9 +338,9 @@ final class AppModel: ObservableObject {
 
     func step(by amount: Int) {
         guard page == .overview || page == .insights else { return }
-        let items = Period.allCases
-        guard let index = items.firstIndex(of: period) else { return }
-        period = items[(index + amount + items.count) % items.count]
+        let items = UsageRange.shortcuts
+        let index = items.firstIndex(of: range) ?? (amount > 0 ? -1 : 0)
+        range = items[(index + amount + items.count) % items.count]
     }
 }
 

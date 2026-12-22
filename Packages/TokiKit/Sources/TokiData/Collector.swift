@@ -74,15 +74,39 @@ public struct Collector: Sendable {
     }
 
     public func refresh() async throws -> CollectionResult {
+        try await run(["refresh"], output: nil)
+    }
+
+    public func report(_ window: ReportWindow) async throws -> Report {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        var args: [String: Any] = ["start": format.format(window.start), "end": format.format(window.end),
+                                   "zone": window.zone, "minutes": window.minutes]
+        if let previous = window.comparison {
+            args["previousStart"] = format.format(previous.start)
+            args["previousEnd"] = format.format(previous.end)
+        }
+        let query = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
+        let pipe = Pipe()
+        // Drain stdout concurrently, including reports larger than the pipe buffer.
+        let reader = Task.detached { try pipe.fileHandleForReading.readToEnd() ?? Data() }
+        defer { try? pipe.fileHandleForWriting.close() }
+        guard try await run(["report", query], output: pipe) == .success else { throw SourceError.invalid }
+        try? pipe.fileHandleForWriting.close()
+        let data = try await reader.value
+        try Task.checkCancellation()
+        return try SnapshotFileSource.reportDecoder().decode(Report.self, from: data)
+    }
+
+    private func run(_ arguments: [String], output: Pipe?) async throws -> CollectionResult {
         try Task.checkCancellation()
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["refresh"]
+        process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         environment["DECADE_DATA_DIR"] = directory.path
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
+        if let output { process.standardOutput = output } else { process.standardOutput = FileHandle.nullDevice }
         process.standardError = FileHandle.nullDevice
         let exitWaiter = ProcessExitWaiter()
         process.terminationHandler = { _ in exitWaiter.finish() }

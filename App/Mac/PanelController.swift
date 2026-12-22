@@ -68,6 +68,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         window.onDismiss = { [weak self] in
             guard let self else { return }
             if model.page == .proxy || model.page == .settings { model.back() }
+            else if model.page == .insights && model.activityNavigation.previous != nil { model.navigate(.overview) }
             else { hide() }
         }
         window.onStep = { [weak model] in model?.step(by: $0) }

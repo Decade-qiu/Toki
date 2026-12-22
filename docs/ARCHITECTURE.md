@@ -15,7 +15,7 @@ flowchart LR
     end
 
     subgraph Collector["TokiCollector (Bundled Go Binary)"]
-        CLI["cmd/toki-collector\n(refresh | scan | rebuild | snapshot)"]
+        CLI["cmd/toki-collector\n(refresh | scan | rebuild | snapshot | report)"]
         Agents["internal/agents\n(15+ Local Log Parsers)"]
         Providers["internal/providers\n(Quota Clients + AllowlistTransport)"]
         Pricing["internal/pricing\n(Dynamic Cost Catalog)"]
@@ -71,12 +71,18 @@ The macOS target (`Toki.xcodeproj`) is an `.accessory` app that lives in the men
 
 ### 3. On-Demand Go Collector (`cmd/toki-collector/`, `internal/`)
 
-Compiled into a universal binary at `Toki.app/Contents/Helpers/TokiCollector` and invoked only when data is stale or manually refreshed:
+Compiled into a universal binary at `Toki.app/Contents/Helpers/TokiCollector` and invoked for refreshes and uncached date ranges.
 
-- **Process Locking & Safety (`cmd/toki-collector/`, `internal/engine/`)**: Acquires an exclusive advisory file lock (`.toki-writer.lock`) so concurrent refreshes never corrupt local files, validates schema compatibility, and creates a one-time `pre-native-v1/` backup before first write.
+- **Process Locking & Safety (`cmd/toki-collector/`, `internal/engine/`)** — Writers acquire an exclusive advisory file lock (`.toki-writer.lock`), validate schema compatibility and create a one-time `pre-native-v1/` backup before the first write.
 - **Log Parsers (`internal/agents/`)**: Incremental parsers for 15+ local AI coding agents, backed by a SQLite scan cache (`collector/scan-cache.db`) to skip unchanged log files.
 - **Quota Providers (`internal/providers/`, `internal/security/`)**: Fetches plan quotas via `AllowlistTransport` (HTTPS-only, strict host allowlist, redirect validation, proxy-aware) and caches sanitized results in `quota-cache.json`.
 - **Aggregation & Pricing (`internal/application/`, `internal/domain/`, `internal/pricing/`)**: Merges parsed events into cumulative monthly shards, computes dynamic costs from the built-in pricing table, and writes the pre-aggregated `snapshot-cache.json` atomically so the UI opens instantaneously (stale-while-revalidate).
+
+#### Usage reports and activity
+
+The four original shortcuts and the menu bar read the v2 snapshot. TokiCore resolves inclusive custom dates in the local Gregorian calendar. It sends half-open instants and the comparison interval to `TokiCollector report` as one JSON argument. The helper reads monthly shards under a shared lock, without scanner or provider initialization, and returns a single report on stdout. Older shards can contain resumed sessions. The app cancels superseded requests and retains up to 12 recent reports per snapshot.
+
+The date menu contains Today, 7 Days, 30 Days, All Time and Custom. Custom dates and rolling windows compare with the preceding equal number of civil days. Today's comparison ends at yesterday's corresponding local time. All Time has no comparison. The activity grid keeps its own span. Hovering anchors a daily preview to the cell without resizing the panel. A click, Space or Return opens Insights for that local day. The Overview tab restores the original range and horizontal grid offset. Overview and Insights each remember their vertical scroll position across tab switches. Static PNGs omit hover and focus states.
 
 ### 4. Optional Proxy Module (`proxy/Sources/TokiProxy/`)
 

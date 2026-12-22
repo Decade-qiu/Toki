@@ -458,3 +458,9 @@ func syncDirectory(path string) error {
 	defer dir.Close()
 	return dir.Sync()
 }
+
+// ReadHistory skips writer setup (mkdir/chmod). Include older shards since
+// resumed conversations can have their first message months before the query.
+func ReadHistory(ctx context.Context, directory string) ([]domain.UsageEvent, error) {
+	return (&Store{usageDir: directory}).ReadAll(ctx)
+}

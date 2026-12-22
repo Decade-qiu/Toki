@@ -2,10 +2,12 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/decade-app/decade/internal/application"
 	"github.com/decade-app/decade/internal/collector"
@@ -101,4 +103,17 @@ func New(paths config.Paths) (*application.Service, error) {
 	}
 	service := application.NewService(scanner, store, quotaManager, paths.SnapshotFile)
 	return service, nil
+}
+
+// ReadLock never creates a file in an imported, read-only data directory.
+func ReadLock(ctx context.Context, paths config.Paths) (func(), error) {
+	lock := flock.New(filepath.Join(paths.DataDir, ".toki-writer.lock"), flock.SetFlag(os.O_RDONLY))
+	ok, err := lock.TryRLockContext(ctx, 75*time.Millisecond)
+	if errors.Is(err, os.ErrNotExist) {
+		return func() {}, nil
+	}
+	if !ok || err != nil {
+		return nil, ErrBusy
+	}
+	return func() { _ = lock.Unlock() }, nil
 }

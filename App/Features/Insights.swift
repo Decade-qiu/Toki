@@ -7,7 +7,7 @@ struct Insights: View {
     @Environment(\.tokiAccent) private var accent
 
     var body: some View {
-        if let r = data.snapshot.periods[model.period.rawValue] {
+        if let r = model.report {
             let models = r.tokenRows
             let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
@@ -25,9 +25,9 @@ struct Insights: View {
                     mini(sessions ? model.t("SESSIONS", "会话数") : model.t("MESSAGES", "消息数"),
                          (sessions ? r.sessions ?? 0 : messages).formatted(),
                          model.counted("Session count", r.sessions ?? 0, "{count} sessions", "{count} 个会话"),
-                         (r.daily ?? []).map { Double((sessions ? $0.sessions : $0.messages) ?? 0) }, accent)
+                         model.series.map { Double((sessions ? $0.sessions : $0.messages) ?? 0) }, accent)
                     mini(model.t("COST TREND", "费用趋势"), r.totals.cost,
-                         model.periodName, (r.daily ?? []).map { Double($0.costCents ?? 0) }, .fresh)
+                         model.periodName, model.series.map { Double($0.costCents ?? 0) }, .fresh)
                 }
                 divider
                 modelBreakdown(r, rows: models, indices: indices)
@@ -305,7 +305,7 @@ private struct ModelCosts: View {
                 }
             }
             .help(selected?.name ?? model.t("COST BY MODEL", "按模型统计费用"))
-            .onChange(of: model.period) { _ in focus = nil }
+            .onChange(of: model.range) { _ in focus = nil }
             VStack(alignment: .leading, spacing: 9) {
                 if rows.isEmpty { Text(model.t("No cost data", "暂无费用数据")).foregroundStyle(Color.muted) }
                 ForEach(0..<(expanded ? rows.count : min(rows.count, 5)), id: \.self) { i in

@@ -85,7 +85,14 @@ final class TokiApp: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             model.charts.clear()
-            if model.live { model.refresh() }
+            model.reportCache.removeAll()
+            if model.live {
+                model.refresh()
+            } else if model.reportCalendar != model.calendar {
+                // A read-only snapshot has a fixed as-of time. A clock tick alone
+                // cannot change its bounds, but moving to a new time zone can.
+                if model.sample { model.reload() } else { model.loadReport() }
+            }
         }
     }
 
