@@ -4,7 +4,7 @@
 
 # Toki
 
-**A local-first native macOS menu bar app for AI coding agent usage analytics, plan quota monitoring, and optional per-app proxy management.**
+**Know what you used. Know what’s left. Know why.**
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-000000?logo=apple&logoColor=white)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0%2B-F05138?logo=swift&logoColor=white)](https://www.swift.org/)
@@ -32,7 +32,7 @@
 
 ## What is Toki?
 
-Toki brings usage history, estimated costs and live plan quotas for your AI coding tools into one macOS menu bar panel.
+Toki is a local-first, native macOS menu bar app for tracking AI coding agent usage. Review token usage and estimated costs over time by tool and model, check live plan quotas, and see when they reset. You can also manage proxy settings for individual apps.
 
 ## Why Toki
 
