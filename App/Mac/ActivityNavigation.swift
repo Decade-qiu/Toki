@@ -68,15 +68,21 @@ struct DashboardScrollAnchor: NSViewRepresentable {
     let navigation: ActivityNavigation
     let page: Page
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { [weak view] in
-            if let view { navigation.attachPage(view, page: page) }
+    final class AnchorView: NSView {
+        var anchor: DashboardScrollAnchor?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let anchor else { return }
+                anchor.navigation.attachPage(self, page: anchor.page)
+            }
         }
-        return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+    func updateNSView(_ view: AnchorView, context: Context) { view.anchor = self }
 }
 
 /// The hosting app supports macOS 13, before SwiftUI's scrollPosition APIs.
@@ -94,21 +100,29 @@ struct GridInput: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Input { Input() }
     func updateNSView(_ view: Input, context: Context) {
-        let needsLayout = view.grid?.span != span || view.grid?.scrollable != scrollable
+        let needsLayout = view.grid.map { $0.span != span || $0.scrollable != scrollable } ?? false
         view.grid = self
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.slider)
         view.setAccessibilityLabel(label)
         view.setAccessibilityValueDescription(label)
-        if needsLayout {
-            DispatchQueue.main.async { [weak view] in
-                if let view { navigation.attach(view) }
-            }
-        }
+        if needsLayout { view.attachAfterLayout() }
     }
 
     final class Input: NSView {
         var grid: GridInput?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { attachAfterLayout() }
+        }
+
+        func attachAfterLayout() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                grid?.navigation.attach(self)
+            }
+        }
+
         override var isFlipped: Bool { true }
         override var acceptsFirstResponder: Bool { true }
         override var canBecomeKeyView: Bool { true }

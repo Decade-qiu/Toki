@@ -177,7 +177,10 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                       model.report?.totals.total == days[i].tokens else { throw Failure.navigation }
                 try export("day-insights")
                 guard let insights = model.activityNavigation.insights,
-                      let details = insights.documentView else { throw Failure.navigation }
+                      let details = insights.documentView else {
+                    print("Missing Insights scroll view after day selection")
+                    throw Failure.navigation
+                }
                 let detailY = min(95, details.bounds.height - insights.contentSize.height)
                 guard detailY > 0 else { throw Failure.layout }
                 insights.contentView.scroll(to: NSPoint(x: 0, y: detailY))
@@ -196,12 +199,19 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 try command("2", key: 19)
                 try await Task.sleep(for: .milliseconds(200))
                 guard let restoredInsights = model.activityNavigation.insights,
-                      abs(restoredInsights.contentView.bounds.minY - detailY) < 2 else { throw Failure.navigation }
+                      abs(restoredInsights.contentView.bounds.minY - detailY) < 2 else {
+                    print("Insights scroll mismatch", detailY, model.activityNavigation.insights?.contentView.bounds.minY ?? -1)
+                    throw Failure.navigation
+                }
                 try command("1", key: 18)
                 try await Task.sleep(for: .milliseconds(200))
                 guard let overview = model.activityNavigation.overview, let weeks = horizontal(in: view),
                       abs(overview.contentView.bounds.minY - y) < 2,
-                      abs(weeks.contentView.bounds.minX - x) < 2 else { throw Failure.navigation }
+                      abs(weeks.contentView.bounds.minX - x) < 2 else {
+                    print("Overview tab scroll mismatch", x, y, horizontal(in: view)?.contentView.bounds.minX ?? -1,
+                          model.activityNavigation.overview?.contentView.bounds.minY ?? -1)
+                    throw Failure.navigation
+                }
                 guard let restoredInput = model.activityNavigation.input,
                       window.makeFirstResponder(restoredInput) else { throw Failure.shortcut }
                 for code: UInt16 in [126, 126, 36] {
