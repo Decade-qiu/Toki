@@ -95,6 +95,11 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             try await capture(name)
         }
+        for metric in [AgentMetric.messages, .sessions, .cost] {
+            model.trendMetric = metric
+            try await capture("trend-" + metric.rawValue)
+        }
+        model.trendMetric = .tokens
         guard let custom = picker(in: view) else { throw Failure.periodPicker }
         custom.selectItem(at: 4)
         guard custom.sendAction(custom.action, to: custom.target), model.editingDates,
@@ -112,7 +117,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.overview)
             try await Task.sleep(for: .milliseconds(300))
-            try await captureBottom("activity" + suffix)
+            try await captureScroll("activity" + suffix)
             if dark {
                 func horizontal(in parent: NSView) -> NSScrollView? {
                     if let scroll = parent as? NSScrollView,
@@ -128,13 +133,13 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 else { throw Failure.layout }
                 scroll.contentView.scroll(to: .zero)
                 scroll.reflectScrolledClipView(scroll.contentView)
-                try await captureBottom("activity-start")
+                try await captureScroll("activity-start")
                 guard scroll.contentView.bounds.origin.x < 1 else { throw Failure.layout }
                 scroll.contentView.scroll(to: recent)
                 scroll.reflectScrolledClipView(scroll.contentView)
                 model.activityRange = 90
                 try await Task.sleep(for: .milliseconds(200))
-                try await captureBottom("activity-quarter")
+                try await captureScroll("activity-quarter")
                 model.activityRange = 365
                 try await Task.sleep(for: .milliseconds(200))
                 try export("overview-full")
@@ -232,7 +237,8 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.insights)
             try await capture("insights" + suffix)
-            model.breakdowns = ["models", "cache"]
+            try export("insights-default" + suffix)
+            model.breakdowns = [.models, .cache]
             model.drilldowns = ["skill:Review", "mcp:Xcode"]
             try await capture("expanded" + suffix)
             try export("insights-full" + suffix)
@@ -240,11 +246,21 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             try export("insights-cost-expanded" + suffix)
             model.modelMetric = .tokens
             model.breakdowns = []
-            try await captureBottom("insights-detail" + suffix)
+            if dark {
+                model.change { preferences in
+                    for section in InsightSection.allCases {
+                        preferences[styleFor: section] = section == .agents ? .list : .pie
+                    }
+                }
+                try export("insights-custom")
+                model.change { $0.insightStyles = nil }
+            }
+            try await captureScroll("insights-detail" + suffix)
             model.drilldowns = []
             model.navigate(.settings)
             try await capture("settings" + suffix)
-            try await captureBottom("settings-detail" + suffix)
+            try await captureScroll("settings-insights" + suffix, y: 330)
+            try await captureScroll("settings-detail" + suffix)
             if !dark {
                 model.change { $0.statusBarShowIcon = false }
                 try await capture("settings-no-icon")
@@ -364,7 +380,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             try png.write(to: root.appending(path: "\(name).png"), options: .atomic)
         }
 
-        func captureBottom(_ name: String) async throws {
+        func captureScroll(_ name: String, y: CGFloat? = nil) async throws {
             func findScrollView(_ parent: NSView) -> NSScrollView? {
                 if let scroll = parent as? NSScrollView, scroll.hasVerticalScroller ||
                     (scroll.documentView?.bounds.height ?? 0) > scroll.bounds.height { return scroll }
@@ -376,7 +392,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             guard let scroll = findScrollView(view), let doc = scroll.documentView,
                   doc.bounds.height > scroll.contentSize.height else { throw Failure.layout }
             let origin = scroll.contentView.bounds.origin
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: doc.bounds.height - scroll.contentSize.height))
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y ?? (doc.bounds.height - scroll.contentSize.height)))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await capture(name)
             scroll.contentView.scroll(to: origin)

@@ -73,16 +73,14 @@ extension AppModel {
         guard let snapshot = dashboard?.snapshot else { return }
         let cal = calendar
         if let w = window {
-            series = result.series(in: w, calendar: cal)
-            bars = series.compactMap { point in
+            bars = result.series(in: w, calendar: cal).compactMap { point in
                 if let date = LocalDay.date(point.date, in: cal) {
-                    return Bucket(date: date, tokens: point.tokens, unit: .day)
+                    return Bucket(date: date, point: point, unit: .day)
                 }
                 guard let date = (try? Date(point.date, strategy: .iso8601)) ?? (try? Date(point.date, strategy: .iso8601.time(includingFractionalSeconds: true))) else { return nil }
-                return Bucket(date: date, tokens: point.tokens, unit: .hour)
+                return Bucket(date: date, point: point, unit: .hour)
             }
         } else {
-            series = result.daily ?? []
             bars = charts.trend(for: snapshot, period: .all, calendar: cal)
         }
         report = result

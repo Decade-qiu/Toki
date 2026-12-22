@@ -21,7 +21,7 @@ struct Overview: View {
                         }
                     }
                 }
-                Trend(model: model, snapshot: data.snapshot)
+                Trend(model: model, report: report)
                     .padding(.top, 17)
                 if data.settings.homeHeatmapEnabled != false {
                     Color.line.frame(height: 1).padding(.top, 17)

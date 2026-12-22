@@ -77,10 +77,54 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     let dashboard = Dashboard.sample()
     for period in Period.allCases {
         let series = dashboard.snapshot.trend(period)
-        #expect(series.reduce(Int64(0)) { $0 + $1.tokens } == dashboard.snapshot.periods[period.rawValue]?.totals.total)
+        let report = dashboard.snapshot.periods[period.rawValue]
+        #expect(series.reduce(Int64(0)) { $0 + $1.tokens } == report?.totals.total)
+        #expect(series.reduce(Int64(0)) { $0 + $1.costCents } == report?.totals.costCents)
+        #expect(series.reduce(0) { $0 + Int($1.messages) } == report?.messages)
+        #expect(series.reduce(0) { $0 + Int($1.sessions) } == report?.sessions)
     }
     #expect(dashboard.providers.first?.meters.map(\.name) == ["Gemini 7d", "Gemini 5h", "Claude + GPT 7d", "Claude + GPT 5h"])
     #expect(compact(1_250_000) == "1.25M")
+}
+
+@Test func insightStylesAreIndependentAndPersisted() throws {
+    var settings = try JSONDecoder().decode(Preferences.self, from: Data(#"{"theme":"dark"}"#.utf8))
+    for section in InsightSection.allCases {
+        #expect(settings[styleFor: section] == (section == .agents ? .pie : .list))
+    }
+    settings[styleFor: .models] = .pie
+    var overrides = Preferences()
+    overrides[styleFor: .agents] = .list
+    overrides[styleFor: .cache] = .pie
+    overrides[styleFor: .skills] = .pie
+    overrides[styleFor: .mcp] = .pie
+    overrides[styleFor: .skills] = .list
+    let saved = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(overrides))
+    let merged = settings.applying(saved)
+    #expect(merged[styleFor: .agents] == .list)
+    #expect(merged[styleFor: .models] == .pie)
+    #expect(merged[styleFor: .cache] == .pie)
+    #expect(merged[styleFor: .skills] == .list)
+    #expect(merged[styleFor: .mcp] == .pie)
+    #expect(merged.theme == "dark")
+}
+
+@Test func allTimeTrendKeepsNonTokenActivityAndEmptyYears() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let days = """
+        {"date":"2021-02-05","tokens":0,"messages":8,"sessions":2},
+        {"date":"2021-08-17","tokens":22,"cost_cents":13,"messages":1,"sessions":1},
+        {"date":"2026-03-08","tokens":40,"cost_cents":44}
+        """
+    let json = String(decoding: snapshotJSON(), as: UTF8.self)
+        .replacingOccurrences(of: #"{"date":"2026-03-08","tokens":40}"#, with: days)
+    let snapshot = try SnapshotFileSource.decode(Data(json.utf8)).snapshot
+    let bars = snapshot.trend(.all, calendar: calendar)
+    #expect(bars.first?.unit == .year)
+    #expect(bars.map(\.costCents) == [13, 0, 0, 0, 0, 44])
+    #expect(bars.map(\.sessions) == [3, 0, 0, 0, 0, 0])
+    #expect(bars.map(\.messages) == [9, 0, 0, 0, 0, 0])
 }
 
 @Test func readsOnlySnapshotAndSettings() async throws {

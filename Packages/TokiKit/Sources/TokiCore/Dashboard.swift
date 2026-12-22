@@ -209,6 +209,7 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var language: String?
     public var firstWeekday: Int?
     public var homeHeatmapEnabled: Bool?
+    public var insightStyles: [String: String]?
     public var visibleProviders: [String]?
     public var planValueSemantics: String?
     public var warningPercent: Int?

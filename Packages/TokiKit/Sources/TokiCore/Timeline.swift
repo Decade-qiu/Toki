@@ -3,12 +3,33 @@ import Foundation
 
 public struct Bucket: Sendable {
     public let date: Date
-    public let tokens: Int64
+    public private(set) var tokens: Int64
+    public private(set) var messages: Int64 = 0
+    public private(set) var sessions: Int64 = 0
+    public private(set) var costCents: Int64 = 0
     public let unit: Calendar.Component
     public init(date: Date, tokens: Int64, unit: Calendar.Component) {
         self.date = date
         self.tokens = tokens
         self.unit = unit
+    }
+
+    public init(date: Date, point: Point, unit: Calendar.Component) {
+        self.init(date: date, tokens: max(0, point.tokens), unit: unit)
+        messages = max(0, Int64(point.messages ?? 0))
+        sessions = max(0, Int64(point.sessions ?? 0))
+        costCents = max(0, point.costCents ?? 0)
+    }
+
+    fileprivate mutating func add(_ sample: Bucket) {
+        func sum(_ a: Int64, _ b: Int64) -> Int64 {
+            let (value, overflow) = a.addingReportingOverflow(b)
+            return overflow ? .max : value
+        }
+        tokens = sum(tokens, sample.tokens)
+        messages = sum(messages, sample.messages)
+        sessions = sum(sessions, sample.sessions)
+        costCents = sum(costCents, sample.costCents)
     }
 }
 
@@ -19,7 +40,7 @@ extension Snapshot {
             let start = calendar.startOfDay(for: generatedAt)
             return points.enumerated().map { i, point in
                 let time = (try? Date(point.date, strategy: .iso8601)) ?? start.addingTimeInterval(Double(i * 3600))
-                return Bucket(date: time, tokens: point.tokens, unit: .hour)
+                return Bucket(date: time, point: point, unit: .hour)
             }
         }
         return timeline(points, days: period == .month ? 30 : period == .week ? 7 : nil, calendar: calendar)
@@ -46,7 +67,7 @@ extension Snapshot {
             guard parts.count == 3, (1...9999).contains(parts[0]),
                   let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
                   date <= end else { return nil }
-            return Bucket(date: date, tokens: max(0, p.tokens), unit: .day)
+            return Bucket(date: date, point: p, unit: .day)
         }
         var start: Date
         var unit: Calendar.Component = .day
@@ -60,15 +81,14 @@ extension Snapshot {
                 start = calendar.dateInterval(of: unit, for: first)?.start ?? first
             }
         }
-        var totals: [Date: Int64] = [:]
+        var totals: [Date: Bucket] = [:]
         for sample in samples where sample.date >= start {
             let key = calendar.dateInterval(of: unit, for: sample.date)?.start ?? sample.date
-            let (sum, overflow) = totals[key, default: 0].addingReportingOverflow(sample.tokens)
-            totals[key] = overflow ? .max : sum
+            totals[key, default: Bucket(date: key, tokens: 0, unit: unit)].add(sample)
         }
         var result: [Bucket] = []
         while start <= end && result.count < 366 {
-            result.append(Bucket(date: start, tokens: totals[start] ?? 0, unit: unit))
+            result.append(totals[start] ?? Bucket(date: start, tokens: 0, unit: unit))
             guard let next = calendar.date(byAdding: unit, value: 1, to: start) else { break }
             start = next
         }

@@ -69,7 +69,7 @@ struct DashboardView: View {
                     ProgressView().controlSize(.small).padding(.top, 48)
                 }
                 if model.page == .insights {
-                    Insights(model: model, data: data)
+                    Insights(model: model)
                 } else {
                     Overview(model: model, data: data)
                 }

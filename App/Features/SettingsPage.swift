@@ -45,6 +45,7 @@ struct SettingsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     appearance
+                    insightStyles
                     statusBar
                     providers
                     window
@@ -226,6 +227,28 @@ struct SettingsPage: View {
                 Spacer()
                 segments(binding(\.visualDesign, "default"), [("default", t("Default", "默认")), ("legacy", t("Classic", "经典"))])
                     .frame(width: 152)
+            }
+        }
+    }
+
+    private var insightStyles: some View {
+        section(t("Insights", "分析")) {
+            ForEach(InsightSection.allCases, id: \.self) { object in
+                HStack {
+                    Text(model.insightTitle(object)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    segments(Binding(
+                        get: { settings[styleFor: object].rawValue },
+                        set: { value in
+                            guard let style = InsightStyle(rawValue: value) else { return }
+                            model.change { $0[styleFor: object] = style }
+                        }
+                    ), [(InsightStyle.list.rawValue, t("List", "纯列表")),
+                        (InsightStyle.pie.rawValue, t("Pie chart", "饼状图"))])
+                    .frame(width: 152)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(model.insightTitle(object))
+                }
             }
         }
     }

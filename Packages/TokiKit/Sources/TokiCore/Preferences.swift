@@ -1,6 +1,25 @@
 import Foundation
 
+public enum InsightSection: String, CaseIterable, Sendable {
+    case agents, models, cache, skills, mcp
+}
+
+public enum InsightStyle: String, Sendable {
+    case list, pie
+}
+
 extension Preferences {
+    public subscript(styleFor section: InsightSection) -> InsightStyle {
+        get {
+            insightStyles?[section.rawValue].flatMap(InsightStyle.init(rawValue:))
+                ?? (section == .agents ? .pie : .list)
+        }
+        set {
+            if insightStyles == nil { insightStyles = [:] }
+            insightStyles?[section.rawValue] = newValue.rawValue
+        }
+    }
+
     public static let defaultGlassTransparencyPercent = 55
     public static let glassTransparencyRange = 10...100
 
@@ -51,6 +70,9 @@ extension Preferences {
         merge(\.language)
         merge(\.firstWeekday)
         merge(\.homeHeatmapEnabled)
+        if let styles = overrides.insightStyles {
+            output.insightStyles = (insightStyles ?? [:]).merging(styles) { _, value in value }
+        }
         merge(\.visibleProviders)
         merge(\.providerOrder)
         merge(\.planValueSemantics)

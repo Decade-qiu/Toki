@@ -23,7 +23,6 @@ final class AppModel: ObservableObject {
     var reportCalendar: Calendar?
     var reportTask: Task<Void, Never>?
     var reportCache: [(ReportWindow, Report)] = []
-    var series: [Point] = []
     var bars: [Bucket] = []
     @Published private(set) var page: Page = .overview
     let activityNavigation = ActivityNavigation()
@@ -36,8 +35,9 @@ final class AppModel: ObservableObject {
     }
 
     @Published var expanded = Set<String>()
-    @Published var breakdowns = Set<String>()
+    @Published var breakdowns = Set<InsightSection>()
     @Published var drilldowns = Set<String>()
+    @Published var trendMetric: AgentMetric = .tokens
     @Published var modelMetric: ModelMetric = .tokens
     @Published var agentMetric: AgentMetric?
     @Published var skillMetric: SkillMetric?
@@ -238,6 +238,7 @@ final class AppModel: ObservableObject {
             expanded.removeAll()
             breakdowns.removeAll()
             drilldowns.removeAll()
+            trendMetric = .tokens
             modelMetric = .tokens
             agentMetric = nil
             skillMetric = nil
