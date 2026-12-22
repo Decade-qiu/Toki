@@ -410,6 +410,65 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(!coordinator.running)
 }
 
+@Test func quotaThresholdDisplayAndBoundaries() {
+    var settings = Preferences().applying(Preferences())
+    let remaining = settings.quotaThresholds
+    #expect(remaining.warning == 50)
+    #expect(remaining.critical == 20)
+    #expect(remaining.warningRange == 21...99)
+    #expect(remaining.criticalRange == 0...49)
+    #expect(remaining.severity(usedPercent: 49.99) == .normal)
+    #expect(remaining.severity(usedPercent: 50) == .warning)
+    #expect(remaining.severity(usedPercent: 79.99) == .warning)
+    #expect(remaining.severity(usedPercent: 80) == .critical)
+
+    settings.planValueSemantics = "used"
+    let used = settings.quotaThresholds
+    #expect(used.warning == 50)
+    #expect(used.critical == 80)
+    #expect(used.warningRange == 1...79)
+    #expect(used.criticalRange == 51...100)
+    #expect(used.usedPercent(forDisplay: 65) == 65)
+
+    settings.warningPercent = remaining.usedPercent(forDisplay: 35)
+    settings.criticalPercent = remaining.usedPercent(forDisplay: 0)
+    #expect(settings.quotaThresholds.warning == 65)
+    #expect(settings.quotaThresholds.critical == 100)
+    settings.planValueSemantics = "remaining"
+    #expect(settings.quotaThresholds.warning == 35)
+    #expect(settings.quotaThresholds.critical == 0)
+}
+
+@Test func quotaIconUsesWorstVisibleAlertAndPreservesSavedLimits() throws {
+    let file = Data(#"{"warning_percent":30,"critical_percent":90}"#.utf8)
+    let dashboard = try SnapshotFileSource.decode(snapshotJSON(), settings: file)
+    var settings = dashboard.settings.applying(Preferences())
+    #expect(settings.quotaThresholds.warning == 70)
+    #expect(settings.quotaThresholds.critical == 10)
+    func presentation() -> StatusBarPresentation {
+        StatusBarPresentation.resolve(dashboard: dashboard, settings: settings)
+    }
+    settings.titleMode = "plan"
+    settings.planShortSelection = .init(provider: "codex", quota: "seven_day")
+    #expect(presentation().buttonTitle == " 75%")
+    #expect(presentation().iconSeverity == .warning)
+    settings.planValueSemantics = "used"
+    #expect(presentation().buttonTitle == " 25%")
+    #expect(presentation().iconSeverity == .warning)
+    settings.warningPercent = 25
+    settings.criticalPercent = 40
+    settings.titleMode = "alerts"
+    #expect(presentation().iconSeverity == .critical)
+    #expect(presentation().buttonTitle == " 2 alerts")
+    settings.statusBarShowIcon = false
+    #expect(presentation().iconSeverity == .normal)
+    #expect(presentation().buttonTitle == "2 alerts")
+    settings.statusBarShowIcon = true
+    settings.visibleProviders = ["claude_code"]
+    #expect(presentation().iconSeverity == .normal)
+    #expect(presentation().buttonTitle == " ✓")
+}
+
 @Test func statusBarIconDefaultAndOtherModes() throws {
     let snapshot = try SnapshotFileSource.decode(snapshotJSON()).snapshot
     let emptySnapshot = try SnapshotFileSource.decode(snapshotJSON(total: 0)).snapshot

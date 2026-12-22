@@ -15,7 +15,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         }
         return nil
     }
-    guard let button = status.item.button, button.image?.isTemplate == true, status.makeMenu().items.count >= 5
+    guard let button = status.item.button, button.image != nil, status.makeMenu().items.count >= 5
     else { throw Failure.statusItem }
 
     try await Task.sleep(for: .milliseconds(650))
@@ -267,6 +267,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.navigate(.settings)
             try await capture("settings" + suffix)
             try await captureScroll("settings-insights" + suffix, y: 330)
+            try await captureScroll("settings-quotas" + suffix, y: 950)
             try await captureScroll("settings-detail" + suffix)
             if !dark {
                 model.change { $0.statusBarShowIcon = false }
@@ -282,6 +283,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             guard model.dashboard?.providers.first?.id == "codex", model.settings.warningPercent == 60,
                   model.settings.used else { throw Failure.settings }
+            model.change { $0.warningPercent = nil }
             model.navigate(.proxy)
             try await capture("proxy" + suffix)
             model.navigate(.proxy, tab: .endpoints)
@@ -449,7 +451,9 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
     button.performClick(nil)
     guard !controller.isVisible else { throw Failure.hiddenIconToggle }
     model.change { $0.statusBarShowIcon = previousShowIcon ?? true }
-    guard button.image?.isTemplate == true, button.imagePosition == .imageLeft else { throw Failure.statusItem }
+    let presentation = StatusBarPresentation.resolve(dashboard: model.dashboard, settings: model.settings)
+    guard button.image?.isTemplate == (presentation.iconSeverity == .normal),
+          button.imagePosition == .imageLeft else { throw Failure.statusItem }
 
     status.show()
     window.cancelOperation(nil)
@@ -507,7 +511,7 @@ private struct SmokeStaticSource: DashboardSource {
 private func verifyStatusBarIconPersistenceAndConflict() async throws {
     enum VerificationError: Error {
         case defaultsSuite, defaultState, iconOnlyVisible, conflictQuota, conflictTokens,
-             conflictNoData, conflictMissingDashboard, persistence, restoredIconOnly, clickToggle
+             conflictNoData, conflictMissingDashboard, persistence, restoredIconOnly, clickToggle, alertTint
     }
 
     func makeDashboard(total: Int, includeQuota: Bool) throws -> Dashboard {
@@ -530,6 +534,20 @@ private func verifyStatusBarIconPersistenceAndConflict() async throws {
         for _ in 0..<40 where model.dashboard == nil && model.failure == nil {
             try await Task.sleep(for: .milliseconds(25))
         }
+    }
+
+    func opaquePixel(_ image: NSImage?) throws -> NSColor {
+        guard let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) else {
+            throw VerificationError.alertTint
+        }
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.95 {
+                    return color
+                }
+            }
+        }
+        throw VerificationError.alertTint
     }
 
     func assertClickToggles(_ status: StatusItemController) throws {
@@ -567,7 +585,18 @@ private func verifyStatusBarIconPersistenceAndConflict() async throws {
             throw VerificationError.defaultState
         }
 
-        model.change { $0.titleMode = "icon_only" }
+        let originalTint = button.contentTintColor
+        model.change { $0.warningPercent = 40 }
+        let warning = try opaquePixel(button.image)
+        guard button.image?.isTemplate == false, warning.redComponent > warning.greenComponent,
+              warning.greenComponent > warning.blueComponent + 0.1,
+              button.title == " 2.0K", button.contentTintColor == originalTint else { throw VerificationError.alertTint }
+        model.change { $0.titleMode = "plan"; $0.warningPercent = 30; $0.criticalPercent = 40 }
+        let critical = try opaquePixel(button.image)
+        guard button.image?.isTemplate == false, critical.redComponent > critical.greenComponent + 0.25,
+              critical.greenComponent < warning.greenComponent,
+              button.title == " 60%", button.contentTintColor == originalTint else { throw VerificationError.alertTint }
+        model.change { $0.titleMode = "icon_only"; $0.warningPercent = nil; $0.criticalPercent = nil }
         guard button.image?.isTemplate == true, button.title == "",
               button.imagePosition == .imageOnly else {
             throw VerificationError.iconOnlyVisible

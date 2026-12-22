@@ -196,9 +196,7 @@ private struct Quotas: View {
     }
 
     private func severity(_ used: Double) -> Color {
-        if used >= Double(data.settings.criticalPercent ?? 90) { return .dangerInk.opacity(0.8) }
-        if used >= Double(data.settings.warningPercent ?? 70) { return .fresh }
-        return accent
+        data.settings.quotaThresholds.severity(usedPercent: used).alertColor ?? accent
     }
 
     private func meter(_ meter: Meter) -> some View {

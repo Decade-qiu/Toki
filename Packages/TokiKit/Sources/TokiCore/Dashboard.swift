@@ -244,10 +244,12 @@ public struct StatusBarPresentation: Equatable, Sendable {
 
     public let showsIcon: Bool
     public let title: String
+    public let iconSeverity: QuotaSeverity
 
-    public init(showsIcon: Bool, title: String) {
+    public init(showsIcon: Bool, title: String, iconSeverity: QuotaSeverity = .normal) {
         self.showsIcon = showsIcon
         self.title = title
+        self.iconSeverity = iconSeverity
     }
 
     public var buttonTitle: String {
@@ -259,17 +261,13 @@ public struct StatusBarPresentation: Equatable, Sendable {
 
     public static func resolve(dashboard: Dashboard?, settings: Preferences, sample: Bool = false) -> Self {
         let showsIcon = settings.showsStatusBarIcon
-        let rawTitle: String
-        if sample {
-            rawTitle = "Demo"
-        } else if let dashboard {
-            let resolved = dashboard.settings == settings ? dashboard : Dashboard(snapshot: dashboard.snapshot, settings: settings)
-            rawTitle = resolved.title
-        } else {
-            rawTitle = ""
+        let resolved = dashboard.map {
+            $0.settings == settings ? $0 : Dashboard(snapshot: $0.snapshot, settings: settings)
         }
+        let rawTitle = sample ? "Demo" : (resolved?.title ?? "")
         let title = showsIcon ? rawTitle : (rawTitle.isEmpty ? placeholder : rawTitle)
-        return Self(showsIcon: showsIcon, title: title)
+        let severity = showsIcon ? resolved?.quotaSeverity ?? .normal : .normal
+        return Self(showsIcon: showsIcon, title: title, iconSeverity: severity)
     }
 }
 
@@ -288,6 +286,14 @@ public struct Dashboard: Sendable {
         return visible.sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
     }
 
+    private var alertMeters: [Meter] {
+        providers.filter { $0.status == "available" }.flatMap(\.meters)
+    }
+
+    fileprivate var quotaSeverity: QuotaSeverity {
+        settings.quotaThresholds.severity(usedPercent: alertMeters.map(\.usedPercent).max() ?? 0)
+    }
+
     public var title: String {
         let usage = formattedUsage()
 
@@ -296,8 +302,8 @@ public struct Dashboard: Sendable {
             guard !settings.showsStatusBarIcon else { return "" }
             return hiddenIconFallbackTitle(usage: usage)
         case "alerts":
-            let count = providers.filter { $0.status == "available" }.flatMap(\.meters)
-                .filter { $0.usedPercent >= Double(settings.warningPercent ?? 70) }.count
+            let thresholds = settings.quotaThresholds
+            let count = alertMeters.filter { thresholds.severity(usedPercent: $0.usedPercent) != .normal }.count
             return count == 0 ? "✓" : "\(count) alerts"
         case "combined", "plan":
             let combined = settings.titleMode == "combined"

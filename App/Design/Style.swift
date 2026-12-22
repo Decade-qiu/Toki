@@ -1,4 +1,15 @@
 import SwiftUI
+import TokiCore
+
+extension QuotaSeverity {
+    var alertColor: Color? {
+        switch self {
+        case .normal: nil
+        case .warning: .fresh
+        case .critical: .dangerInk
+        }
+    }
+}
 
 extension Color {
     private static func pair(_ light: Int, _ dark: Int) -> Color {

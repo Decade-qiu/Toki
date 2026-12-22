@@ -56,7 +56,7 @@ The macOS target (`Toki.xcodeproj`) is an `.accessory` app that lives in the men
   - `TokiApp.swift`: Single-instance enforcement, system wake and midnight/timezone rollover observers, and clean shutdown of collector/proxy child processes.
   - `AppModel.swift`: Central `@MainActor` `ObservableObject` owning dashboard state, active period/page navigation (`overview`, `insights`, `settings`, `proxy`), 8 visual themes, 11 languages, UserDefaults preferences (`native.preferences.v1`), and sample/read-only modes.
 - **macOS Integration (`App/Mac/`)**:
-  - `StatusItemController.swift`: Renders the monochrome menu bar icon and configurable live metrics (tokens, quota, combined, warning-only, or icon-only) plus context menu. The status button toggles the panel on mouse-up. The outside-click monitor ignores presses on the status item so a second click closes the panel exactly once.
+  - `StatusItemController.swift` renders the menu bar icon, configurable metrics and context menu. The toucan uses the highest alert level among visible, available quotas. Only the image changes color, so the system retains control of the text color. The status button toggles the panel on mouse-up. The outside-click monitor ignores presses on the status item so a second click closes the panel exactly once.
   - `PanelController.swift`: Manages a borderless, non-activating `NSPanel` supporting both anchored popover and persistent desktop floating modes. Prewarms layout off-screen and listens to macOS `DispatchSourceMemoryPressure` to evict the hosting view when hidden under memory pressure.
   - `HotKeyController.swift`, `PeriodPicker.swift`, `PageExport.swift`: Global keyboard shortcut registration, period selector, and full-height PNG export (`⇧⌘C`) including expanded sections.
 - **Views (`App/Features/`, `App/Design/`)**:
@@ -65,6 +65,7 @@ The macOS target (`Toki.xcodeproj`) is an `.accessory` app that lives in the men
 ### 2. Shared Swift Package (`Packages/TokiKit/`)
 
 - **`TokiCore`**: Pure value types and view-model logic (`Dashboard`, `Snapshot`, `Preferences`, `Insights`, `Timeline`, and built-in synthetic `Sample` fixtures).
+  - `QuotaThresholds` stores limits as percentages used (defaults of 50% for warning and 80% for critical). Remaining mode displays and edits their complements (50% and 20%). Both limits are inclusive.
 - **`TokiData`**:
   - `SnapshotFileSource`: Reads and validates schema v2 `snapshot-cache.json` and `settings.json`.
   - `Collector` & `RefreshCoordinator`: Launches `Contents/Helpers/TokiCollector refresh` on demand in a single-flight background task, communicates strictly via exit codes (`0` success, `1` failed, `2` partial, `3` busy, `4` incompatible, `5` backupFailed, `6` timeout), and terminates cleanly on app exit.

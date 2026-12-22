@@ -286,6 +286,7 @@ struct SettingsPage: View {
                 Spacer()
                 if preview.showsIcon, let glyph = NSImage(named: "toki-template") {
                     Image(nsImage: glyph).renderingMode(.template).resizable().frame(width: 18, height: 18)
+                        .foregroundStyle(preview.iconSeverity.alertColor ?? Color.ink)
                 }
                 if !previewTitle.isEmpty { Text(previewTitle).lineLimit(1).minimumScaleFactor(0.65) }
             }.padding(.horizontal, 8).frame(height: 29).background(Color.ink.opacity(0.045), in: Capsule())
@@ -294,6 +295,9 @@ struct SettingsPage: View {
                 ("alerts",t("Alerts","预警")), ("icon_only",t("Icon","图标"))
             ])
             toggle(t("Show toucan icon", "显示大嘴鸟图标"), isOn: binding(\.statusBarShowIcon, true))
+            if settings.showsStatusBarIcon {
+                help(t("The toucan shows the highest alert across visible quotas.", "大嘴鸟颜色反映可见额度中最高的预警级别。"))
+            }
             if mode == "token" || mode == "plan" {
                 HStack {
                     Text(t("Width", "宽度"))
@@ -311,7 +315,7 @@ struct SettingsPage: View {
                 quotaOptions
                 toggle(t("Show provider name", "显示服务商名称"), isOn: binding(\.planTitleShowProvider, false))
             }
-            if mode == "alerts" { help(t("Counts visible quotas at or above the warning threshold.", "统计可见额度中达到预警阈值的项目。")) }
+            if mode == "alerts" { help(t("Counts visible quotas with a warning or critical alert.", "统计可见额度中达到预警阈值的项目。")) }
             if mode == "icon_only" {
                 help(settings.showsStatusBarIcon
                      ? t("Show only the Toki icon.", "仅显示 Toki 图标。")
@@ -406,6 +410,14 @@ private extension SettingsPage {
          "openrouter": "OpenRouter", "zai": "Z.ai", "trae": "Trae", "workbuddy": "WorkBuddy"]
     }
 
+    private func thresholdBinding(_ display: KeyPath<QuotaThresholds, Int>,
+                                  _ stored: WritableKeyPath<Preferences, Int?>) -> Binding<Int> {
+        Binding(get: { settings.quotaThresholds[keyPath: display] }, set: { value in
+            let used = settings.quotaThresholds.usedPercent(forDisplay: value)
+            model.change { $0[keyPath: stored] = used }
+        })
+    }
+
     var providers: some View {
         let ids = providerIDs
         let visible = settings.visibleProviders ?? model.dashboard?.providers.map(\.id) ?? []
@@ -419,12 +431,14 @@ private extension SettingsPage {
             }
             divider
             HStack {
-                let warning = settings.warningPercent ?? 70
-                let critical = settings.criticalPercent ?? 90
-                Stepper(t("Warn", "预警") + " \(warning)%", value: binding(\.warningPercent, 70), in: 1...(critical - 1))
+                let thresholds = settings.quotaThresholds
+                let comparison = settings.used ? "≥" : "≤"
+                Stepper(t("Warn", "预警") + " \(comparison) \(thresholds.warning)%",
+                        value: thresholdBinding(\.warning, \.warningPercent), in: thresholds.warningRange)
                     .foregroundStyle(Color.fresh)
-                Spacer(minLength: 20)
-                Stepper(t("Critical", "严重") + " \(critical)%", value: binding(\.criticalPercent, 90), in: (warning + 1)...100)
+                Spacer(minLength: 8)
+                Stepper(t("Critical", "严重") + " \(comparison) \(thresholds.critical)%",
+                        value: thresholdBinding(\.critical, \.criticalPercent), in: thresholds.criticalRange)
                     .foregroundStyle(Color.dangerInk)
             }
             divider

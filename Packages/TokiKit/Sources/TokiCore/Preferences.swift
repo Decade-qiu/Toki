@@ -8,7 +8,39 @@ public enum InsightStyle: String, Sendable {
     case list, pie
 }
 
+public enum QuotaSeverity: Sendable {
+    case normal, warning, critical
+}
+
+public struct QuotaThresholds: Sendable {
+    // Persist used percentages so switching display modes never changes the alert policy.
+    let warningUsed: Int
+    let criticalUsed: Int
+    private let used: Bool
+
+    init(_ settings: Preferences) {
+        warningUsed = min(99, max(1, settings.warningPercent ?? 50))
+        criticalUsed = min(100, max(warningUsed + 1, settings.criticalPercent ?? 80))
+        used = settings.used
+    }
+
+    public var warning: Int { used ? warningUsed : 100 - warningUsed }
+    public var critical: Int { used ? criticalUsed : 100 - criticalUsed }
+    public var warningRange: ClosedRange<Int> { used ? 1...(critical - 1) : (critical + 1)...99 }
+    public var criticalRange: ClosedRange<Int> { used ? (warning + 1)...100 : 0...(warning - 1) }
+
+    public func usedPercent(forDisplay value: Int) -> Int { used ? value : 100 - value }
+
+    public func severity(usedPercent: Double) -> QuotaSeverity {
+        if usedPercent >= Double(criticalUsed) { return .critical }
+        if usedPercent >= Double(warningUsed) { return .warning }
+        return .normal
+    }
+}
+
 extension Preferences {
+    public var quotaThresholds: QuotaThresholds { QuotaThresholds(self) }
+
     public subscript(styleFor section: InsightSection) -> InsightStyle {
         get {
             insightStyles?[section.rawValue].flatMap(InsightStyle.init(rawValue:))
@@ -94,9 +126,9 @@ extension Preferences {
         if let transparency = output.glassTransparencyPercent {
             output.glassTransparencyPercent = Self.clampedGlassTransparencyPercent(transparency)
         }
-        let warning = min(99, max(1, output.warningPercent ?? 70))
-        output.warningPercent = warning
-        output.criticalPercent = min(100, max(warning + 1, output.criticalPercent ?? 90))
+        let thresholds = output.quotaThresholds
+        output.warningPercent = thresholds.warningUsed
+        output.criticalPercent = thresholds.criticalUsed
         output.refreshSeconds = min(86400, max(30, output.refreshSeconds ?? 300))
         return output
     }

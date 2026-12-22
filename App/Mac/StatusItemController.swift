@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import TokiCore
 import TokiData
 
@@ -8,6 +9,7 @@ final class StatusItemController: NSObject {
     private let shortcut = HotKeyController()
     private let model: AppModel
     private let iconImage: NSImage?
+    private var alertIcons: [QuotaSeverity: NSImage] = [:]
     private(set) var panel: PanelController?
 
     init(model: AppModel) {
@@ -32,6 +34,22 @@ final class StatusItemController: NSObject {
         update()
     }
 
+    private func icon(for severity: QuotaSeverity) -> NSImage? {
+        guard let iconImage, let color = severity.alertColor else { return iconImage }
+        if let cached = alertIcons[severity] { return cached }
+        // Tint only the image mask. A button-wide tint would also recolor the title.
+        let tint = NSColor(color)
+        let image = NSImage(size: iconImage.size, flipped: false) { rect in
+            iconImage.draw(in: rect)
+            tint.setFill()
+            rect.fill(using: .sourceIn)
+            return true
+        }
+        image.isTemplate = false
+        alertIcons[severity] = image
+        return image
+    }
+
     private func update() {
         guard let button = item.button else { return }
         let presentation = StatusBarPresentation.resolve(
@@ -40,7 +58,7 @@ final class StatusItemController: NSObject {
             sample: model.sample
         )
         if presentation.showsIcon {
-            button.image = iconImage
+            button.image = icon(for: presentation.iconSeverity)
             button.title = presentation.buttonTitle
             button.imagePosition = presentation.title.isEmpty ? .imageOnly : .imageLeft
         } else {
