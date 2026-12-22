@@ -107,6 +107,7 @@ type DailyPoint struct {
 	CostCents     int64  `json:"cost_cents"`
 	Sessions      int    `json:"sessions"`
 	Messages      int    `json:"messages"`
+	UserMessages  int    `json:"user_messages"`
 	TopModel      string `json:"top_model,omitempty"`
 }
 
@@ -123,6 +124,7 @@ type Breakdown struct {
 	Events        int         `json:"events"`
 	Sessions      int         `json:"sessions,omitempty"`
 	Messages      int         `json:"messages,omitempty"`
+	UserMessages  int         `json:"user_messages,omitempty"`
 	Via           []Breakdown `json:"via,omitempty"`
 }
 
@@ -312,9 +314,9 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 			if event.RecordType == domain.UsageRecordSession && event.Source == "antigravity" && event.LastMessageAt != nil && current.contains(*event.LastMessageAt) {
 				stats.Sessions++
 				sessionBySource.ensure(event.Source).Sessions++
-				daily.session(dateKey(*event.LastMessageAt), 0)
+				daily.session(dateKey(*event.LastMessageAt), 0, 0)
 				if definition.step > 0 {
-					hourly.session(slotKey(*event.LastMessageAt), 0)
+					hourly.session(slotKey(*event.LastMessageAt), 0, 0)
 				}
 			}
 			continue
@@ -328,13 +330,14 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 			item := sessionBySource.ensure(event.Source)
 			item.Sessions++
 			item.Messages += event.MessageCount
-			daily.session(dateKey(event.Timestamp), event.MessageCount)
+			item.UserMessages += event.UserMessageCount
+			daily.session(dateKey(event.Timestamp), event.MessageCount, event.UserMessageCount)
 			if event.Source == "antigravity" && event.LastMessageAt != nil &&
 				current.contains(*event.LastMessageAt) && dateKey(*event.LastMessageAt) != dateKey(event.Timestamp) {
-				daily.session(dateKey(*event.LastMessageAt), 0)
+				daily.session(dateKey(*event.LastMessageAt), 0, 0)
 			}
 			if definition.step > 0 {
-				hourly.session(slotKey(event.Timestamp), event.MessageCount)
+				hourly.session(slotKey(event.Timestamp), event.MessageCount, event.UserMessageCount)
 			}
 			continue
 		}
@@ -547,6 +550,7 @@ func joinSourceBreakdown(buckets, sessions *breakdownSet) []Breakdown {
 		item := add(name)
 		item.Sessions += source.Sessions
 		item.Messages += source.Messages
+		item.UserMessages += source.UserMessages
 	}
 	out := make([]Breakdown, 0, len(order))
 	for _, name := range order {
@@ -589,17 +593,19 @@ func decomposeSourceBreakdown(rows []Breakdown) []Breakdown {
 		item.Events += row.Events
 		item.Sessions += row.Sessions
 		item.Messages += row.Messages
+		item.UserMessages += row.UserMessages
 		if item.Family == "" {
 			item.Family = row.Family
 		}
 		if via != "" {
 			item.Via = append(item.Via, Breakdown{
-				Name:      via,
-				Tokens:    row.Tokens,
-				CostCents: row.CostCents,
-				Events:    row.Events,
-				Sessions:  row.Sessions,
-				Messages:  row.Messages,
+				Name:         via,
+				Tokens:       row.Tokens,
+				CostCents:    row.CostCents,
+				Events:       row.Events,
+				Sessions:     row.Sessions,
+				Messages:     row.Messages,
+				UserMessages: row.UserMessages,
 			})
 		}
 	}
@@ -756,10 +762,11 @@ func (t *trendSet) bucket(key string, event domain.UsageEvent, canonicalModel st
 	}
 }
 
-func (t *trendSet) session(key string, messages int) {
+func (t *trendSet) session(key string, messages, userMessages int) {
 	entry := t.ensure(key)
 	entry.point.Sessions++
 	entry.point.Messages += messages
+	entry.point.UserMessages += userMessages
 }
 
 func (t *trendSet) finish(entry *trendAccumulator) DailyPoint {

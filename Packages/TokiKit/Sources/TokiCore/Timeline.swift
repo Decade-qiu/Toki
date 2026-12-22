@@ -5,6 +5,7 @@ public struct Bucket: Sendable {
     public let date: Date
     public private(set) var tokens: Int64
     public private(set) var messages: Int64 = 0
+    public private(set) var userMessages: Int64 = 0
     public private(set) var sessions: Int64 = 0
     public private(set) var costCents: Int64 = 0
     public let unit: Calendar.Component
@@ -17,6 +18,7 @@ public struct Bucket: Sendable {
     public init(date: Date, point: Point, unit: Calendar.Component) {
         self.init(date: date, tokens: max(0, point.tokens), unit: unit)
         messages = max(0, Int64(point.messages ?? 0))
+        userMessages = max(0, Int64(point.userMessages ?? 0))
         sessions = max(0, Int64(point.sessions ?? 0))
         costCents = max(0, point.costCents ?? 0)
     }
@@ -28,6 +30,7 @@ public struct Bucket: Sendable {
         }
         tokens = sum(tokens, sample.tokens)
         messages = sum(messages, sample.messages)
+        userMessages = sum(userMessages, sample.userMessages)
         sessions = sum(sessions, sample.sessions)
         costCents = sum(costCents, sample.costCents)
     }

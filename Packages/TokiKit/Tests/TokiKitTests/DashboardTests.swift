@@ -82,6 +82,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
         #expect(series.reduce(Int64(0)) { $0 + $1.costCents } == report?.totals.costCents)
         #expect(series.reduce(0) { $0 + Int($1.messages) } == report?.messages)
         #expect(series.reduce(0) { $0 + Int($1.sessions) } == report?.sessions)
+        #expect(series.reduce(0) { $0 + Int($1.userMessages) } == report?.userMessages)
+        #expect(report?.sourceRows(for: .prompts).reduce(0) { $0 + Int($1.value) } == report?.userMessages)
     }
     #expect(dashboard.providers.first?.meters.map(\.name) == ["Gemini 7d", "Gemini 5h", "Claude + GPT 7d", "Claude + GPT 5h"])
     #expect(compact(1_250_000) == "1.25M")
@@ -113,8 +115,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .gmt
     let days = """
-        {"date":"2021-02-05","tokens":0,"messages":8,"sessions":2},
-        {"date":"2021-08-17","tokens":22,"cost_cents":13,"messages":1,"sessions":1},
+        {"date":"2021-02-05","tokens":0,"messages":8,"user_messages":3,"sessions":2},
+        {"date":"2021-08-17","tokens":22,"cost_cents":13,"messages":1,"user_messages":1,"sessions":1},
         {"date":"2026-03-08","tokens":40,"cost_cents":44}
         """
     let json = String(decoding: snapshotJSON(), as: UTF8.self)
@@ -125,6 +127,7 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(bars.map(\.costCents) == [13, 0, 0, 0, 0, 44])
     #expect(bars.map(\.sessions) == [3, 0, 0, 0, 0, 0])
     #expect(bars.map(\.messages) == [9, 0, 0, 0, 0, 0])
+    #expect(bars.map(\.userMessages) == [4, 0, 0, 0, 0, 0])
 }
 
 @Test func readsOnlySnapshotAndSettings() async throws {
@@ -173,9 +176,9 @@ private func snapshotJSON(total: Int = 2000) -> Data {
 @Test func agentMetricRankingsUseOnlyReportedValues() throws {
     let details = """
         "by_source":[
-            {"name":"B","tokens":20,"cost_cents":123,"sessions":5,"messages":12},
-            {"name":"A","tokens":30,"cost_cents":123,"sessions":4,"messages":20},
-            {"name":"C","tokens":10,"cost_cents":456,"messages":0},
+            {"name":"B","tokens":20,"cost_cents":123,"sessions":5,"messages":12,"user_messages":5},
+            {"name":"A","tokens":30,"cost_cents":123,"sessions":4,"messages":20,"user_messages":3},
+            {"name":"C","tokens":10,"cost_cents":456,"messages":0,"user_messages":0},
             {"name":"D","tokens":0,"sessions":1,"messages":33}
         ],
         "daily":
@@ -190,6 +193,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(report.sourceRows(for: .sessions).map(\.name) == ["B", "A", "D"])
     #expect(report.sourceRows(for: .messages).map(\.name) == ["D", "A", "B"])
     #expect(report.sourceRows(for: .messages).map(\.value) == [33, 20, 12])
+    #expect(report.sourceRows(for: .prompts).map(\.name) == ["B", "A"])
+    #expect(report.sourceRows(for: .prompts).map(\.value) == [5, 3])
 }
 
 @Test func perModelCacheHitRateAndSkillMCPDrilldowns() throws {

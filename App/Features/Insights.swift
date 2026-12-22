@@ -15,22 +15,12 @@ extension AppModel {
 
 struct Insights: View {
     @ObservedObject var model: AppModel
-    @Environment(\.tokiAccent) private var accent
 
     var body: some View {
         if let r = model.report {
             let models = r.tokenRows
             let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
-                HStack(spacing: 0) {
-                    metric(model.t("Input", "输入"), r.totals.input)
-                    metric(model.t("Output", "输出"), r.totals.output)
-                    metric(model.t("Reasoning", "推理"), r.totals.reasoning, optional: true)
-                    metric(model.t("Prompts", "用户消息"), Int64(r.userMessages ?? 0), optional: true, count: true)
-                }
-                .padding(.vertical, 12)
-                .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-                divider
                 agentBreakdown(r)
                 divider
                 modelBreakdown(r, rows: models, indices: indices)
@@ -45,17 +35,6 @@ struct Insights: View {
     }
 
     private var divider: some View { Color.line.frame(height: 1) }
-
-    private func metric(_ name: String, _ value: Int64, optional: Bool = false, count: Bool = false) -> some View {
-        VStack(spacing: 6) {
-            Text(name).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.muted)
-            Text(optional && value == 0 ? "—" : count ? value.formatted() : compact(value))
-                .font(.system(size: 14, weight: .bold, design: .monospaced))
-                .help(optional && value == 0 ? "—" : value.formatted())
-        }
-        .lineLimit(1).minimumScaleFactor(0.72).frame(maxWidth: .infinity)
-        .overlay(alignment: .trailing) { if !count { Color.line.frame(width: 1) } }
-    }
 
     private func modelBreakdown(_ report: Report, rows: [InsightRow], indices: [String: Int]) -> some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -87,11 +66,16 @@ struct Insights: View {
                 Spacer(minLength: 4)
                 MetricSwitch(options: [
                     (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
-                    (.sessions, model.t("Sessions", "会话")), (.messages, model.t("Messages", "消息"))
+                    (.sessions, model.t("Sessions", "会话")), (.messages, model.t("Messages", "消息")),
+                    (.prompts, model.t("Prompts", "用户消息"))
                 ], selection: metric) { model.agentMetric = $0 }
             }
-            BreakdownRows(model: model, section: .agents, rows: rows,
-                          format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
+            if metric == .prompts, (report.userMessages ?? 0) > 0, rows.isEmpty {
+                Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细")).foregroundStyle(Color.muted)
+            } else {
+                BreakdownRows(model: model, section: .agents, rows: rows,
+                              format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
+            }
         }
     }
 }

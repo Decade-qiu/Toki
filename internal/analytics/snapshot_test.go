@@ -108,6 +108,30 @@ func TestBuildCountsMessagesOnlyFromSessionRecords(t *testing.T) {
 	}
 }
 
+func TestPromptsByPeriodTimeAndSource(t *testing.T) {
+	t.Parallel()
+	direct := session("a", "codex", testNow.Add(-time.Hour), 10)
+	wrapped := session("b", "codex@proxy", testNow.Add(-time.Hour), 7)
+	yesterday := session("c", "claude-code", testNow.AddDate(0, 0, -1), 16)
+	direct.UserMessageCount, wrapped.UserMessageCount, yesterday.UserMessageCount = 3, 2, 4
+	usage := bucket("d", "codex", "gpt", testNow, 100)
+	usage.UserMessageCount = 99 // Only session records contribute prompts.
+	periods := Build([]domain.UsageEvent{direct, wrapped, yesterday, usage}, nil, testNow, nil).Periods
+	day := periods["day"]
+	if day.UserMessages != 5 || day.Messages != 17 || day.Daily[11].UserMessages != 5 || day.Daily[12].UserMessages != 0 {
+		t.Fatalf("unexpected hourly prompts: %+v", day)
+	}
+	if len(day.BySource) != 1 || day.BySource[0].UserMessages != 5 ||
+		len(day.BySource[0].Via) != 1 || day.BySource[0].Via[0].UserMessages != 2 {
+		t.Fatalf("unexpected wrapped prompts: %+v", day.BySource)
+	}
+	week := periods["week"]
+	if week.UserMessages != 9 || len(week.Daily) != 2 || week.Daily[0].UserMessages != 4 || week.Daily[1].UserMessages != 5 ||
+		len(week.BySource) != 2 || week.BySource[1].UserMessages != 4 {
+		t.Fatalf("unexpected weekly prompts: %+v", week)
+	}
+}
+
 func TestBuildFoldsDatedModelSuffixAndKeepsFamily(t *testing.T) {
 	t.Parallel()
 	events := []domain.UsageEvent{
@@ -296,6 +320,7 @@ func TestBuildProducesYearlyHeatmapTrend(t *testing.T) {
 func TestResumedSessionAndAttributedSkillTokens(t *testing.T) {
 	old := session("old", "antigravity", testNow.Add(-72*time.Hour), 12)
 	old.LastMessageAt = &testNow
+	old.UserMessageCount = 4
 	usage := bucket("a", "codex", "gpt-5", testNow, 900)
 	usage.Skills = []string{"pdf", "empty"}
 	usage.SkillTokens = map[string]int64{"pdf": 120, "empty": 0}
@@ -303,6 +328,9 @@ func TestResumedSessionAndAttributedSkillTokens(t *testing.T) {
 	day := p["day"]
 	if day.Sessions != 1 || day.Messages != 0 || p["week"].Sessions != 1 || p["week"].Messages != 12 || p["all"].Sessions != 1 {
 		t.Fatal("resumed conversation double counted")
+	}
+	if day.UserMessages != 0 || day.Daily[12].UserMessages != 0 || p["week"].Daily[0].UserMessages != 4 || p["week"].Daily[1].UserMessages != 0 {
+		t.Fatal("resumed conversation repeated earlier prompts")
 	}
 	if len(day.Skills) != 2 || day.Skills[0].Tokens != 120 || day.Skills[1].Tokens != 0 || day.Totals.Total != 900 {
 		t.Fatal(day.Skills)

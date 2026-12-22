@@ -13,7 +13,7 @@ extension Dashboard {
             let date = calendar.date(byAdding: .day, value: i - 364, to: today) ?? today
             let weight = i >= 335 ? lastMonth[i - 335] : (i % 5 == 0 ? 0 : (i * 73) % 57)
             return Point(date: formatter.string(from: date), topModel: weight > 0 ? "GPT-5.3 Codex" : nil, tokens: Int64(weight) * 2_017_000,
-                         costCents: Int64(weight) * 97, messages: weight * 3, sessions: weight / 2)
+                         costCents: Int64(weight) * 97, messages: weight * 3, userMessages: weight, sessions: weight / 2)
         }
         var periods: [String: Report] = [:]
         for period in Period.allCases {
@@ -68,6 +68,7 @@ extension Dashboard {
                 result.append(Point(date: minutes > 0 ? cursor.ISO8601Format() : key,
                                     tokens: part(point?.tokens ?? 0), costCents: part(point?.costCents ?? 0),
                                     messages: Int(part(Int64(point?.messages ?? 0))),
+                                    userMessages: Int(part(Int64(point?.userMessages ?? 0))),
                                     sessions: Int(part(Int64(point?.sessions ?? 0)))))
                 cursor = until
             }
@@ -103,15 +104,16 @@ extension Dashboard {
                              name: names[index], tokens: modelTokens)
         }
         let messages = Int64(series.reduce(0) { $0 + ($1.messages ?? 0) })
+        let prompts = Int64(series.reduce(0) { $0 + ($1.userMessages ?? 0) })
         let cost = totals.costCents
         let sessions = Int64(series.reduce(0) { $0 + ($1.sessions ?? 0) })
         let agents = [
             Breakdown(costCents: cost / 3, sessions: sessions / 2, messages: messages / 4,
-                      name: "Codex", tokens: total / 2),
+                      userMessages: prompts / 2, name: "Codex", tokens: total / 2),
             Breakdown(costCents: cost / 6, sessions: sessions / 3, messages: messages / 2,
-                      name: "AntiGravity", tokens: total / 3),
+                      userMessages: prompts / 3, name: "AntiGravity", tokens: total / 3),
             Breakdown(costCents: cost - cost / 3 - cost / 6, sessions: sessions - sessions / 2 - sessions / 3, messages: messages - messages / 4 - messages / 2,
-                      name: "Claude Code", tokens: total - total / 2 - total / 3)
+                      userMessages: prompts - prompts / 2 - prompts / 3, name: "Claude Code", tokens: total - total / 2 - total / 3)
         ]
         let reviewTokens = total / 6
         let buildTokens = total / 9
@@ -140,7 +142,7 @@ extension Dashboard {
         ]
         let delta = previous.flatMap { $0 > 0 ? 100 * Double(total - $0) / Double($0) : nil }
         return Report(totals: totals, deltaTokensPercent: delta,
-                               daily: series, userMessages: Int(total / 1_000_000), byModel: models, bySource: agents,
+                               daily: series, userMessages: Int(prompts), byModel: models, bySource: agents,
                                sessions: series.reduce(0) { $0 + ($1.sessions ?? 0) }, messages: Int(messages),
                                skills: total > 0 ? skills : [], mcpTools: total > 0 ? mcpTools : [])
     }

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AgentMetric: String, CaseIterable, Sendable {
-    case tokens, cost, sessions, messages
+    case tokens, cost, sessions, messages, prompts
 
     fileprivate func value(in source: Breakdown) -> Int64? {
         switch self {
@@ -9,6 +9,7 @@ public enum AgentMetric: String, CaseIterable, Sendable {
         case .cost: source.costCents
         case .sessions: source.sessions
         case .messages: source.messages
+        case .prompts: source.userMessages
         }
     }
 }

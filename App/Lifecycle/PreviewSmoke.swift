@@ -95,7 +95,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             try await capture(name)
         }
-        for metric in [AgentMetric.messages, .sessions, .cost] {
+        for metric in [AgentMetric.messages, .prompts, .sessions, .cost] {
             model.trendMetric = metric
             try await capture("trend-" + metric.rawValue)
         }
@@ -117,6 +117,9 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.overview)
             try await Task.sleep(for: .milliseconds(300))
+            model.trendMetric = .prompts
+            try export("overview-prompts" + suffix)
+            model.trendMetric = .tokens
             try await captureScroll("activity" + suffix)
             if dark {
                 func horizontal(in parent: NSView) -> NSScrollView? {
@@ -233,11 +236,15 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 model.range = .preset(.month)
                 model.change { $0.visualDesign = "legacy" }
                 try await capture("classic")
+                try export("classic-full")
                 model.change { $0.visualDesign = "default" }
             }
             model.navigate(.insights)
             try await capture("insights" + suffix)
             try export("insights-default" + suffix)
+            model.agentMetric = .prompts
+            try export("insights-prompts" + suffix)
+            model.agentMetric = nil
             model.breakdowns = [.models, .cache]
             model.drilldowns = ["skill:Review", "mcp:Xcode"]
             try await capture("expanded" + suffix)

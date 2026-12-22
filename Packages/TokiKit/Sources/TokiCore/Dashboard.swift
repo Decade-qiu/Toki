@@ -97,6 +97,7 @@ public struct Point: Decodable, Sendable {
     public let tokens: Int64
     public var costCents: Int64?
     public var messages: Int?
+    public var userMessages: Int?
     public var sessions: Int?
 }
 
@@ -104,6 +105,7 @@ public struct Breakdown: Decodable, Sendable {
     public var costCents: Int64?
     public var sessions: Int64?
     public var messages: Int64?
+    public var userMessages: Int64?
     public var input: Int64?
     public var output: Int64?
     public var cached: Int64?
@@ -113,12 +115,13 @@ public struct Breakdown: Decodable, Sendable {
     public let tokens: Int64
 
     public init(costCents: Int64? = nil, sessions: Int64? = nil, messages: Int64? = nil,
-                input: Int64? = nil, output: Int64? = nil, cached: Int64? = nil,
+                userMessages: Int64? = nil, input: Int64? = nil, output: Int64? = nil, cached: Int64? = nil,
                 cacheCreation: Int64? = nil, reasoning: Int64? = nil,
                 name: String, tokens: Int64) {
         self.costCents = costCents
         self.sessions = sessions
         self.messages = messages
+        self.userMessages = userMessages
         self.input = input
         self.output = output
         self.cached = cached

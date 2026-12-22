@@ -18,7 +18,7 @@ extension AgentMetric {
         switch self {
         case .tokens: .tokens
         case .cost: .cost
-        case .sessions, .messages: .count
+        case .sessions, .messages, .prompts: .count
         }
     }
 
@@ -26,6 +26,7 @@ extension AgentMetric {
         switch self {
         case .tokens: bucket.tokens
         case .messages: bucket.messages
+        case .prompts: bucket.userMessages
         case .sessions: bucket.sessions
         case .cost: bucket.costCents
         }
@@ -34,7 +35,8 @@ extension AgentMetric {
     fileprivate func total(in report: Report) -> Int64 {
         switch self {
         case .tokens: report.totals.total
-        case .messages: Int64(report.messages.flatMap { $0 > 0 ? $0 : nil } ?? report.userMessages ?? 0)
+        case .messages: Int64(report.messages ?? 0)
+        case .prompts: Int64(report.userMessages ?? 0)
         case .sessions: Int64(report.sessions ?? 0)
         case .cost: report.totals.costCents
         }
@@ -50,6 +52,7 @@ struct Trend: View {
     @State private var hover: Int?
 
     var body: some View {
+        let total = metric.total(in: report)
         let bars = model.bars
         let values = bars.map { metric.value(in: $0) }
         let peak = values.indices.max { values[$0] < values[$1] }
@@ -61,7 +64,7 @@ struct Trend: View {
                 } else {
                     Menu {
                         Picker(selection: $model.trendMetric) {
-                            ForEach([AgentMetric.tokens, .messages, .sessions, .cost], id: \.self) { option in
+                            ForEach([AgentMetric.tokens, .messages, .prompts, .sessions, .cost], id: \.self) { option in
                                 Text(title(option)).tag(option)
                             }
                         } label: { Text(title(metric)) }
@@ -76,7 +79,6 @@ struct Trend: View {
                     .menuStyle(.button).buttonStyle(.plain)
                     .menuIndicator(.hidden).fixedSize()
                 }
-                let total = metric.total(in: report)
                 Text(metric.format.display(total))
                     .font(.system(size: 11.5, weight: .bold)).foregroundStyle(Color.muted)
                     .help(metric.format.display(total, exact: true))
@@ -88,49 +90,59 @@ struct Trend: View {
                         .foregroundStyle(focused == nil ? Color.muted : accent)
                 }
             }.lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
-            GeometryReader { proxy in
-                let stride = proxy.size.width / CGFloat(max(1, bars.count))
-                let top = CGFloat(max(1, peak.map { values[$0] } ?? 0))
-                ZStack(alignment: .topLeading) {
-                    ForEach(1..<5, id: \.self) { row in
-                        Color.line.frame(height: 1).offset(y: 13.6 * CGFloat(row))
-                    }
-                    ForEach(bars.indices, id: \.self) { index in
-                        let item = bars[index]
-                        let height = values[index] > 0 ? max(1, 68 * CGFloat(values[index]) / top) : 0
-                        let x = (CGFloat(index) + 0.5) * stride
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(accent.opacity(focused == nil || index == hover ? 1 : 0.5))
-                            .frame(width: min(24, stride * 0.71), height: height + 4)
-                            .frame(height: height, alignment: .top).clipped()
-                            .position(x: x, y: 68 - height / 2)
-                            .accessibilityLabel(stamp(item) + " · " + metric.format.display(values[index], exact: true))
-                        if let label = label(item, index, bars.count) {
-                            Text(label).font(.system(size: 9.8, weight: .bold)).foregroundStyle(Color.muted)
-                                .fixedSize().multilineTextAlignment(.center)
-                                .frame(height: 26, alignment: .top)
-                                .position(x: min(proxy.size.width - 10, max(10, x)), y: 88)
-                        }
-                    }
-                }
-                .frame(width: proxy.size.width, height: 102, alignment: .topLeading)
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    if case let .active(point) = phase, point.y <= 68 {
-                        let next = Int(point.x / stride)
-                        if next != hover { hover = next }
-                    } else if hover != nil { hover = nil }
-                }
-            }.frame(height: 102)
+            if metric == .prompts, total > 0, (peak.map { values[$0] } ?? 0) == 0 {
+                Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细"))
+                    .foregroundStyle(Color.muted).frame(height: 102)
+            } else {
+                plot(bars, values: values, peak: peak, focused: focused)
+            }
         }
         .onChange(of: metric) { _ in hover = nil }
         .onChange(of: model.range) { _ in hover = nil }
+    }
+
+    private func plot(_ bars: [Bucket], values: [Int64], peak: Int?, focused: Int?) -> some View {
+        GeometryReader { proxy in
+            let stride = proxy.size.width / CGFloat(max(1, bars.count))
+            let top = CGFloat(max(1, peak.map { values[$0] } ?? 0))
+            ZStack(alignment: .topLeading) {
+                ForEach(1..<5, id: \.self) { row in
+                    Color.line.frame(height: 1).offset(y: 13.6 * CGFloat(row))
+                }
+                ForEach(bars.indices, id: \.self) { index in
+                    let item = bars[index]
+                    let height = values[index] > 0 ? max(1, 68 * CGFloat(values[index]) / top) : 0
+                    let x = (CGFloat(index) + 0.5) * stride
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(accent.opacity(focused == nil || index == hover ? 1 : 0.5))
+                        .frame(width: min(24, stride * 0.71), height: height + 4)
+                        .frame(height: height, alignment: .top).clipped()
+                        .position(x: x, y: 68 - height / 2)
+                        .accessibilityLabel(stamp(item) + " · " + metric.format.display(values[index], exact: true))
+                    if let label = label(item, index, bars.count) {
+                        Text(label).font(.system(size: 9.8, weight: .bold)).foregroundStyle(Color.muted)
+                            .fixedSize().multilineTextAlignment(.center)
+                            .frame(height: 26, alignment: .top)
+                            .position(x: min(proxy.size.width - 10, max(10, x)), y: 88)
+                    }
+                }
+            }
+            .frame(width: proxy.size.width, height: 102, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case let .active(point) = phase, point.y <= 68 {
+                    let next = Int(point.x / stride)
+                    if next != hover { hover = next }
+                } else if hover != nil { hover = nil }
+            }
+        }.frame(height: 102)
     }
 
     private func title(_ metric: AgentMetric) -> String {
         switch metric {
         case .tokens: model.t("TOKEN TREND", "TOKEN 趋势")
         case .messages: model.t("MESSAGE TREND", "消息趋势")
+        case .prompts: model.t("PROMPT TREND", "用户消息趋势")
         case .sessions: model.t("SESSION TREND", "会话趋势")
         case .cost: model.t("COST TREND", "费用趋势")
         }

@@ -31,6 +31,24 @@ import Testing
     #expect(first.date(in: cal) == date("2024-02-28"))
 }
 
+@Test func customRangeGroupsPromptsSeparatelyFromMessages() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .gmt
+    let now = try Date("2026-06-01T12:00:00Z", strategy: .iso8601)
+    let first = LocalDay(try Date("2026-01-01T00:00:00Z", strategy: .iso8601), calendar: cal)
+    let window = try #require(UsageRange.custom(first, LocalDay(now, calendar: cal)).resolve(at: now, calendar: cal))
+    let points = [
+        Point(date: "2026-01-03", tokens: 0, messages: 8, userMessages: 3),
+        Point(date: "2026-01-10", tokens: 0, messages: 9, userMessages: 2),
+        Point(date: "2026-03-02", tokens: 0, messages: 4, userMessages: 1)
+    ]
+    let report = Dashboard.sampleReport(window, days: points, calendar: cal, now: now)
+    let bars = report.series(in: window, calendar: cal)
+    #expect(bars.map { $0.userMessages ?? 0 } == [5, 0, 1, 0, 0, 0])
+    #expect(report.userMessages == 6)
+    #expect(report.messages == 21)
+}
+
 @Test func activityGridRejectsGapsAndPadding() {
     #expect(ActivityGrid.index(at: CGPoint(x: 2, y: 16), offset: 1, count: 7) == nil)
     #expect(ActivityGrid.index(at: CGPoint(x: 2, y: 30), offset: 1, count: 7) == 0)

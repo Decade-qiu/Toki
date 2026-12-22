@@ -88,6 +88,7 @@ extension Report {
                 result.append(Point(date: p.date, tokens: p.tokens + item.tokens,
                     costCents: (p.costCents ?? 0) + (item.costCents ?? 0),
                     messages: (p.messages ?? 0) + (item.messages ?? 0),
+                    userMessages: (p.userMessages ?? 0) + (item.userMessages ?? 0),
                     sessions: (p.sessions ?? 0) + (item.sessions ?? 0)))
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
