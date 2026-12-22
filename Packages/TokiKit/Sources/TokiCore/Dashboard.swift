@@ -10,6 +10,7 @@ public struct Snapshot: Decodable, Sendable {
     public let schemaVersion: Int
     public let generatedAt: Date
     public let periods: [String: Report]
+    public var historyFrom: String?
     public let heatmap: [Point]?
     public let quotas: [Provider]?
 }
@@ -92,6 +93,7 @@ public struct Totals: Decodable, Sendable {
 
 public struct Point: Decodable, Sendable {
     public let date: String
+    public var topModel: String?
     public let tokens: Int64
     public var costCents: Int64?
     public var messages: Int?
@@ -205,6 +207,7 @@ public struct Preferences: Codable, Sendable, Equatable {
     public var glassBackgroundEnabled: Bool?
     public var glassTransparencyPercent: Int?
     public var language: String?
+    public var firstWeekday: Int?
     public var homeHeatmapEnabled: Bool?
     public var visibleProviders: [String]?
     public var planValueSemantics: String?

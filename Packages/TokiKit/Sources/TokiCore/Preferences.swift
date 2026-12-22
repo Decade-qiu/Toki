@@ -49,6 +49,7 @@ extension Preferences {
         merge(\.visualTheme)
         merge(\.visualDesign)
         merge(\.language)
+        merge(\.firstWeekday)
         merge(\.homeHeatmapEnabled)
         merge(\.visibleProviders)
         merge(\.providerOrder)

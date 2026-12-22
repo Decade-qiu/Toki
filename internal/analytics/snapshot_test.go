@@ -225,7 +225,7 @@ func TestBuildFansOutSkillTokensWithoutApportioning(t *testing.T) {
 	}
 }
 
-func TestBuildTimelineIsDrivenByBucketRows(t *testing.T) {
+func TestBuildTimelineIncludesSessionOnlyDays(t *testing.T) {
 	t.Parallel()
 	sessionOnlyDay := testNow.AddDate(0, 0, -2)
 	events := []domain.UsageEvent{
@@ -235,9 +235,10 @@ func TestBuildTimelineIsDrivenByBucketRows(t *testing.T) {
 		session("paired", "codex", testNow.Add(-time.Hour), 5),
 	}
 	daily := Build(events, nil, testNow, nil).Periods["week"].Daily
-	if len(daily) != 2 {
-		t.Fatalf("a day with sessions but no buckets must not appear: %#v", daily)
+	if len(daily) != 3 || daily[0].Messages != 9 || daily[0].Sessions != 1 || daily[0].Tokens != 0 {
+		t.Fatalf("missing session-only day: %#v", daily)
 	}
+	daily = daily[1:]
 	if daily[0].Date != testNow.AddDate(0, 0, -1).Format("2006-01-02") || daily[0].Tokens != 40 {
 		t.Fatalf("first = %#v", daily[0])
 	}
@@ -258,7 +259,7 @@ func TestBuildExpandsTodayIntoTwentyFourUTCHours(t *testing.T) {
 	if len(daily) != 24 {
 		t.Fatalf("hourly points = %d, want 24", len(daily))
 	}
-	start := localSince(1, testNow).UTC().Truncate(time.Hour)
+	start := localSince(1, testNow).UTC()
 	for index, point := range daily {
 		want := start.Add(time.Duration(index) * time.Hour).Format(time.RFC3339)
 		if point.Date != want {

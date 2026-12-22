@@ -35,7 +35,7 @@ public struct SnapshotFileSource: DashboardSource {
         return try Self.decode(Data(contentsOf: url), settings: settings)
     }
 
-    public static func decode(_ data: Data, settings: Data? = nil) throws -> Dashboard {
+    static func reportDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .custom { decoder in
@@ -45,6 +45,11 @@ public struct SnapshotFileSource: DashboardSource {
             }
             return try Date(value, strategy: .iso8601)
         }
+        return decoder
+    }
+
+    public static func decode(_ data: Data, settings: Data? = nil) throws -> Dashboard {
+        let decoder = reportDecoder()
         struct ValidatedSnapshot: Decodable {
             let snapshot: Snapshot
 

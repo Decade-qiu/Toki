@@ -209,6 +209,16 @@ struct SettingsPage: View {
                 }.labelsHidden().frame(width: 125)
             }
             divider
+            HStack {
+                Text(t("Week starts on", "每周开始于"))
+                Spacer()
+                Picker("", selection: binding(\.firstWeekday, 0)) {
+                    Text(t("System", "跟随系统")).tag(0)
+                    Text(t("Monday", "星期一")).tag(2)
+                    Text(t("Sunday", "星期日")).tag(1)
+                }.labelsHidden().frame(width: 125)
+            }
+            divider
             toggle(t("Daily heatmap", "每日热力图"), isOn: binding(\.homeHeatmapEnabled, true))
             divider
             HStack {

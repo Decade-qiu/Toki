@@ -9,9 +9,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/decade-app/decade/internal/analytics"
 	"github.com/decade-app/decade/internal/application"
 	"github.com/decade-app/decade/internal/config"
 	"github.com/decade-app/decade/internal/engine"
+	"github.com/decade-app/decade/internal/store/localfiles"
 )
 
 // The app uses exit codes only. Never pass source paths or provider errors to the UI.
@@ -33,6 +35,9 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) == 2 && args[0] == "report" {
+		return report(args[1])
+	}
 	if len(args) != 1 {
 		return failed
 	}
@@ -102,6 +107,31 @@ func collect(command string, service *application.Service) int {
 	}
 	if refreshErr != nil {
 		return partial
+	}
+	return success
+}
+
+// Reports bypass provider setup, backups and snapshot writes entirely.
+func report(input string) int {
+	var query analytics.RangeQuery
+	paths, err := config.ResolvePaths()
+	if err != nil || json.Unmarshal([]byte(input), &query) != nil {
+		return failed
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	unlock, err := engine.ReadLock(ctx, paths)
+	if err != nil {
+		return busy
+	}
+	events, err := localfiles.ReadHistory(ctx, paths.UsageDir)
+	unlock()
+	if err != nil {
+		return failed
+	}
+	result, err := analytics.Report(events, query)
+	if err != nil || json.NewEncoder(os.Stdout).Encode(result) != nil {
+		return failed
 	}
 	return success
 }

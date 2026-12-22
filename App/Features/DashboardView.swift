@@ -39,7 +39,15 @@ struct DashboardView: View {
             if exporting {
                 content
             } else {
-                ScrollView { content }.id(model.page)
+                ScrollView {
+                    content.background {
+                        if model.report != nil {
+                            DashboardScrollAnchor(navigation: model.activityNavigation, page: model.page)
+                        }
+                    }
+                }
+                .id(model.page)
+                .activityPreview(model: model)
             }
 
         }
@@ -53,6 +61,12 @@ struct DashboardView: View {
                 if !model.message.isEmpty {
                     Text(model.message + (model.collection == .partial ? "" : model.t(" · Last known values", " · 上次读取的数值")))
                         .font(.caption).foregroundStyle(Color.fresh)
+                }
+                if model.reportFailed {
+                    Text(model.t("History unavailable", "历史数据不可用"))
+                    Button(model.t("Retry", "重试")) { model.loadReport() }
+                } else if model.report == nil {
+                    ProgressView().controlSize(.small).padding(.top, 48)
                 }
                 if model.page == .insights {
                     Insights(model: model, data: data)
@@ -126,6 +140,7 @@ private struct Header: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(copied == nil ? Color.muted : copied == true ? accent : Color.dangerInk)
                     }
+                    .disabled(model.report == nil)
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .help(model.t("Copy full page", "复制完整页面") + " (⇧⌘C)")
                     .accessibilityLabel(model.t("Copy full page", "复制完整页面"))
@@ -161,35 +176,24 @@ private struct Header: View {
                 tab(.insights, model.t("Insights", "分析"))
                 tab(.proxy, model.t("Proxy", "代理"))
                 Spacer(minLength: 0)
-                if model.page != .overview || model.settings.visualDesign != "legacy" {
-                    HStack(spacing: 6) {
-                        Image(systemName: "clock").foregroundStyle(accent).font(.system(size: 10))
-                        Text(name(model.period)).font(.system(size: 11.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.muted)
-                    }
-                    .frame(width: 95, height: 25)
-                    .background(Color.ink.opacity(0.055), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.ink.opacity(0.1)))
-                    .overlay {
-                        if !exporting {
-                            PeriodPicker(selection: $model.period, names: Period.allCases.map(name),
-                                         label: model.t("Usage period", "用量周期"))
-                        }
-                    }
-                    .help(model.t("Usage period", "用量周期"))
-                    .padding(.bottom, 6)
+                HStack(spacing: 6) {
+                    Image(systemName: "clock").foregroundStyle(accent).font(.system(size: 10))
+                    Text(model.periodName).font(.system(size: 11.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Color.muted)
                 }
+                .padding(.horizontal, 7).frame(width: 95, height: 25)
+                .background(Color.ink.opacity(0.055), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.ink.opacity(0.1)))
+                .overlay {
+                    if !exporting {
+                        PeriodPicker(model: model)
+                            .popover(isPresented: $model.editingDates) { DateRangeEditor(model: model) }
+                    }
+                }
+                .help(model.t("Usage period", "用量周期"))
+                .padding(.bottom, 6)
             }.frame(height: 35)
         }.padding(.horizontal, 15)
-    }
-
-    private func name(_ period: Period) -> String {
-        switch period {
-        case .day: model.t("Today", "今日")
-        case .week: model.t("7 Days", "近 7 天")
-        case .month: model.t("30 Days", "近 30 天")
-        case .all: model.t("All Time", "全部")
-        }
     }
 
     private var proxyColor: Color {

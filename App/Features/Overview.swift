@@ -7,7 +7,7 @@ struct Overview: View {
     let data: Dashboard
 
     var body: some View {
-        if let report = data.snapshot.periods[model.period.rawValue] {
+        if let report = model.report {
             VStack(spacing: 0) {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(spacing: 16) {
@@ -52,7 +52,7 @@ private struct Hero: View {
                             .font(.system(size: 28, weight: .bold, design: .monospaced))
                             .minimumScaleFactor(0.65)
                             .help(totals.total.formatted())
-                        if let delta = report.deltaTokensPercent, delta != 0, model.period != .all {
+                        if let delta = report.deltaTokensPercent, delta != 0, model.canCompare {
                             let tint: Color = delta > 0 ? .dangerInk : accent
                             Text((delta > 0 ? "▲" : "▼") + String(format: "%.1f%%", abs(delta)))
                                 .font(.system(size: 10, weight: .bold)).minimumScaleFactor(0.75)
@@ -238,10 +238,10 @@ private struct ClassicSummary: View {
             HStack {
                 ForEach(Period.allCases, id: \.self) { period in
                     let text = [Period.day: model.t("Today", "今日"), .week: "7D", .month: "30D", .all: model.t("All", "全部")]
-                    Button { model.period = period } label: {
+                    Button { model.range = .preset(period) } label: {
                         Text(text[period] ?? "").frame(maxWidth: .infinity).padding(.vertical, 5)
-                            .background(model.period == period ? accent.opacity(0.16) : .clear, in: Capsule())
-                            .foregroundStyle(model.period == period ? accent : Color.muted)
+                            .background(model.range == .preset(period) ? accent.opacity(0.16) : .clear, in: Capsule())
+                            .foregroundStyle(model.range == .preset(period) ? accent : Color.muted)
                     }.buttonStyle(.plain)
                 }
             }

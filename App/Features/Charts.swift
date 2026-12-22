@@ -8,7 +8,7 @@ struct Trend: View {
     @State private var hover: Int?
 
     var body: some View {
-        let bars = model.charts.trend(for: snapshot, period: model.period)
+        let bars = model.bars
         let peak = bars.max { $0.tokens < $1.tokens }
         let focused = hover.flatMap { bars.indices.contains($0) ? bars[$0] : nil }
         VStack(spacing: 9) {
@@ -58,7 +58,7 @@ struct Trend: View {
                 }
             }.frame(height: 102)
         }
-        .onChange(of: model.period) { _ in hover = nil }
+        .onChange(of: model.range) { _ in hover = nil }
     }
 
     private func stamp(_ item: Bucket) -> String {
@@ -66,7 +66,7 @@ struct Trend: View {
         let d = Calendar.current.dateComponents([.year, .month, .day, .hour], from: date)
         let key = String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)
         switch item.unit {
-        case .hour: return key + String(format: " %02d:00", d.hour ?? 0)
+        case .hour: return key + String(format: " %02d:%02d", d.hour ?? 0, Calendar.current.component(.minute, from: date))
         case .year: return String(key.prefix(4))
         case .month: return String(key.prefix(7))
         default: return key
@@ -79,13 +79,14 @@ struct Trend: View {
         let day = cal.component(.day, from: date)
         let locale = Locale(identifier: model.language)
         let month = date.formatted(.dateTime.month(.abbreviated).locale(locale))
-        switch model.period {
-        case .day: return index > 0 && index % 4 == 0 ? String(format: "%02d", index) : nil
-        case .week: return date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
-        case .month:
+        switch model.range {
+        case _ where item.unit == .hour:
+            return index % max(1, (count+5)/6) == 0 ? String(format: "%02d:%02d", cal.component(.hour, from: date), cal.component(.minute, from: date)) : nil
+        case .preset(.week): return date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
+        case .preset(.month):
             guard index % 6 == 0 || index == count - 1 else { return nil }
             return index == 0 || index == count - 1 || day == 1 ? "\(month)\n\(day)" : "\(day)"
-        case .all:
+        default:
             let gap = max(1, Int(ceil(Double(count) / 6)))
             guard index == count - 1 || (index % gap == 0 && count - 1 - index >= gap) else { return nil }
             if item.unit == .year { return stamp(item) }
