@@ -5,6 +5,7 @@ import TokiData
 import TokiProxy
 
 enum Page { case overview, insights, settings, proxy }
+enum ModelMetric { case tokens, cost }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -18,6 +19,8 @@ final class AppModel: ObservableObject {
     @Published var expanded = Set<String>()
     @Published var breakdowns = Set<String>()
     @Published var drilldowns = Set<String>()
+    @Published var modelMetric: ModelMetric = .tokens
+    @Published var agentMetric: AgentMetric?
     @Published var skillMetric: SkillMetric?
     @Published private(set) var sample: Bool
     @Published private(set) var proxyStatus: NativeProxy.Status = .off
@@ -214,6 +217,8 @@ final class AppModel: ObservableObject {
             expanded.removeAll()
             breakdowns.removeAll()
             drilldowns.removeAll()
+            modelMetric = .tokens
+            agentMetric = nil
             skillMetric = nil
             sample = useSample
             started = false

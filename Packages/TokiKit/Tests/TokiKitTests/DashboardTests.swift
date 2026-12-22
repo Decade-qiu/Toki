@@ -122,6 +122,30 @@ private func snapshotJSON(total: Int = 2000) -> Data {
         .replacingOccurrences(of: "\"sessions\":4,", with: "")
     let legacy = try SnapshotFileSource.decode(Data(old.utf8)).snapshot
     #expect(legacy.periods["day"]?.sourceRows.map(\.value) == [100, 1])
+    #expect(legacy.periods["day"]?.sourceRows(for: .messages).isEmpty == true)
+    #expect(legacy.periods["day"]?.sourceRows(for: .cost).isEmpty == true)
+}
+
+@Test func agentMetricRankingsUseOnlyReportedValues() throws {
+    let details = """
+        "by_source":[
+            {"name":"B","tokens":20,"cost_cents":123,"sessions":5,"messages":12},
+            {"name":"A","tokens":30,"cost_cents":123,"sessions":4,"messages":20},
+            {"name":"C","tokens":10,"cost_cents":456,"messages":0},
+            {"name":"D","tokens":0,"sessions":1,"messages":33}
+        ],
+        "daily":
+        """
+    let json = String(decoding: snapshotJSON(), as: UTF8.self).replacingOccurrences(of: "\"daily\":", with: details)
+    let snapshot = try SnapshotFileSource.decode(Data(json.utf8)).snapshot
+    let report = try #require(snapshot.periods["month"])
+    #expect(report.defaultAgentMetric == .sessions)
+    #expect(report.sourceRows(for: .tokens).map(\.name) == ["A", "B", "C"])
+    #expect(report.sourceRows(for: .cost).map(\.name) == ["C", "A", "B"])
+    #expect(report.sourceRows(for: .cost).map(\.value) == [456, 123, 123])
+    #expect(report.sourceRows(for: .sessions).map(\.name) == ["B", "A", "D"])
+    #expect(report.sourceRows(for: .messages).map(\.name) == ["D", "A", "B"])
+    #expect(report.sourceRows(for: .messages).map(\.value) == [33, 20, 12])
 }
 
 @Test func perModelCacheHitRateAndSkillMCPDrilldowns() throws {

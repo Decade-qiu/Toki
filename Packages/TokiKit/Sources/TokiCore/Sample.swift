@@ -44,9 +44,16 @@ extension Dashboard {
                                  cached: modelCached, cacheCreation: modelWrite, reasoning: modelReasoning,
                                  name: names[index], tokens: modelTokens)
             }
-            let agents = [Breakdown(sessions: 74, name: "Codex", tokens: total / 2),
-                          Breakdown(sessions: 31, name: "AntiGravity", tokens: total / 3),
-                          Breakdown(sessions: 12, name: "Claude Code", tokens: total / 6)]
+            let messages = Int64(series.reduce(0) { $0 + ($1.messages ?? 0) })
+            let cost = totals.costCents
+            let agents = [
+                Breakdown(costCents: cost / 3, sessions: 74, messages: messages / 4,
+                          name: "Codex", tokens: total / 2),
+                Breakdown(costCents: cost / 6, sessions: 31, messages: messages / 2,
+                          name: "AntiGravity", tokens: total / 3),
+                Breakdown(costCents: cost - cost / 3 - cost / 6, sessions: 12, messages: messages - messages / 4 - messages / 2,
+                          name: "Claude Code", tokens: total - total / 2 - total / 3)
+            ]
             let reviewTokens = total / 6
             let buildTokens = total / 9
             let skills = [
@@ -74,7 +81,7 @@ extension Dashboard {
             ]
             periods[name] = Report(totals: totals, deltaTokensPercent: name == "all" ? nil : 245.4,
                                    daily: series, userMessages: Int(total / 1_000_000), byModel: models, bySource: agents,
-                                   sessions: 117, messages: series.reduce(0) { $0 + ($1.messages ?? 0) },
+                                   sessions: 117, messages: Int(messages),
                                    skills: skills, mcpTools: mcpTools)
         }
         func meter(_ key: String, _ label: String, _ remaining: Double, _ minutes: Double) -> Meter {
