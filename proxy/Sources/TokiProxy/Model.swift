@@ -19,7 +19,7 @@ struct ProxyRuntime {
 }
 
 @MainActor final class Model: ObservableObject {
-    @Published private(set) var config = ProxyConfiguration()
+    @Published private(set) var config = ProxyConfiguration() { didSet { onChange?() } }
     @Published var phase = Phase.stopped { didSet { onChange?() } }
     @Published var issue: ProxyIssue?
     @Published var events = [Notice]()
@@ -30,7 +30,7 @@ struct ProxyRuntime {
     @Published var probing = Set<UUID>()
     @Published var environment = EngineCheck()
     @Published var inspecting = false
-    @Published var runningApps = Set<String>()
+    @Published var runningApps = Set<String>() { didSet { if runningApps != oldValue { onChange?() } } }
     @Published var selectedTab: ProxyTab = .apps
     @Published var visualTheme: ProxyVisualTheme = .default
     @Published var grayAppearance = false
@@ -322,20 +322,20 @@ struct ProxyRuntime {
         let office = Endpoint(name: "Office", kind: .http, host: "192.0.2.8", port: 8080)
         config.put(local, preferred: true)
         config.put(office, preferred: false)
-        for (i, name) in ["Gemini", "Claude", "Cursor", "ChatGPT"].enumerated() {
+        for (i, name) in ["Gemini", "ChatGPT", "Antigravity", "Cursor"].enumerated() {
             config.applications.append(.init(bundleID: "sample.\(name)", name: name, executable: name,
                 path: "/Applications/\(name).app", endpointID: i == 1 ? office.id : local.id,
                 enabled: i < 3, rules: [ForwardRule(ports: i == 1 ? "80,443" : "443")]))
         }
-        runningApps = ["sample.Claude", "sample.Gemini"]
+        runningApps = ["sample.Gemini", "sample.ChatGPT", "sample.Antigravity"]
         checks = [local.id: .success(2), office.id: .success(18)]
         environment = EngineCheck(version: "4.3.0", checked: true, extensionState: .active, signatureOK: true)
         let start = Date().addingTimeInterval(-310)
         session = ForwardSession(started: start)
-        note(.init("Rules applied", "规则已生效"), kind: .routing, appID: "sample.Claude", at: start)
+        note(.init("Rules applied", "规则已生效"), kind: .routing, appID: "sample.ChatGPT", at: start)
         let hosts = ["api.example.org", "192.0.2.42", "2001:db8:8145:2251:db01:2a2a:7ab6:301a", "chat.example.net"]
         for i in 0..<24 {
-            let name = i % 3 == 0 ? "Claude" : "Gemini"
+            let name = i % 3 == 0 ? "ChatGPT" : "Gemini"
             let node = i % 3 == 0 ? office : local
             let process = i % 4 == 2 ? name + " Helper" : name
             let connection = ForwardedConnection(appID: "sample." + name, process: process, host: hosts[i % hosts.count],

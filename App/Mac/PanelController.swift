@@ -19,6 +19,7 @@ private final class OverviewPanel: NSPanel {
 
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
+    static let size = NSSize(width: 372, height: 580)
     private let model: AppModel
     private weak var anchor: NSStatusBarButton?
     private var panel: NSPanel?
@@ -63,12 +64,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func makePanel() -> NSPanel {
-        let window = OverviewPanel(contentRect: NSRect(x: 0, y: 0, width: 372, height: 600),
+        let window = OverviewPanel(contentRect: NSRect(origin: .zero, size: Self.size),
                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.onDismiss = { [weak self] in
             guard let self else { return }
             if model.page == .proxy || model.page == .settings { model.back() }
-            else if model.page == .insights && model.activityNavigation.previous != nil { model.navigate(.overview) }
+            else if model.page == .insights && model.activityNavigation.previous != nil { model.navigate(.activity) }
+            else if model.page == .activity && model.selectedDay != nil { model.selectedDay = nil }
             else { hide() }
         }
         window.onStep = { [weak model] in model?.step(by: $0) }
@@ -143,9 +145,9 @@ final class PanelController: NSObject, NSWindowDelegate {
     func position() {
         guard let panel else { return }
         if panel.isMovableByWindowBackground != pinned { panel.isMovableByWindowBackground = pinned }
-        let level: NSWindow.Level = pinned ? .normal : .statusBar
+        let level: NSWindow.Level = pinned ? .floating : .statusBar
         if panel.level != level { panel.level = level }
-        let behavior: NSWindow.CollectionBehavior = pinned ? [.managed, .fullScreenAuxiliary]
+        let behavior: NSWindow.CollectionBehavior = pinned ? [.canJoinAllSpaces, .fullScreenAuxiliary]
             : [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         if panel.collectionBehavior != behavior { panel.collectionBehavior = behavior }
         let button = anchor?.window
@@ -153,8 +155,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard let screen else { return }
         let visible = screen.visibleFrame.insetBy(dx: 6, dy: 6)
         let middle = button?.frame.midX ?? NSEvent.mouseLocation.x
-        let width = min(372, visible.width)
-        let height = min(600, visible.height)
+        let width = min(Self.size.width, visible.width)
+        let height = min(Self.size.height, visible.height)
         let x = max(visible.minX, min(middle - width / 2, visible.maxX - width))
         var frame = NSRect(x: round(x), y: visible.maxY - height, width: width, height: height)
         if pinned, !model.sample, let saved = UserDefaults.standard.string(forKey: "native.panel.frame") {

@@ -75,10 +75,6 @@ struct RhythmSection: View {
                     MetricSwitch(options: options, selection: model.rhythmMetric) { model.rhythmMetric = $0 }
                 }
             }
-            if exporting, case let .custom(start, end) = model.range {
-                Text(start == end ? start.key : start.key + " – " + end.key)
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
-            }
             if !model.rhythmFilter.isEmpty {
                 let names = model.rhythmFilter.names.joined(separator: " · ")
                 HStack(spacing: 6) {
@@ -118,6 +114,7 @@ private struct RhythmGrid: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hover: Int?
     @State private var focused: Int?
+    @State private var selected: Int?
 
     private func time(_ h: Int) -> String {
         String(format: "%02d:00–%02d:00", h, h + 1)
@@ -147,7 +144,7 @@ private struct RhythmGrid: View {
     }
 
     var body: some View {
-        let cursor = exporting ? nil : hover ?? focused
+        let cursor = exporting ? nil : hover ?? focused ?? selected
         let colors = activityColors(accent: accent, green: model.theme == .default)
         let start = data.peakIndex ?? data.hours.firstIndex { $0.days > 0 } ?? 0
         VStack(spacing: 8) {
@@ -164,7 +161,7 @@ private struct RhythmGrid: View {
                             Text(String(format: "%02d", i * 3)).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    matrix(colors, cursor: cursor)
+                    matrix(colors, hover: exporting ? nil : hover)
                         .frame(height: 91)
                         .overlay {
                             if !exporting {
@@ -172,8 +169,10 @@ private struct RhythmGrid: View {
                                 let hour = data.hours[i]
                                 GridInput(layout: .rhythm(start: start), count: 168, current: focused,
                                           label: [title, interval(i), value(hour), missing(hour)].joined(separator: " "),
-                                          hover: { focused = nil; hover = $0 }, focus: { hover = nil; focused = $0 },
-                                          choose: { focused = $0 })
+                                          hover: { focused = nil; hover = $0 }, focus: { if $0 != nil { hover = nil }; focused = $0 },
+                                          choose: { index in
+                                              selected = selected == index ? nil : index
+                                          })
                             }
                         }
                 }
@@ -197,45 +196,32 @@ private struct RhythmGrid: View {
                 Text(model.language == "en" ? "More" : model.t("Activity more", "多"))
             }
             .foregroundStyle(Color.muted).font(.system(size: 10, weight: .medium))
-            Button {
-                model.rhythmExpanded.toggle()
-            } label: {
-                HStack(spacing: 4) {
-                    if !exporting && data.peakIndex != nil {
-                        Image(systemName: model.rhythmExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.muted)
-                    }
-                    detail(cursor)
+            if let peak = data.peakIndex {
+                patterns(cursor: cursor, peak: peak)
+            } else {
+                HStack {
+                    Text(data.hours.contains { $0.coveredDays > 0 } ? model.t("No data for this period", "当前周期暂无数据")
+                         : model.t("History unavailable", "历史数据不可用")).foregroundStyle(Color.muted)
+                    Spacer()
                 }
-                .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
-                .frame(height: 15).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).disabled(data.peakIndex == nil)
-            .help(model.t("Usage patterns", "使用规律"))
-            if model.rhythmExpanded, let peak = data.peakIndex {
-                patterns(for: data.hours[cursor ?? peak])
+                .font(.system(size: 10.5, weight: .semibold)).frame(height: 15)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.76)
-        .onChange(of: model.range) { _ in hover = nil; focused = nil }
+        .onChange(of: model.range) { _ in hover = nil; focused = nil; selected = nil }
     }
 
-    @ViewBuilder private func detail(_ cursor: Int?) -> some View {
-        if let i = cursor ?? data.peakIndex {
-            let hour = data.hours[i]
-            if cursor == nil { Text(model.t("Peak · ", "峰值 · ")).foregroundStyle(Color.muted) }
-            Text(interval(i))
-            Spacer(minLength: 0)
-            Text(value(hour)).foregroundStyle(Color.ink).layoutPriority(1)
-        } else {
-            Text(data.hours.contains { $0.coveredDays > 0 } ? model.t("No data for this period", "当前周期暂无数据")
-                 : model.t("History unavailable", "历史数据不可用")).foregroundStyle(Color.muted)
-            Spacer()
-        }
-    }
-
-    private func patterns(for slot: ActivityHour) -> some View {
-        VStack(spacing: 6) {
+    private func patterns(cursor: Int?, peak: Int) -> some View {
+        let index = cursor ?? peak
+        let slot = data.hours[index]
+        return VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                if cursor == nil { Text(model.t("Peak · ", "峰值 · ")).foregroundStyle(Color.muted) }
+                Text(interval(index)).foregroundStyle(Color.ink)
+                Spacer(minLength: 4)
+                Text(value(slot)).foregroundStyle(Color.ink).layoutPriority(1)
+            }
+            Color.line.frame(height: 1)
             HStack {
                 Text(model.t("Days active", "活跃日")).foregroundStyle(Color.muted)
                 Text(slot.coveredDays > 0 ? "\(slot.activeDays)/\(slot.coveredDays)" : "—")
@@ -275,7 +261,7 @@ private struct RhythmGrid: View {
         .padding(9).background(Color.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
     }
 
-    private func matrix(_ colors: [Color], cursor: Int?) -> some View {
+    private func matrix(_ colors: [Color], hover: Int?) -> some View {
         Canvas { context, size in
             let step = size.width / 24
             for (i, hour) in data.hours.enumerated() {
@@ -294,9 +280,9 @@ private struct RhythmGrid: View {
                         context.stroke(shape, with: .color(.ink), lineWidth: 0.8)
                     }
                 }
-                if cursor == i {
+                if hover == i {
                     context.stroke(Path(roundedRect: rect.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 3),
-                                   with: .color(hover == i ? .ink : accent), lineWidth: 1.5)
+                                   with: .color(.ink), lineWidth: 1.5)
                 }
             }
         }

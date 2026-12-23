@@ -3,7 +3,10 @@ import TokiCore
 
 @MainActor
 final class ActivityNavigation {
+    // 372 pt minus two 12 pt insets fits 27 weeks at a 13 pt pitch.
+    static let visibleWeeks = 27
     weak var overview: NSScrollView?
+    weak var activity: NSScrollView?
     weak var insights: NSScrollView?
     private weak var grid: NSScrollView?
     weak var input: NSView?
@@ -11,6 +14,10 @@ final class ActivityNavigation {
     private var vertical: [Page: CGFloat] = [:]
     private var horizontal: CGFloat?
     private var focusIndex: Int?
+
+    func startAtTop(_ page: Page) {
+        vertical[page] = 0
+    }
 
     func reset() {
         previous = nil
@@ -20,12 +27,17 @@ final class ActivityNavigation {
     }
 
     func save(_ page: Page) {
-        guard page == .overview || page == .insights else { return }
-        let scroll = page == .overview ? overview : insights
+        let scroll: NSScrollView?
+        switch page {
+        case .overview: scroll = overview
+        case .activity: scroll = activity
+        case .insights: scroll = insights
+        default: return
+        }
         if let scroll, scroll.window != nil {
             vertical[page] = scroll.contentView.bounds.minY
         }
-        guard page == .overview else { return }
+        guard page == .activity else { return }
         if let grid, grid.window != nil { horizontal = grid.contentView.bounds.minX }
         if let input = input as? GridInput.Input, input.window?.firstResponder === input {
             focusIndex = input.grid?.current
@@ -34,7 +46,12 @@ final class ActivityNavigation {
 
     func attachPage(_ view: NSView, page: Page) {
         guard let window = view.window, let scroll = view.enclosingScrollView else { return }
-        if page == .overview { overview = scroll } else { insights = scroll }
+        switch page {
+        case .overview: overview = scroll
+        case .activity: activity = scroll
+        case .insights: insights = scroll
+        default: return
+        }
         guard let y = vertical.removeValue(forKey: page) else { return }
         window.contentView?.layoutSubtreeIfNeeded()
         let bottom = max(0, (scroll.documentView?.bounds.height ?? 0) - scroll.contentSize.height)
@@ -105,7 +122,7 @@ struct GridInput: NSViewRepresentable {
         return count - 1
     }
     let count: Int
-    var scrollable: Bool { count + offset > 26 * 7 }
+    var scrollable: Bool { count + offset > ActivityNavigation.visibleWeeks * 7 }
     let current: Int?
     let label: String
     let hover: (Int?) -> Void
@@ -142,7 +159,9 @@ struct GridInput: NSViewRepresentable {
         override var canBecomeKeyView: Bool { true }
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            if let grid, grid.count > 0 { grid.focus(grid.current ?? grid.initialIndex) }
+            if NSApp.currentEvent?.type != .leftMouseDown, let grid, grid.count > 0 {
+                grid.focus(grid.current ?? grid.initialIndex)
+            }
             return true
         }
         override func resignFirstResponder() -> Bool {
@@ -180,7 +199,7 @@ struct GridInput: NSViewRepresentable {
         override func mouseMoved(with event: NSEvent) { grid?.hover(index(for: event)) }
         override func mouseExited(with event: NSEvent) { grid?.hover(nil) }
         override func mouseDown(with event: NSEvent) {
-            if case .rhythm = grid?.layout { mouseMoved(with: event); return }
+            grid?.focus(nil)
             if let index = index(for: event) { grid?.choose(index) }
         }
         override func mouseDragged(with event: NSEvent) {

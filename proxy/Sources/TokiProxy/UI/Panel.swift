@@ -28,7 +28,6 @@ enum Detail {
 
 struct Panel: View {
     @ObservedObject var m: Model
-    let back: () -> Void
     @Environment(\.colorScheme) var scheme
     @State var detail: Detail?
     @State var error: ProxyIssue?
@@ -38,9 +37,8 @@ struct Panel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            if detail == nil { tabs } else { line }
-            ScrollView {
+            if detail == nil { tabs.padding(.top, 10) } else { toolbar; line }
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let message = error ?? m.issue {
                         Label(m.text(message), systemImage: "exclamationmark.triangle")
@@ -94,14 +92,13 @@ struct Panel: View {
         ZStack {
             Text(title).font(.system(size: 14, weight: .bold))
             HStack {
-                Button { if detail == nil { back() } else { close() } } label: {
+                Button { close() } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 13, weight: .semibold))
                         .frame(width: 47, height: 42)
                         .contentShape(Rectangle())
                 }.accessibilityLabel(t("Back", "返回"))
                 Spacer()
-                if detail == nil && m.simulated { badge(t("Sample", "示例")) }
             }.buttonStyle(.plain)
         }.padding(.trailing, 10).frame(height: 42)
     }
@@ -117,7 +114,7 @@ struct Panel: View {
 
     var tabs: some View {
         HStack(spacing: 2) {
-            ForEach(ProxyTab.allCases, id: \.self) { tab in
+            ForEach([ProxyTab.apps, .endpoints, .activity, .settings], id: \.self) { tab in
                 let selected = m.selectedTab == tab
                 Button { m.selectedTab = tab } label: {
                     HStack(spacing: 5) {
@@ -148,8 +145,8 @@ struct Panel: View {
         switch tab {
         case .apps: return t("Apps", "应用")
         case .endpoints: return t("Endpoints", "节点")
-        case .settings: return t("Settings", "设置")
-        case .activity: return t("Activity", "活动")
+        case .settings: return t("Settings", "引擎")
+        case .activity: return t("Activity", "日志")
         }
     }
 

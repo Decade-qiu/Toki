@@ -95,7 +95,7 @@ extension AppModel {
         filteredHours = nil
         rhythmFailed = false
         let filter = rhythmFilter
-        guard page == .insights, !filter.isEmpty, let report, let snapshot = dashboard?.snapshot else { return }
+        guard page == .activity, !filter.isEmpty, let report, let snapshot = dashboard?.snapshot else { return }
         if sample {
             filteredHours = report.sampleRhythm(filter)
             rhythmFailed = filteredHours == nil

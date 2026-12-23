@@ -694,3 +694,15 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     #expect(loaded.glassBackgroundEnabled == true)
     #expect(loaded.glassTransparencyPercent == 80)
 }
+
+@Test func dashboardLayoutPreferencesRoundTrip() throws {
+    let old = try JSONDecoder().decode(Preferences.self, from: Data(#"{"homeHeatmapEnabled":false}"#.utf8))
+    #expect(old.homeTrendEnabled == nil)
+    #expect(old.activitySpan == nil)
+    var local = Preferences()
+    local.homeTrendEnabled = false
+    local.activitySpan = 365
+    let merged = old.applying(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(local)))
+    #expect(merged.homeTrendEnabled == false)
+    #expect(merged.activitySpan == 365)
+}

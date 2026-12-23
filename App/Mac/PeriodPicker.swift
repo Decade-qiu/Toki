@@ -50,7 +50,7 @@ struct PeriodPicker: NSViewRepresentable {
                 sender.selectItem(at: selectedIndex)
                 model.editingDates = true
             } else if UsageRange.shortcuts.indices.contains(index) {
-                model.range = UsageRange.shortcuts[index]
+                model.selectRange(UsageRange.shortcuts[index])
             }
         }
     }
@@ -91,7 +91,7 @@ struct DateRangeEditor: View {
                 Button(model.t("Cancel", "取消")) { model.editingDates = false }.keyboardShortcut(.cancelAction)
                 Button(model.t("Apply", "应用")) {
                     model.customDates = value
-                    model.range = value
+                    model.selectRange(value)
                     model.editingDates = false
                 }.keyboardShortcut(.defaultAction).disabled(!valid)
             }

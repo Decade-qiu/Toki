@@ -1,14 +1,17 @@
+import AppKit
 import SwiftUI
 import TokiCore
+import TokiProxy
 
 struct Overview: View {
     @ObservedObject var model: AppModel
     @Environment(\.tokiAccent) private var accent
+    @Environment(\.exportingPage) private var exporting
     let data: Dashboard
 
     var body: some View {
         if let report = model.report {
-            VStack(spacing: 0) {
+            VStack(spacing: 16) {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     VStack(spacing: 16) {
                         if data.settings.visualDesign == "legacy" {
@@ -21,14 +24,17 @@ struct Overview: View {
                         }
                     }
                 }
-                Trend(model: model, report: report)
-                    .padding(.top, 17)
-                if data.settings.homeHeatmapEnabled != false {
-                    Color.line.frame(height: 1).padding(.top, 17)
-                    Activity(model: model, snapshot: data.snapshot).padding(.top, 16)
+                if model.settings.homeTrendEnabled != false {
+                    Color.line.frame(height: 1)
+                    Trend(model: model, report: report)
+                }
+                let count = model.proxy.applicationCount(sample: !model.live)
+                if !exporting && (model.live || model.sample) && (count > 0 || model.proxyStatus == .warning) {
+                    Color.line.frame(height: 1)
+                    OverviewProxy(model: model, count: count)
                 }
                 Text(model.live ? model.t("Local usage history", "用量历史保存在本机") : model.t("Read-only snapshot · This Mac only", "本机数据 · 只读快照"))
-                    .font(.system(size: 10)).foregroundStyle(Color.muted).padding(.top, 15)
+                    .font(.system(size: 10)).foregroundStyle(Color.muted)
             }
         }
     }
@@ -236,7 +242,7 @@ private struct ClassicSummary: View {
             HStack {
                 ForEach(Period.allCases, id: \.self) { period in
                     let text = [Period.day: model.t("Today", "今日"), .week: "7D", .month: "30D", .all: model.t("All", "全部")]
-                    Button { model.range = .preset(period) } label: {
+                    Button { model.selectRange(.preset(period)) } label: {
                         Text(text[period] ?? "").frame(maxWidth: .infinity).padding(.vertical, 5)
                             .background(model.range == .preset(period) ? accent.opacity(0.16) : .clear, in: Capsule())
                             .foregroundStyle(model.range == .preset(period) ? accent : Color.muted)
@@ -261,5 +267,82 @@ private struct ClassicSummary: View {
                 Text(report.tokenRows.first?.name ?? "—").lineLimit(1)
             }
         }.padding(12).background(Color.line.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct OverviewProxy: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.tokiAccent) private var accent
+    let count: Int
+
+    var body: some View {
+        let activeApps = model.proxy.activeApplications(sample: !model.live)
+        let tint = model.proxyStatus == .warning ? Color.fresh : accent
+        Button { model.navigate(.proxy) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: model.proxyStatus == .warning ? "exclamationmark.triangle.fill" : "network")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(tint)
+                    Text(model.pageTitle(.proxy)).foregroundStyle(tint)
+                    Text(model.proxyLabel).foregroundStyle(tint)
+                    Spacer(minLength: 4)
+                    if activeApps.isEmpty {
+                        Text(model.counted("Configured apps count", count, "{count} configured apps", "已配置 {count} 个应用"))
+                            .foregroundStyle(Color.muted)
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(tint)
+                }
+                if !activeApps.isEmpty {
+                    let visible = activeApps.prefix(5)
+                    VStack(spacing: 4) {
+                        ForEach(visible) { app in
+                            HStack(spacing: 6) {
+                                appIcon(app)
+                                Text(app.name).foregroundStyle(Color.ink).lineLimit(1)
+                                if app.running {
+                                    Circle().fill(app.unavailable ? Color.fresh : accent).frame(width: 5, height: 5)
+                                }
+                                Spacer(minLength: 6)
+                                Text(app.detail)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(app.unavailable ? Color.fresh : Color.muted)
+                                    .lineLimit(1)
+                                if let connections = app.connections, connections > 0 {
+                                    HStack(spacing: 2) {
+                                        Image(systemName: "arrow.left.arrow.right").font(.system(size: 8.5, weight: .semibold))
+                                        Text(connections.formatted())
+                                    }
+                                    .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                                    .foregroundStyle(accent)
+                                }
+                            }
+                            .frame(height: 19)
+                        }
+                        if activeApps.count > 5 {
+                            Text(model.more(activeApps.count - 5))
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.top, 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func appIcon(_ app: NativeProxy.ActiveApp) -> some View {
+        if FileManager.default.fileExists(atPath: app.path) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                .resizable().frame(width: 15, height: 15)
+        } else {
+            Text(String(app.name.prefix(1)).uppercased())
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .foregroundStyle(accent)
+                .frame(width: 15, height: 15)
+                .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+        }
     }
 }

@@ -27,7 +27,9 @@ struct SettingsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(t("Settings", "设置")).font(.system(size: 14, weight: .bold))
+                Text(model.settingsSection.map(sectionTitle) ?? t("Settings", "设置"))
+                    .font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, 56)
                 HStack {
                     Button(action: model.back) {
                         Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold))
@@ -42,47 +44,42 @@ struct SettingsPage: View {
                 }
             }.padding(.horizontal, 14).frame(height: 47)
             Color.line.frame(height: 1)
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    appearance
-                    insightStyles
-                    statusBar
-                    providers
-                    window
-                    proxy
-                    section("Toki " + AppModel.version) {
-                        if model.live {
-                            toggle(t("Launch at login", "登录时启动"), isOn: Binding(
-                                get: { model.loginStatus == .enabled }, set: { model.setLogin($0) }))
-                                .onAppear { model.updateLoginStatus() }
-                                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
-                                    model.updateLoginStatus()
-                                }
-                            if model.loginStatus == .requiresApproval {
-                                Button(t("Approve in System Settings", "前往系统设置允许启动")) {
-                                    SMAppService.openSystemSettingsLoginItems()
-                                }.buttonStyle(.plain).foregroundStyle(accent)
-                            }
+                    switch model.settingsSection {
+                    case .statusBar: statusBar
+                    case .providers: providers
+                    case .window: window
+                    case .charts:
+                        usage
+                        insightStyles
+                    case nil:
+                        appearance
+                        VStack(spacing: 0) {
+                            link(.statusBar, "menubar.rectangle")
+                            divider
+                            link(.providers, "key")
+                            divider
+                            link(.charts, "chart.pie")
+                            divider
+                            link(.window, "macwindow")
                         }
-                        toggle(t("Use sample data", "使用示例数据"), isOn: Binding(
-                            get: { model.sample }, set: { model.reload(useSample: $0) }))
-                        if model.sample {
-                            help(t("Demo changes are temporary. Proxy controls are disabled.", "示例设置仅本次有效，代理控制已禁用。"))
-                        }
-                        Button(t("Reset display and window settings", "还原显示和窗口设置")) {
-                            model.change { $0 = Preferences() }
-                        }
-                        .buttonStyle(.plain).foregroundStyle(accent)
+                        .padding(.horizontal, 11).padding(.vertical, 5)
+                        .background(Color.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
+                        general
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 14)
-            }
+            }.id(model.settingsSection)
         }
         .font(.system(size: 11.5, weight: .semibold))
         .foregroundStyle(Color.ink)
         .toggleStyle(.switch).controlSize(.small)
         .onAppear {
             shortcut = settings.popoverHotkey ?? "Cmd+Shift+K"
-            credentialsDoc = ProviderCredentialsStore.load()
+        }
+        .onChange(of: model.settingsSection) { next in
+            expandedCredentialID = nil
+            credentialsDoc = next == .providers ? ProviderCredentialsStore.load() : ProviderCredentialsDocument()
         }
         .onChange(of: settings) { value in
             shortcut = value.popoverHotkey ?? "Cmd+Shift+K"
@@ -209,7 +206,11 @@ struct SettingsPage: View {
                     ForEach(AppModel.languages, id: \.0) { item in Text(item.1).tag(item.0) }
                 }.labelsHidden().frame(width: 125)
             }
-            divider
+        }
+    }
+
+    private var usage: some View {
+        section(model.pageTitle(.overview)) {
             HStack {
                 Text(t("Week starts on", "每周开始于"))
                 Spacer()
@@ -220,7 +221,7 @@ struct SettingsPage: View {
                 }.labelsHidden().frame(width: 125)
             }
             divider
-            toggle(t("Daily heatmap", "每日热力图"), isOn: binding(\.homeHeatmapEnabled, true))
+            toggle(t("Overview trend", "总览趋势图"), isOn: binding(\.homeTrendEnabled, true))
             divider
             HStack {
                 Text(t("Overview layout", "概览布局"))
@@ -232,7 +233,7 @@ struct SettingsPage: View {
     }
 
     private var insightStyles: some View {
-        section(t("Insights", "分析")) {
+        section(model.pageTitle(.insights)) {
             ForEach(InsightSection.allCases, id: \.self) { object in
                 HStack {
                     Text(model.insightTitle(object)).lineLimit(1).minimumScaleFactor(0.8)
@@ -507,10 +508,8 @@ private extension SettingsPage {
 
     var window: some View {
         section(t("WINDOW & SYNC", "窗口与同步")) {
-            toggle(t("Keep on desktop", "保留桌面浮窗"), isOn: Binding(
-                get: { model.pinned }, set: { flag in
-                    model.change { $0.surfaceMode = flag ? "desktop_floating" : "popover" }
-                }))
+            toggle(t("Keep on top", "窗口置顶"), isOn: Binding(
+                get: { model.pinned }, set: { model.setPinned($0) }))
             divider
             toggle(t("Open with shortcut", "全局快捷键"), isOn: Binding(
                 get: { settings.popoverHotkeyEnabled == true },
@@ -546,17 +545,50 @@ private extension SettingsPage {
         model.change { $0.popoverHotkey = key; $0.popoverHotkeyEnabled = true }
     }
 
-    var proxy: some View {
-        section(t("PROXY", "代理")) {
-            Button { model.navigate(.proxy) } label: {
-                HStack {
-                    Image(systemName: "square.3.layers.3d").foregroundStyle(accent)
-                    Text(t("Proxy Management", "代理管理"))
-                    Spacer()
-                    Text(model.proxyLabel).foregroundStyle(Color.muted)
-                    Image(systemName: "chevron.right").foregroundStyle(Color.muted)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+    private func sectionTitle(_ section: SettingsSection) -> String {
+        switch section {
+        case .statusBar: t("STATUS BAR", "菜单栏")
+        case .providers: t("PROVIDER QUOTA", "服务额度") + " · " + t("Credentials", "密钥与认证")
+        case .charts: t("Usage & charts", "用量与图表")
+        case .window: t("WINDOW & SYNC", "窗口与同步")
+        }
+    }
+
+    private func link(_ section: SettingsSection, _ icon: String) -> some View {
+        Button { model.settingsSection = section } label: {
+            HStack(spacing: 9) {
+                Image(systemName: icon).foregroundStyle(accent).frame(width: 18)
+                Text(sectionTitle(section))
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+            }.frame(height: 33).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var general: some View {
+        section("Toki " + AppModel.version) {
+            if model.live {
+                toggle(t("Launch at login", "登录时启动"), isOn: Binding(
+                    get: { model.loginStatus == .enabled }, set: { model.setLogin($0) }))
+                    .onAppear { model.updateLoginStatus() }
+                    .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
+                        model.updateLoginStatus()
+                    }
+                if model.loginStatus == .requiresApproval {
+                    Button(t("Approve in System Settings", "前往系统设置允许启动")) {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }.buttonStyle(.plain).foregroundStyle(accent)
+                }
+            }
+            toggle(t("Use sample data", "使用示例数据"), isOn: Binding(
+                get: { model.sample }, set: { model.reload(useSample: $0) }))
+            if model.sample {
+                help(t("Demo changes are temporary. Proxy controls are disabled.", "示例设置仅本次有效，代理控制已禁用。"))
+            }
+            Button(t("Reset display and window settings", "还原显示和窗口设置")) {
+                model.change { $0 = Preferences() }
+            }
+            .buttonStyle(.plain).foregroundStyle(accent)
         }
     }
 }

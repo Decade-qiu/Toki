@@ -4,7 +4,13 @@ import TokiCore
 import TokiData
 import TokiProxy
 
-enum Page { case overview, insights, settings, proxy }
+enum Page {
+    case overview, activity, insights, proxy, settings
+
+    var showsUsage: Bool { self == .overview || self == .activity || self == .insights }
+}
+
+enum SettingsSection { case statusBar, providers, window, charts }
 enum ModelMetric { case tokens, cost }
 
 @MainActor
@@ -26,13 +32,37 @@ final class AppModel: ObservableObject {
     var bars: [Bucket] = []
     @Published private(set) var page: Page = .overview {
         didSet {
-            if page == .insights && oldValue != page && !rhythmFilter.isEmpty && filteredHours == nil { loadRhythm() }
+            if page == .activity && oldValue != page && !rhythmFilter.isEmpty && filteredHours == nil { loadRhythm() }
         }
     }
     let activityNavigation = ActivityNavigation()
-    @Published var activityRange = 365
+    @Published var selectedDay: LocalDay?
+    @Published var settingsSection: SettingsSection?
+
+    var activityRange: Int {
+        get {
+            guard let span = settings.activitySpan,
+                  [30, 90, 180, 365].contains(span) || (1970...3000).contains(span) else { return 180 }
+            return span
+        }
+        set {
+            selectedDay = nil
+            change { $0.activitySpan = newValue }
+        }
+    }
+
+    func selectRange(_ value: UsageRange) {
+        activityNavigation.previous = nil
+        selectedDay = nil
+        range = value
+    }
+
+    func setPinned(_ enabled: Bool) {
+        change { $0.surfaceMode = enabled ? "desktop_floating" : "popover" }
+    }
 
     func inspect(_ day: LocalDay) {
+        activityNavigation.startAtTop(.insights)
         activityNavigation.previous = range
         navigate(.insights)
         range = .custom(day, day)
@@ -44,7 +74,6 @@ final class AppModel: ObservableObject {
     @Published var trendMetric: AgentMetric = .tokens
     @Published var rhythmMetric: RhythmMetric = .tokens
     @Published var rhythmAverage = false
-    @Published var rhythmExpanded = false
     @Published var rhythmFilter = RhythmFilter() {
         didSet { if rhythmFilter != oldValue { loadRhythm() } }
     }
@@ -173,10 +202,11 @@ final class AppModel: ObservableObject {
 
     func navigate(_ next: Page, tab: ProxyTab = .apps) {
         if next != page { activityNavigation.save(page) }
-        if next == .overview, let previous = activityNavigation.previous {
+        if next != .settings && next != .insights, let previous = activityNavigation.previous {
             activityNavigation.previous = nil
             range = previous
         }
+        if next != page { settingsSection = nil }
         if next == .settings || next == .proxy {
             if history.last == next { history.removeLast() }
             else if page != next { history.append(page) }
@@ -187,6 +217,10 @@ final class AppModel: ObservableObject {
     }
 
     func back() {
+        if page == .settings && settingsSection != nil {
+            settingsSection = nil
+            return
+        }
         if page == .proxy { proxy.hide() }
         page = history.popLast() ?? .overview
         if page == .proxy && live { proxy.resume() }
@@ -247,14 +281,13 @@ final class AppModel: ObservableObject {
             range = .preset(.month)
             original = Preferences()
             activityNavigation.reset()
-            activityRange = 365
+            selectedDay = nil
             expanded.removeAll()
             breakdowns.removeAll()
             drilldowns.removeAll()
             trendMetric = .tokens
             rhythmFilter = RhythmFilter()
             rhythmAverage = false
-            rhythmExpanded = false
             rhythmMetric = .tokens
             modelMetric = .tokens
             agentMetric = nil
@@ -356,10 +389,10 @@ final class AppModel: ObservableObject {
     func updateLoginStatus() { loginStatus = SMAppService.mainApp.status }
 
     func step(by amount: Int) {
-        guard page == .overview || page == .insights else { return }
+        guard page.showsUsage else { return }
         let items = UsageRange.shortcuts
         let index = items.firstIndex(of: range) ?? (amount > 0 ? -1 : 0)
-        range = items[(index + amount + items.count) % items.count]
+        selectRange(items[(index + amount + items.count) % items.count])
     }
 }
 

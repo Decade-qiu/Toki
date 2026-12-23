@@ -23,7 +23,7 @@ struct Activity: View {
             HStack {
                 Text(model.t("DAILY ACTIVITY", "每日活动")).captionStyle()
                 Spacer()
-                if exporting { Text(title) }
+                if exporting { Text(title).foregroundStyle(Color.muted) }
                 else {
                     Picker("", selection: $model.activityRange) {
                         ForEach(ranges, id: \.0) { Text($0.1).tag($0.0) }
@@ -38,15 +38,7 @@ struct Activity: View {
             let summary = model.counted("Active days", series.active, "{count} active days", "{count} 个活跃日")
             ActivityWeeks(model: model, series: series, points: series.points, peak: series.peak, colors: colors, span: span,
                           label: summary + " · " + title, language: model.language, exporting: exporting)
-            HStack(spacing: 4) {
-                Spacer()
-                Text(model.language == "en" ? "Less" : model.t("Activity less", "少"))
-                ForEach(colors.indices, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 2).fill(colors[i]).frame(width: 10, height: 10)
-                }
-                Text(model.language == "en" ? "More" : model.t("Activity more", "多"))
-            }.font(.system(size: 10, weight: .medium)).padding(.top, 10)
-        }.foregroundStyle(Color.muted)
+        }
     }
 }
 
@@ -60,8 +52,25 @@ private struct ActivityWeeks: View {
     let label: String
     let language: String
     let exporting: Bool
+    @Environment(\.tokiAccent) private var accent
     @State private var hover: Int?
     @State private var focused: Int?
+
+    private var peakIndex: Int? {
+        var best: Int?
+        for i in points.indices {
+            let day = points[i]
+            let active = day.tokens > 0 || (series.details[day.date]?.sessions ?? 0) > 0
+            guard active else { continue }
+            if let current = best {
+                if day.tokens >= points[current].tokens { best = i }
+            } else {
+                best = i
+            }
+        }
+        return best
+    }
+
     private func detail(_ index: Int) -> ActivityDetail {
         let day = points[index]
         let point = series.details[day.date]
@@ -69,48 +78,56 @@ private struct ActivityWeeks: View {
         let active = day.tokens > 0 || (point?.sessions ?? 0) > 0
         return ActivityDetail(
             date: day.date.formatted(.dateTime.year().month().day().locale(Locale(identifier: language))),
-            tokens: day.tokens.formatted(), point: point,
+            tokens: day.tokens.formatted(), point: point, known: known,
             empty: active ? nil : known ? model.t("No activity", "当日暂无活动")
                                        : model.t("History unavailable", "历史数据不可用"))
+    }
+
+    private func summaryValue(_ info: ActivityDetail) -> String {
+        info.known ? info.tokens + " Tokens" : model.t("History unavailable", "历史数据不可用")
     }
 
     var body: some View {
         let offset = points.first.map { (model.calendar.component(.weekday, from: $0.date) - model.calendar.firstWeekday + 7) % 7 } ?? 0
         let columns = (points.count + offset + 6) / 7
+        let selected = exporting ? nil : model.selectedDay?.date(in: model.calendar).flatMap { date in
+            points.firstIndex { $0.date == date }
+        }
+        let peakDay = peakIndex
+        let activeHover = hover.flatMap { points.indices.contains($0) ? $0 : nil }
+        let activeFocused = focused.flatMap { points.indices.contains($0) ? $0 : nil }
+        let cursor = exporting ? nil : activeHover ?? activeFocused ?? selected
+        let displayed = cursor ?? peakDay
+        let expanded = !exporting && selected != nil
         let step = ActivityGrid.step
         let width = max(step, CGFloat(columns) * step - 3)
-        let grid = calendar(offset: offset, columns: columns, step: step)
+        let grid = calendar(offset: offset, columns: columns, step: step, hover: activeHover)
             .frame(width: width, height: step * 7 + 14)
             .overlay {
                 if !exporting {
                     GridInput(layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
-                              current: focused, label: focused.flatMap {
-                                  points.indices.contains($0) ? detail($0).summary : nil
-                              } ?? label,
-                              hover: { hover = $0 }, focus: { focused = $0 }) { index in
+                              current: activeFocused, label: activeFocused.map { detail($0).summary } ?? label,
+                              hover: { focused = nil; hover = $0 }, focus: { if $0 != nil { hover = nil }; focused = $0 }) { index in
                         guard points.indices.contains(index) else { return }
-                        model.inspect(LocalDay(points[index].date, calendar: model.calendar))
+                        let day = LocalDay(points[index].date, calendar: model.calendar)
+                        model.selectedDay = model.selectedDay == day ? nil : day
                     }
                 }
-            }
-            .anchorPreference(key: ActivityAnchor.self, value: .bounds) { bounds in
-                guard !exporting, let index = hover ?? focused, points.indices.contains(index) else { return nil }
-                return ActivityAnchor(grid: bounds, cell: ActivityGrid.cell(slot: index + offset), detail: detail(index))
             }
         Text(label)
             .foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.78)
             .font(.system(size: 10.5, weight: .medium)).padding(.bottom, 8)
         Group {
-            if exporting && columns > 26 {
+            if exporting && columns > ActivityNavigation.visibleWeeks {
                 // A static image cannot scroll. Keep all cells legible across two rows.
                 let split = (columns + 1) / 2
                 let exportStep = min(step, 343 / CGFloat(split))
                 ForEach([0, split], id: \.self) { start in
-                    calendar(offset: offset, columns: min(split, columns - start), step: exportStep, start: start)
+                    calendar(offset: offset, columns: min(split, columns - start), step: exportStep, start: start, hover: nil)
                         .frame(width: CGFloat(split) * exportStep - 3, height: exportStep * 7 + 14)
                         .padding(.bottom, 5)
                 }
-            } else if width <= 340 {
+            } else if columns <= ActivityNavigation.visibleWeeks {
                 grid
             } else {
                 ScrollView(.horizontal, showsIndicators: false) { grid }
@@ -119,12 +136,59 @@ private struct ActivityWeeks: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: span) { _ in hover = nil; focused = nil }
+        HStack(spacing: 4) {
+            Spacer()
+            Text(model.language == "en" ? "Less" : model.t("Activity less", "少"))
+            ForEach(colors.indices, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 2).fill(colors[i]).frame(width: 9, height: 9)
+            }
+            Text(model.language == "en" ? "More" : model.t("Activity more", "多"))
+        }
+        .foregroundStyle(Color.muted).font(.system(size: 10, weight: .medium))
+        .padding(.top, 8)
+        Button {
+            if expanded {
+                model.selectedDay = nil
+            } else if let target = displayed {
+                model.selectedDay = LocalDay(points[target].date, calendar: model.calendar)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if !exporting && displayed != nil {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.muted)
+                }
+                if let index = displayed {
+                    let info = detail(index)
+                    if cursor == nil {
+                        Text(model.t("Peak · ", "峰值 · ")).foregroundStyle(Color.muted)
+                    }
+                    Text(info.date).foregroundStyle(Color.ink)
+                    Spacer(minLength: 4)
+                    Text(summaryValue(info)).foregroundStyle(Color.ink).layoutPriority(1)
+                } else {
+                    Text(model.t("No data for this period", "当前周期暂无数据")).foregroundStyle(Color.muted)
+                    Spacer()
+                }
+            }
+            .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.76)
+            .frame(height: 15).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(displayed == nil)
+        .padding(.top, 8)
+        if let selected, let day = model.selectedDay {
+            let activeIndex = activeHover ?? activeFocused ?? selected
+            ActivityDetailPanel(model: model, detail: detail(activeIndex),
+                                inspect: { model.inspect(day) })
+                .padding(.top, 8)
+        }
     }
 
-    private func calendar(offset: Int, columns: Int, step: CGFloat, start: Int = 0) -> some View {
+    private func calendar(offset: Int, columns: Int, step: CGFloat, start: Int = 0, hover: Int?) -> some View {
         let side = step - 3
         let months = model.calendar
-        let cursor = exporting ? nil : hover ?? focused
         let locale = Locale(identifier: language)
         return Canvas { context, size in
             var lastMonth = -1
@@ -157,7 +221,7 @@ private struct ActivityWeeks: View {
                         context.fill(Path(ellipseIn: rect.insetBy(dx: side/3, dy: side/3)), with: .color(colors[3]))
                     }
                 }
-                if cursor == i {
+                if !exporting, hover == i {
                     context.stroke(Path(roundedRect: rect.insetBy(dx: -1, dy: -1), cornerRadius: 3),
                                    with: .color(.ink.opacity(0.85)), lineWidth: 1.5)
                 }
@@ -170,124 +234,74 @@ private struct ActivityDetail {
     let date: String
     let tokens: String
     let point: Point?
+    let known: Bool
     let empty: String?
 
     var summary: String { date + " · " + (empty ?? tokens + " tokens") }
 }
 
-private struct ActivityAnchor: PreferenceKey {
-    let grid: Anchor<CGRect>
-    let cell: CGRect
-    let detail: ActivityDetail
-
-    static var defaultValue: ActivityAnchor? { nil }
-    static func reduce(value: inout ActivityAnchor?, nextValue: () -> ActivityAnchor?) {
-        value = nextValue() ?? value
-    }
-}
-
-extension View {
-    // Resolve the cell in the dashboard viewport, outside both scrolling containers.
-    func activityPreview(model: AppModel) -> some View {
-        overlayPreferenceValue(ActivityAnchor.self) { anchor in
-            if let anchor {
-                GeometryReader { proxy in
-                    let grid = proxy[anchor.grid]
-                    let cell = anchor.cell.offsetBy(dx: grid.minX, dy: grid.minY)
-                    let width = min(232, proxy.size.width - 16)
-                    let left = min(max(8, cell.midX - width / 2), proxy.size.width - width - 8)
-                    let above = cell.minY >= 110
-                    if CGRect(origin: .zero, size: proxy.size).insetBy(dx: 14, dy: 0).contains(
-                        CGPoint(x: cell.midX, y: cell.midY)) {
-                        ActivityPreview(model: model, detail: anchor.detail)
-                            .frame(width: width)
-                            .background {
-                                let shape = ActivityBubble(tip: cell.midX - left, above: above)
-                                shape.fill(Color.surface)
-                                    .overlay(shape.stroke(Color.line, lineWidth: 1))
-                                    .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(height: 0, alignment: above ? .bottom : .top)
-                            .offset(x: left, y: above ? cell.minY - 10 : cell.maxY + 10)
-                    }
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
-private struct ActivityBubble: Shape {
-    let tip: CGFloat
-    let above: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let x = min(max(tip, 15), rect.width - 15)
-        var path = Path()
-        path.move(to: CGPoint(x: 9, y: 0))
-        path.addLine(to: CGPoint(x: x - 6, y: 0))
-        path.addLine(to: CGPoint(x: tip, y: -6))
-        path.addLine(to: CGPoint(x: x + 6, y: 0))
-        let topRight = CGPoint(x: rect.width, y: 0)
-        let bottomRight = CGPoint(x: rect.width, y: rect.height)
-        let bottomLeft = CGPoint(x: 0, y: rect.height)
-        path.addArc(tangent1End: topRight, tangent2End: bottomRight, radius: 9)
-        path.addArc(tangent1End: bottomRight, tangent2End: bottomLeft, radius: 9)
-        path.addArc(tangent1End: bottomLeft, tangent2End: .zero, radius: 9)
-        path.addArc(tangent1End: .zero, tangent2End: topRight, radius: 9)
-        path.closeSubpath()
-        return above ? path.applying(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: rect.height)) : path
-    }
-}
-
-private struct ActivityPreview: View {
+private struct ActivityDetailPanel: View {
     let model: AppModel
     let detail: ActivityDetail
+    let inspect: () -> Void
     @Environment(\.tokiAccent) private var accent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text(detail.date).foregroundStyle(Color.ink)
-                Spacer(minLength: 4)
-                if detail.empty == nil, let cents = detail.point?.costCents {
-                    Text(String(format: "$%.2f", Double(cents) / 100)).foregroundStyle(accent)
-                }
-            }.font(.system(size: 12, weight: .bold))
+        VStack(alignment: .leading, spacing: 6) {
             if let empty = detail.empty {
-                Text(empty)
+                Text(empty).foregroundStyle(Color.muted)
             } else {
-                HStack(spacing: 8) {
-                    metric(model.t("Tokens", "Tokens"), detail.tokens)
-                    Spacer(minLength: 0)
-                    if let messages = detail.point?.messages {
-                        metric(model.t("Messages", "消息"), messages.formatted())
+                let hasBreakdown = detail.point?.costCents != nil || detail.point?.messages != nil || detail.point?.sessions != nil
+                if hasBreakdown {
+                    HStack(spacing: 8) {
+                        if let cents = detail.point?.costCents {
+                            metric(model.t("Cost", "费用"), String(format: "$%.2f", Double(cents) / 100))
+                        }
+                        if let messages = detail.point?.messages {
+                            if detail.point?.costCents != nil { Spacer(minLength: 0) }
+                            metric(model.t("Messages", "消息"), messages.formatted())
+                        }
+                        if let sessions = detail.point?.sessions {
+                            if detail.point?.costCents != nil || detail.point?.messages != nil { Spacer(minLength: 0) }
+                            metric(model.t("Sessions", "会话"), sessions.formatted())
+                        }
                     }
-                    if let sessions = detail.point?.sessions {
-                        Spacer(minLength: 0)
-                        metric(model.t("Sessions", "会话"), sessions.formatted())
+                } else {
+                    HStack {
+                        Text(model.t("Tokens", "Tokens")).foregroundStyle(Color.muted)
+                        Spacer(minLength: 4)
+                        Text(detail.tokens).foregroundStyle(Color.ink)
                     }
                 }
                 if let top = detail.point?.topModel {
                     HStack {
-                        Text(model.t("Top model", "最常用模型"))
+                        Text(model.t("Top model", "最常用模型")).foregroundStyle(Color.muted)
                         Spacer(minLength: 4)
                         Text(top).foregroundStyle(Color.ink).truncationMode(.middle)
                     }
                 }
             }
+            Color.line.frame(height: 1)
+            HStack {
+                Spacer()
+                Button(action: inspect) {
+                    HStack(spacing: 4) {
+                        Text(model.t("Daily insights", "查看当日分析"))
+                        Image(systemName: "arrow.right")
+                    }.foregroundStyle(accent)
+                }
+            }.buttonStyle(.plain)
         }
-        .font(.system(size: 10.5, weight: .medium)).monospacedDigit()
-        .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(Color.muted)
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .padding(9)
+        .background(Color.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Text(value).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.ink)
+        HStack(spacing: 4) {
+            Text(title).foregroundStyle(Color.muted)
+            Text(value).foregroundStyle(Color.ink)
         }
     }
 }

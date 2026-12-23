@@ -5,6 +5,15 @@ import SwiftUI
 @MainActor
 public final class NativeProxy {
     public enum Status { case off, busy, running, warning }
+    public struct ActiveApp: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let name: String
+        public let path: String
+        public let detail: String
+        public let connections: Int?
+        public let running: Bool
+        public let unavailable: Bool
+    }
     private let example = Model(simulated: true)
     private var started = false
     public var onChange: ((Status) -> Void)?
@@ -78,8 +87,34 @@ public final class NativeProxy {
         if started { integration.nativePageVisible = false }
     }
 
-    public func view(sample: Bool, back: @escaping () -> Void) -> some View {
-        Panel(m: sample ? example : integration.model, back: back)
+    public func applicationCount(sample: Bool) -> Int {
+        (sample ? example : integration.model).config.applications.count
+    }
+
+    public func activeApplications(sample: Bool) -> [ActiveApp] {
+        let model = sample ? example : integration.model
+        guard sample || model.phase == .running else { return [] }
+        return model.config.active.map { app in
+            let rules = app.rules.filter(\.enabled)
+            let ids = Set(rules.map { $0.endpointID ?? app.endpointID })
+            let unavailable = ids.contains { model.checks[$0]?.ok == false }
+            let endpoint = ids.count > 1 ? model.t("Multiple endpoints", "多个节点")
+                : model.config.endpoint(ids.first ?? app.endpointID)?.name ?? "—"
+            let ports = rules.count == 1 ? "TCP " + rules[0].ports : model.t("Rules", "规则") + " \(rules.count)"
+            return ActiveApp(
+                id: app.id,
+                name: app.name,
+                path: app.path,
+                detail: endpoint + " · " + ports,
+                connections: model.session.counts[app.id],
+                running: model.runningApps.contains(app.id),
+                unavailable: unavailable
+            )
+        }
+    }
+
+    public func view(sample: Bool) -> some View {
+        Panel(m: sample ? example : integration.model)
     }
 
     public var enabled: Bool { started && integration.model.enabled }

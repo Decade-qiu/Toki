@@ -102,6 +102,8 @@ extension Preferences {
         merge(\.language)
         merge(\.firstWeekday)
         merge(\.homeHeatmapEnabled)
+        merge(\.homeTrendEnabled)
+        merge(\.activitySpan)
         if let styles = overrides.insightStyles {
             output.insightStyles = (insightStyles ?? [:]).merging(styles) { _, value in value }
         }

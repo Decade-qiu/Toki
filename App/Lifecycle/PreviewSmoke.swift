@@ -7,7 +7,7 @@ import TokiData
 /// Only export views populated by the built-in synthetic fixture.
 @MainActor
 func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws {
-    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut, eviction, statusItem, missingWindow, layout, image, dismissal, hiddenIconDismissal, hiddenIconToggle, snapshot, periodPicker, navigation, settings, backgroundDayChange }
+    enum Failure: Error { case focus, earlyShow, lingeringKey, shortcut(line: Int), eviction, statusItem, missingWindow, layout, image, dismissal, hiddenIconDismissal, hiddenIconToggle, snapshot, periodPicker, navigation, settings, backgroundDayChange }
     func picker(in view: NSView) -> NSPopUpButton? {
         if let selector = view as? NSPopUpButton, selector.identifier?.rawValue == "usage-range" { return selector }
         for child in view.subviews {
@@ -31,13 +31,14 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         print("Focus check", type(of: window), "active", NSApp.isActive, "visible", window.isVisible, "key eligible", window.canBecomeKey, "key", NSApp.keyWindow != nil, "size", window.frame.size)
         throw Failure.focus
     }
-    guard view.bounds.width == 372, view.bounds.height > 0 else { throw Failure.layout }
+    guard view.bounds.size == PanelController.size else { throw Failure.layout }
     guard model.dashboard != nil else { throw Failure.snapshot }
     if ProcessInfo.processInfo.environment["TOKI_OFFLINE_FIXTURE"] == "1" {
         guard model.dashboard?.snapshot.periods["all"]?.totals.total == 168,
               model.settings.refreshSeconds == 600 else { throw Failure.snapshot }
         let day = LocalDay(try Date("2026-05-12T12:00:00Z", strategy: .iso8601), calendar: model.calendar)
-        model.inspect(day)
+        model.navigate(.activity)
+        model.selectRange(.custom(day, day))
         for _ in 0..<100 where model.report == nil && !model.reportFailed {
             try await Task.sleep(for: .milliseconds(40))
         }
@@ -64,43 +65,52 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: digit,
                 charactersIgnoringModifiers: digit, isARepeat: false, keyCode: key),
-                window.performKeyEquivalent(with: event) else { throw Failure.shortcut }
+                window.performKeyEquivalent(with: event) else { throw Failure.shortcut(line: #line) }
         }
         try command("2", key: 19)
         try await Task.sleep(for: .milliseconds(100))
-        guard model.page == .insights else { throw Failure.shortcut }
+        guard model.page == .activity, model.activityRange == 180 else { throw Failure.shortcut(line: #line) }
         // Full Keyboard Access adds other buttons to the tab order.
         if !NSApp.isFullKeyboardAccessEnabled {
             let period = model.range
             var movedInRhythm = false
-            for _ in 0..<5 {
+            func advanceFocus() async throws -> Bool {
                 window.selectNextKeyView(nil)
                 try await Task.sleep(for: .milliseconds(80))
                 let right = "\u{F703}"
                 guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
                     modifierFlags: [.function, .numericPad], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, characters: right,
-                    charactersIgnoringModifiers: right, isARepeat: false, keyCode: 124) else { throw Failure.shortcut }
+                    charactersIgnoringModifiers: right, isARepeat: false, keyCode: 124) else { throw Failure.shortcut(line: #line) }
                 let input = window.firstResponder as? GridInput.Input
                 let before = input?.grid?.current
                 window.sendEvent(event)
                 try await Task.sleep(for: .milliseconds(180))
                 if let input, case .rhythm = input.grid?.layout, let before {
-                    guard input.grid?.current == (before % 24 == 23 ? before : before + 1) else { throw Failure.shortcut }
-                    movedInRhythm = true
+                    guard input.grid?.current == (before % 24 == 23 ? before : before + 1) else { throw Failure.shortcut(line: #line) }
+                    return true
                 }
+                return false
             }
-            guard movedInRhythm, model.range == period, model.rhythmMetric == .cost,
-                  model.modelMetric == .cost, model.agentMetric == .messages,
-                  model.skillMetric == .calls else { throw Failure.shortcut }
+            for _ in 0..<8 where !movedInRhythm { movedInRhythm = try await advanceFocus() }
+            guard movedInRhythm, model.range == period, model.rhythmMetric == .cost else { throw Failure.shortcut(line: #line) }
+            try command("3", key: 20)
+            guard model.page == .insights else { throw Failure.navigation }
+            try await Task.sleep(for: .milliseconds(200))
+            for _ in 0..<6 where model.skillMetric == nil { _ = try await advanceFocus() }
+            guard model.modelMetric == .cost, model.agentMetric == .prompts, model.skillMetric == .calls
+            else { throw Failure.shortcut(line: #line) }
             model.rhythmMetric = .tokens
             model.modelMetric = .tokens
             model.agentMetric = nil
             model.skillMetric = nil
         }
+        try command("4", key: 21)
+        try await Task.sleep(for: .milliseconds(150))
+        guard model.page == .proxy else { throw Failure.shortcut(line: #line) }
         try command("1", key: 18)
         try await Task.sleep(for: .milliseconds(100))
-        guard model.page == .overview else { throw Failure.shortcut }
+        guard model.page == .overview else { throw Failure.shortcut(line: #line) }
         let root = URL(fileURLWithPath: path)
         for (name, period) in [("overview", Period.month), ("week", .week), ("day", .day), ("all", .all)] {
             guard let control = picker(in: view), let index = Period.allCases.firstIndex(of: period),
@@ -115,6 +125,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             try await capture(name)
         }
+        model.navigate(.overview)
         for metric in [AgentMetric.messages, .prompts, .sessions, .cost] {
             model.trendMetric = metric
             try await capture("trend-" + metric.rawValue)
@@ -137,9 +148,18 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.overview)
             try await Task.sleep(for: .milliseconds(300))
+            model.expanded.removeAll()
+            try await capture("home" + suffix)
+            try await captureScroll("home-bottom" + suffix)
+            try export("overview-full" + suffix)
             model.trendMetric = .prompts
             try export("overview-prompts" + suffix)
             model.trendMetric = .tokens
+            model.navigate(.activity)
+            model.activityRange = 180
+            try await Task.sleep(for: .milliseconds(180))
+            try await captureScroll("activity-default" + suffix, y: 0)
+            model.activityRange = 365
             try await captureScroll("activity" + suffix)
             if dark {
                 func horizontal(in parent: NSView) -> NSScrollView? {
@@ -165,7 +185,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 try await captureScroll("activity-quarter")
                 model.activityRange = 365
                 try await Task.sleep(for: .milliseconds(200))
-                try export("overview-full")
+                try export("activity-full")
                 guard let snapshot = model.dashboard?.snapshot else { throw Failure.snapshot }
                 let days = snapshot.activity(days: 365, calendar: model.calendar)
                 let original = UsageRange.custom(LocalDay(days[330].date, calendar: model.calendar),
@@ -173,10 +193,10 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 model.range = original
                 try await Task.sleep(for: .milliseconds(180))
                 guard let input = model.activityNavigation.input as? GridInput.Input, let grid = input.grid,
-                      let h = horizontal(in: view), let v = model.activityNavigation.overview,
+                      let h = horizontal(in: view), let v = model.activityNavigation.activity,
                       let document = v.documentView else { throw Failure.navigation }
                 h.contentView.scroll(to: NSPoint(x: 175, y: 0))
-                v.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.height - v.contentSize.height))
+                v.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - v.contentSize.height)))
                 let x = h.contentView.bounds.minX, y = v.contentView.bounds.minY
                 let height = document.bounds.height
                 let i = 182
@@ -195,17 +215,22 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 }
                 input.mouseMoved(with: try mouse(.mouseMoved, index: i))
                 try await capture("activity-hover")
-                guard document.bounds.height == height, model.page == .overview,
+                guard document.bounds.height == height, model.page == .activity,
                       model.range == original else { throw Failure.layout }
                 try export("activity-static")
                 window.sendEvent(try mouse(.leftMouseDown, index: i))
                 window.sendEvent(try mouse(.leftMouseUp, index: i))
                 try await Task.sleep(for: .milliseconds(180))
+                guard model.page == .activity, model.selectedDay == day, model.range == original else { throw Failure.navigation }
+                try await capture("activity-selection")
+                model.inspect(day)
+                try await Task.sleep(for: .milliseconds(200))
                 guard model.range == .custom(day, day), model.page == .insights,
                       model.report?.totals.total == days[i].tokens else { throw Failure.navigation }
+                try await capture("day-insights-panel")
                 try export("day-insights")
                 guard let insights = model.activityNavigation.insights,
-                      let details = insights.documentView else {
+                      abs(insights.contentView.bounds.minY) < 2, let details = insights.documentView else {
                     print("Missing Insights scroll view after day selection")
                     throw Failure.navigation
                 }
@@ -213,45 +238,47 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 guard detailY > 0 else { throw Failure.layout }
                 insights.contentView.scroll(to: NSPoint(x: 0, y: detailY))
                 insights.reflectScrolledClipView(insights.contentView)
-                model.navigate(.overview)
+                model.navigate(.activity)
                 try await Task.sleep(for: .milliseconds(250))
                 guard model.range == original, model.activityRange == 365,
-                      let restoredH = horizontal(in: view), let restoredV = model.activityNavigation.overview,
+                      let restoredH = horizontal(in: view), let restoredV = model.activityNavigation.activity,
                       abs(restoredH.contentView.bounds.minX - x) < 2,
                       abs(restoredV.contentView.bounds.minY - y) < 2 else {
                     print("Activity scroll mismatch", x, y, horizontal(in: view)?.contentView.bounds.minX ?? -1,
-                          model.activityNavigation.overview?.contentView.bounds.minY ?? -1)
+                          model.activityNavigation.activity?.contentView.bounds.minY ?? -1)
                     throw Failure.navigation
                 }
                 // Plain tab changes also restore both documents, including the grid's horizontal offset.
-                try command("2", key: 19)
+                try command("3", key: 20)
                 try await Task.sleep(for: .milliseconds(200))
                 guard let restoredInsights = model.activityNavigation.insights,
                       abs(restoredInsights.contentView.bounds.minY - detailY) < 2 else {
                     print("Insights scroll mismatch", detailY, model.activityNavigation.insights?.contentView.bounds.minY ?? -1)
                     throw Failure.navigation
                 }
-                try command("1", key: 18)
+                try command("2", key: 19)
                 try await Task.sleep(for: .milliseconds(200))
-                guard let overview = model.activityNavigation.overview, let weeks = horizontal(in: view),
+                guard let overview = model.activityNavigation.activity, let weeks = horizontal(in: view),
                       abs(overview.contentView.bounds.minY - y) < 2,
                       abs(weeks.contentView.bounds.minX - x) < 2 else {
                     print("Overview tab scroll mismatch", x, y, horizontal(in: view)?.contentView.bounds.minX ?? -1,
-                          model.activityNavigation.overview?.contentView.bounds.minY ?? -1)
+                          model.activityNavigation.activity?.contentView.bounds.minY ?? -1)
                     throw Failure.navigation
                 }
                 guard let restoredInput = model.activityNavigation.input,
-                      window.makeFirstResponder(restoredInput) else { throw Failure.shortcut }
+                      window.makeFirstResponder(restoredInput) else { throw Failure.shortcut(line: #line) }
                 for code: UInt16 in [126, 126, 36] {
                     try await Task.sleep(for: .milliseconds(80))
                     guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                         context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false,
-                        keyCode: code) else { throw Failure.shortcut }
+                        keyCode: code) else { throw Failure.shortcut(line: #line) }
                     window.sendEvent(event)
                 }
                 let keyDay = LocalDay(days[days.count - 3].date, calendar: model.calendar)
-                guard model.page == .insights, model.range == .custom(keyDay, keyDay) else { throw Failure.shortcut }
+                guard model.page == .activity, model.selectedDay == keyDay, model.range == original else { throw Failure.shortcut(line: #line) }
+                window.cancelOperation(nil)
+                guard model.selectedDay == nil, model.page == .activity else { throw Failure.shortcut(line: #line) }
                 model.navigate(.overview)
                 model.range = .preset(.month)
                 model.change { $0.visualDesign = "legacy" }
@@ -259,9 +286,9 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 try export("classic-full")
                 model.change { $0.visualDesign = "default" }
             }
-            model.navigate(.insights)
-            try await capture("insights" + suffix)
-            try await captureScroll("rhythm" + suffix, y: 0)
+            model.navigate(.activity)
+            try await capture("activity-page" + suffix)
+            try await captureScroll("rhythm" + suffix)
             if dark {
                 func rhythmInput(_ parent: NSView) -> GridInput.Input? {
                     if let input = parent as? GridInput.Input, case .rhythm = input.grid?.layout { return input }
@@ -272,8 +299,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 }
                 guard let input = rhythmInput(view), let scroll = input.enclosingScrollView else { throw Failure.navigation }
                 let origin = scroll.contentView.bounds.origin
-                scroll.contentView.scroll(to: .zero)
-                scroll.reflectScrolledClipView(scroll.contentView)
+                input.scrollToVisible(input.bounds)
                 let point = input.convert(NSPoint(x: input.bounds.width * 11.5 / 24, y: input.bounds.height / 2), to: nil)
                 func pointer(_ type: NSEvent.EventType) throws -> NSEvent {
                     guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -291,18 +317,19 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
             model.rhythmMetric = .cost
-            try await captureScroll("rhythm-cost" + suffix, y: 0)
+            try await captureScroll("rhythm-cost" + suffix)
             model.rhythmAverage = true
-            model.rhythmExpanded = true
             model.rhythmFilter.source = "Codex"
             model.rhythmFilter.model = "GPT-5.3 Codex"
             guard model.filteredHours?.contains(where: { $0.costCents > 0 }) == true else { throw Failure.snapshot }
-            try await captureScroll("rhythm-patterns" + suffix, y: 0)
+            try await captureScroll("rhythm-patterns" + suffix)
             try export("rhythm-patterns-export" + suffix)
             model.rhythmFilter = RhythmFilter()
-            model.rhythmExpanded = false
             model.rhythmAverage = false
             model.rhythmMetric = .tokens
+            model.navigate(.insights)
+            try await Task.sleep(for: .milliseconds(180))
+            try await captureScroll("insights" + suffix, y: 0)
             try export("insights-default" + suffix)
             model.agentMetric = .prompts
             try export("insights-prompts" + suffix)
@@ -330,9 +357,14 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.drilldowns = []
             model.navigate(.settings)
             try await capture("settings" + suffix)
-            try await captureScroll("settings-insights" + suffix, y: 330)
-            try await captureScroll("settings-quotas" + suffix, y: 950)
-            try await captureScroll("settings-detail" + suffix)
+            model.settingsSection = .charts
+            try await capture("settings-insights" + suffix)
+            model.settingsSection = .providers
+            try await capture("settings-quotas" + suffix)
+            model.settingsSection = .window
+            try await capture("settings-detail" + suffix)
+            model.settingsSection = .statusBar
+            try await capture("settings-menu" + suffix)
             if !dark {
                 model.change { $0.statusBarShowIcon = false }
                 try await capture("settings-no-icon")
@@ -340,6 +372,8 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 try await capture("settings-icon-only-hidden")
                 model.change { $0.statusBarShowIcon = true; $0.titleMode = "plan" }
             }
+            model.back()
+            guard model.settingsSection == nil, model.page == .settings else { throw Failure.settings }
             model.change {
                 $0.providerOrder = ["codex", "antigravity"]
                 $0.warningPercent = 60
@@ -382,6 +416,23 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.back()
             guard model.page == .insights else { throw Failure.navigation }
         }
+        model.navigate(.activity)
+        model.activityRange = 180
+        guard let asOf = model.dashboard?.snapshot.generatedAt else { throw Failure.snapshot }
+        model.selectedDay = LocalDay(asOf, calendar: model.calendar)
+        let previous = model.range
+        if let selected = model.selectedDay {
+            model.inspect(selected)
+            model.navigate(.settings)
+            model.back()
+            guard model.page == .insights, model.range == .custom(selected, selected),
+                  model.activityNavigation.previous == previous else { throw Failure.navigation }
+            model.selectRange(.preset(.week))
+            model.navigate(.overview)
+            guard model.range == .preset(.week), model.activityNavigation.previous == nil,
+                  model.selectedDay == nil else { throw Failure.navigation }
+        }
+        model.selectRange(previous)
         model.change {
             $0.theme = "gray"
             $0.visualTheme = "default"
@@ -395,7 +446,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         model.change { $0.language = "en" }
         try await capture("settings-gray-en")
         model.navigate(.insights)
-        for metric in AgentMetric.allCases {
+        for metric in [AgentMetric.tokens, .cost, .sessions, .prompts] {
             model.agentMetric = metric
             model.rhythmMetric = metric == .cost ? .cost : .tokens
             model.modelMetric = metric == .cost ? .cost : .tokens
@@ -437,10 +488,31 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         guard model.counted("Active days", 9, "{count} active days", "{count} 个活跃日").contains("9") else { throw Failure.settings }
         guard model.t("Overview", "概览") == "概要", model.t("Insights", "分析") == "分析"
         else { throw Failure.settings }
-        model.change { $0.surfaceMode = "desktop_floating" }
-        guard window.isMovableByWindowBackground, window.level == .normal else { throw Failure.settings }
-        model.change { $0.surfaceMode = "popover" }
-        guard !window.isMovableByWindowBackground, window.level == .statusBar else { throw Failure.settings }
+        // Exercise the actual toolbar button, not just the saved preference.
+        func clickPin() async throws {
+            view.layoutSubtreeIfNeeded()
+            let location = NSPoint(x: view.bounds.width - 55, y: view.bounds.height - 23)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { throw Failure.settings }
+                window.sendEvent(event)
+            }
+            try await Task.sleep(for: .milliseconds(160))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        try await clickPin()
+        guard model.pinned, window.isMovableByWindowBackground, window.level == .floating,
+              window.collectionBehavior.contains(.canJoinAllSpaces), !window.hidesOnDeactivate else {
+            print("Pin did not enable floating mode", model.pinned, window.level.rawValue)
+            throw Failure.settings
+        }
+        status.panel?.globalMouseDown(at: NSPoint(x: window.frame.minX - 20, y: window.frame.midY))
+        guard window.isVisible else { throw Failure.dismissal }
+        try await capture("pinned")
+        try await clickPin()
+        guard !model.pinned, !window.isMovableByWindowBackground, window.level == .statusBar,
+              !window.collectionBehavior.contains(.canJoinAllSpaces) else { throw Failure.settings }
         model.change {
             $0.popoverHotkey = "invalid"
             $0.popoverHotkeyEnabled = true
@@ -448,25 +520,26 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         guard model.settingsError != nil, model.settings.popoverHotkeyEnabled == false else { throw Failure.settings }
 
         func export(_ name: String) throws {
+            let minHeight = model.page == .insights ? 1100 : 500
             guard let png = PageExport.png(model: model, scheme: .dark),
-                  let image = NSBitmapImageRep(data: png), image.pixelsHigh > 1200, image.pixelsWide == 744
+                  let image = NSBitmapImageRep(data: png), image.pixelsHigh > minHeight,
+                  image.pixelsWide == Int(PanelController.size.width * 2)
             else { throw Failure.image }
             try png.write(to: root.appending(path: "\(name).png"), options: .atomic)
         }
 
         func captureScroll(_ name: String, y: CGFloat? = nil) async throws {
             func findScrollView(_ parent: NSView) -> NSScrollView? {
-                if let scroll = parent as? NSScrollView, scroll.hasVerticalScroller ||
-                    (scroll.documentView?.bounds.height ?? 0) > scroll.bounds.height { return scroll }
+                if let scroll = parent as? NSScrollView, scroll.bounds.height > 200 { return scroll }
                 for child in parent.subviews {
                     if let result = findScrollView(child) { return result }
                 }
                 return nil
             }
-            guard let scroll = findScrollView(view), let doc = scroll.documentView,
-                  doc.bounds.height > scroll.contentSize.height else { throw Failure.layout }
+            guard let scroll = findScrollView(view), let doc = scroll.documentView else { throw Failure.layout }
             let origin = scroll.contentView.bounds.origin
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: y ?? (doc.bounds.height - scroll.contentSize.height)))
+            let maxY = max(0, doc.bounds.height - scroll.contentSize.height)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: min(maxY, y ?? maxY)))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await capture(name)
             scroll.contentView.scroll(to: origin)
@@ -476,7 +549,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         func capture(_ name: String) async throws {
             try await Task.sleep(for: .milliseconds(250))
             view.layoutSubtreeIfNeeded()
-            if name.hasPrefix("proxy"), view.bounds.size != NSSize(width: 372, height: 600) {
+            if name.hasPrefix("proxy"), view.bounds.size != PanelController.size {
                 throw Failure.layout
             }
             guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.image }

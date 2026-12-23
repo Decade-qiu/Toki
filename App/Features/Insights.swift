@@ -21,63 +21,105 @@ struct Insights: View {
             let models = r.tokenRows
             let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
-                RhythmSection(model: model, report: r)
-                divider
                 agentBreakdown(r)
-                divider
+                Color.line.frame(height: 1)
                 modelBreakdown(r, rows: models, indices: indices)
-                divider
+                Color.line.frame(height: 1)
                 ModelCache(model: model, report: r, indices: indices)
-                divider
-                SkillBreakdown(model: model, report: r)
-                divider
-                MCPBreakdown(model: model, report: r)
+                if r.hasSkillTokens || r.hasSkillCalls {
+                    Color.line.frame(height: 1)
+                    SkillBreakdown(model: model, report: r)
+                }
+                if !r.mcpRows.isEmpty {
+                    Color.line.frame(height: 1)
+                    MCPBreakdown(model: model, report: r)
+                }
             }
         }
     }
 
-    private var divider: some View { Color.line.frame(height: 1) }
-
     private func modelBreakdown(_ report: Report, rows: [InsightRow], indices: [String: Int]) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(model.insightTitle(.models)).captionStyle()
-                Spacer()
-                let unpriced = model.modelMetric == .cost ? report.unpriced : []
-                if !unpriced.isEmpty {
-                    Text(model.counted("Unpriced count", unpriced.count, "{count} unpriced", "{count} 个未计价"))
-                        .font(.caption).foregroundStyle(Color.muted).help(unpriced.joined(separator: "\n"))
-                }
-                MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
-                             selection: model.modelMetric) { model.modelMetric = $0 }
+        let cost = model.modelMetric == .cost
+        let values = cost ? report.costRows : rows
+        let format: UsageFormat = cost ? .cost : .tokens
+        return InsightBlock(model: model, section: .models, summary: format.display(values.reduce(0) { $0 + $1.value })) {
+            let unpriced = model.modelMetric == .cost ? report.unpriced : []
+            if !unpriced.isEmpty {
+                Text(model.counted("Unpriced count", unpriced.count, "{count} unpriced", "{count} 个未计价"))
+                    .font(.caption).foregroundStyle(Color.muted).help(unpriced.joined(separator: "\n"))
             }
-            let cost = model.modelMetric == .cost
-            BreakdownRows(model: model, section: .models, rows: cost ? report.costRows : rows,
-                          format: cost ? .cost : .tokens, indices: indices)
+            MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
+                         selection: model.modelMetric) { model.modelMetric = $0 }
+        } content: {
+            BreakdownRows(model: model, section: .models, rows: values, format: format, indices: indices)
         }
     }
 
     private func agentBreakdown(_ report: Report) -> some View {
-        let metric = model.agentMetric ?? report.defaultAgentMetric
+        let rawMetric = model.agentMetric ?? report.defaultAgentMetric
+        let metric = rawMetric == .messages ? report.defaultAgentMetric : rawMetric
         let rows = report.sourceRows(for: metric)
         let summary = rows.isEmpty ? model.t("No data for this period", "当前周期暂无数据")
             : metric.format.display(rows.reduce(0) { $0 + $1.value }) + " · " + "\(rows.count) " + model.t("agents", "个工具")
-        return VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(model.insightTitle(.agents)).captionStyle().fixedSize().help(summary)
-                Spacer(minLength: 4)
-                MetricSwitch(options: [
-                    (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
-                    (.sessions, model.t("Sessions", "会话")), (.messages, model.t("Messages", "消息")),
-                    (.prompts, model.t("Prompts", "用户消息"))
-                ], selection: metric) { model.agentMetric = $0 }
-            }
+        return InsightBlock(model: model, section: .agents, summary: summary) {
+            MetricSwitch(options: [
+                (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
+                (.sessions, model.t("Sessions", "会话")), (.prompts, model.t("Prompts", "用户消息"))
+            ], selection: metric) { model.agentMetric = $0 }
+        } content: {
             if metric == .prompts, (report.userMessages ?? 0) > 0, rows.isEmpty {
                 Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细")).foregroundStyle(Color.muted)
             } else {
                 BreakdownRows(model: model, section: .agents, rows: rows,
                               format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
             }
+        }
+    }
+}
+
+private struct InsightBlock<Controls: View, Content: View>: View {
+    @ObservedObject var model: AppModel
+    let section: InsightSection
+    let summary: String
+    @ViewBuilder let controls: () -> Controls
+    @ViewBuilder let content: () -> Content
+    @Environment(\.exportingPage) private var exporting
+
+    var body: some View {
+        let pie = model.settings[styleFor: section] == .pie
+        let title = model.insightTitle(section)
+        VStack(alignment: .leading, spacing: 11) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Text(title).captionStyle().help(summary)
+                    Spacer(minLength: 0)
+                    controls()
+                    styleButton(title, pie: pie)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(title).captionStyle().help(summary)
+                        Spacer()
+                        styleButton(title, pie: pie)
+                    }
+                    controls()
+                }
+            }.lineLimit(1).minimumScaleFactor(0.8)
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private func styleButton(_ title: String, pie: Bool) -> some View {
+        if !exporting {
+            let label = pie ? model.t("List", "纯列表") : model.t("Pie chart", "饼状图")
+            Button {
+                model.change { $0[styleFor: section] = pie ? .list : .pie }
+            } label: {
+                Image(systemName: pie ? "list.bullet" : "chart.pie")
+                    .font(.system(size: 11, weight: .semibold))
+            }.buttonStyle(TinyButtonStyle()).foregroundStyle(Color.muted)
+                .help(label).accessibilityLabel(title + " · " + label)
         }
     }
 }
@@ -104,7 +146,7 @@ struct MetricSwitch<Metric: Hashable>: View {
                         .font(.system(size: 10, weight: .bold))
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(active ? accent : Color.muted)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .padding(.horizontal, options.count > 3 ? 4 : 6).padding(.vertical, 2)
                         .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4.5))
                         .contentShape(Rectangle())
                 }
@@ -331,15 +373,10 @@ private struct ModelCache: View {
         let totalPrompt = rows.reduce(Int64(0)) { $0 + $1.promptTokens }
         let overallRate = totalPrompt > 0 ? Double(totalCached) / Double(totalPrompt) : report.totals.cacheHitRate
 
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(model.insightTitle(.cache)).captionStyle()
-                Spacer()
-                if !rows.isEmpty {
-                    Text(compact(totalCached) + " · " + shareText(overallRate) + " " + model.t("hit", "命中"))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
-                }
-            }
+        let summary = rows.isEmpty ? "—" : compact(totalCached) + " · " + shareText(overallRate) + " " + model.t("hit", "命中")
+        InsightBlock(model: model, section: .cache, summary: summary) {
+            Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
+        } content: {
             if rows.isEmpty {
                 let needsRefresh = report.totals.cached > 0 || report.totals.input > 0
                 Text(needsRefresh
@@ -378,23 +415,17 @@ private struct SkillBreakdown: View {
         let activeMetric: SkillMetric = hasBoth ? (model.skillMetric ?? report.defaultSkillMetric) : report.defaultSkillMetric
         let isCount = activeMetric == .calls
         let rows = report.skillRows(for: activeMetric)
-        let total = rows.reduce(0.0) { $0 + Double($1.value) }
-
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(hasBoth ? model.insightTitle(.skills)
-                     : (isCount ? model.t("SKILL CALLS", "技能调用") : model.t("SKILL TOKENS", "技能 TOKENS")))
-                    .captionStyle()
-                Spacer()
-                if hasBoth {
-                    MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
-                                 selection: activeMetric) { model.skillMetric = $0 }
-                } else if isCount && !rows.isEmpty {
-                    Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
-                         model.t("skills", "个技能"))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
-                }
+        let total = rows.reduce(Int64(0)) { $0 + $1.value }
+        let summary = isCount ? model.counted("Call count", Int(total), "{count} calls", "{count} 次调用")
+                              : compact(total) + " Tokens"
+        InsightBlock(model: model, section: .skills, summary: summary) {
+            if hasBoth {
+                MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
+                             selection: activeMetric) { model.skillMetric = $0 }
+            } else {
+                Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
             }
+        } content: {
             BreakdownRows(model: model, section: .skills, rows: rows, format: isCount ? .count : .tokens,
                           detail: { skillTooltip(rows[$0], isCount: isCount) })
         }
@@ -423,18 +454,11 @@ private struct MCPBreakdown: View {
 
     var body: some View {
         let rows = report.mcpRows
-        let total = rows.reduce(0.0) { $0 + Double($1.value) }
-
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text(model.insightTitle(.mcp)).captionStyle()
-                Spacer()
-                if !rows.isEmpty {
-                    Text(total.formatted(.number.precision(.fractionLength(0))) + " · " + "\(rows.count) " +
-                         model.t("servers", "个服务"))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
-                }
-            }
+        let total = rows.reduce(Int64(0)) { $0 + $1.value }
+        let summary = total.formatted() + " · " + "\(rows.count) " + model.t("servers", "个服务")
+        InsightBlock(model: model, section: .mcp, summary: summary) {
+            Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
+        } content: {
             BreakdownRows(model: model, section: .mcp, rows: rows, format: .count, detail: { i in
                 rows[i].name + " · " + model.counted("Call count", Int(rows[i].value), "{count} calls", "{count} 次调用")
             })
