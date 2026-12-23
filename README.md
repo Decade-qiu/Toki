@@ -20,10 +20,10 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="docs/assets/overview-dark.png" width="200" alt="Overview (Dark)" /><br /><sub><b>Overview</b> (Dark)</sub></td>
-    <td align="center"><img src="docs/assets/insights-light.png" width="200" alt="Insights (Light)" /><br /><sub><b>Insights</b> (Light)</sub></td>
-    <td align="center"><img src="docs/assets/proxy-light.png" width="200" alt="Proxy (Light)" /><br /><sub><b>Proxy</b> (Light)</sub></td>
-    <td align="center"><img src="docs/assets/settings-light.png" width="200" alt="Settings (Light)" /><br /><sub><b>Settings</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/overview-dark.png" width="210" alt="Overview (Dark)" /><br /><sub><b>Overview</b> (Dark)</sub></td>
+    <td align="center"><img src="docs/assets/activity-dark.png" width="210" alt="Activity (Dark)" /><br /><sub><b>Activity</b> (Dark)</sub></td>
+    <td align="center"><img src="docs/assets/insights-light.png" width="210" alt="Insights (Light)" /><br /><sub><b>Insights</b> (Light)</sub></td>
+    <td align="center"><img src="docs/assets/proxy-light.png" width="210" alt="Proxy (Light)" /><br /><sub><b>Proxy</b> (Light)</sub></td>
   </tr>
 </table>
 </div>
@@ -33,6 +33,8 @@
 ## What is Toki?
 
 Toki is a local-first, native macOS menu bar app for tracking AI coding agent usage. Review token usage and estimated costs over time by tool and model, check live plan quotas, and see when they reset. You can also manage proxy settings for individual apps.
+
+Use **Overview** (`⌘1`) for totals, live quotas, interactive usage trends, and active proxied apps; **Activity** (`⌘2`) for the daily activity heatmap and coding rhythm; **Insights** (`⌘3`) for tools, models, cache, skills, and MCP; and **Proxy** (`⌘4`) for per-app routing. Open **Settings** with `⌘,`. Pin the panel to keep it above ordinary windows across desktops, or unpin it to return to the menu bar. The three usage views share a date range. Hover a heatmap cell to preview its date and token total below the grid, click to expand daily details, and choose **Daily insights** to inspect that day (press Escape to return to Activity).
 
 ## Why Toki
 
@@ -46,14 +48,14 @@ Toki is a local-first, native macOS menu bar app for tracking AI coding agent us
 
 | Category | Supported Tools / Providers |
 |---|---|
-| **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed, DeepSeek Harness (`dsh`) |
+| **Local Usage Logs** | Claude Code, Claude App / Cowork, oh-my-claudecode, Codex, Cursor, AntiGravity (Hub / IDE / CLI), Gemini CLI, Grok Build, Kimi Code, OpenCode, Amp, GitHub Copilot, OpenClaw, Hermes Agent, Droid, Pi / oh-my-pi, Zed, DeepSeek Harness |
 | **Plan Quotas** | Claude Code (OAuth or local statusline), Codex, Cursor, Grok, AntiGravity (local loopback), Kimi Code, GitHub Copilot, Windsurf (beta), Zed (beta), OpenRouter, Z.ai, Trae (beta), WorkBuddy (beta) |
 
 See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for collection methods and counting semantics.
 
 ## Proxy Management (Optional)
 
-Open **Proxy** (`⌘3`) to add an endpoint and choose an app. Forwarding requires [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge). Usage tracking and quotas work independently. See the [Proxy guide](docs/PROXY.md) for setup and examples.
+Open **Proxy** (`⌘4`) to add an endpoint and choose an app. Forwarding requires [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge). Usage tracking and quotas work independently. See the [Proxy guide](docs/PROXY.md) for setup and examples.
 
 ## Build & Run
 

@@ -4,7 +4,7 @@ Toki can route selected macOS apps through a SOCKS5 or HTTP proxy. You choose wh
 
 ## Set up your first app
 
-Click the Toki menu bar icon and open **Proxy** (`⌘3`). You can also right-click the icon and choose **Proxy Management…**.
+Click the Toki menu bar icon and open **Proxy** (`⌘4`). You can also right-click the icon and choose **Proxy Management…**.
 
 1. **Check the engine.** Open **Proxy → Settings**. If needed, install [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge/releases), approve its network extension in System Settings and click **Check again**. Look for **Verified** next to the CLI. Quit any other ProxyBridge controller before starting forwarding.
 2. **Add a server.** In **Endpoints → Add endpoint**, enter a name, protocol, host and port. Leave **Authentication** off unless the server requires credentials. Click **Test connection**, then **Save**. The first endpoint becomes the default for new apps.
@@ -79,7 +79,7 @@ Toki excludes loopback destinations, UDP and DNS proxying. Apps may also connect
 
 ## Manage a session
 
-- **Manual start.** Start or stop from **Apps** or the menu bar icon’s context menu. Click the menu bar icon again to hide the panel. Hiding the panel or using the back arrow keeps forwarding active. Quitting Toki stops its CLI.
+- **Manual start.** Start or stop from **Apps** or the menu bar icon’s context menu. Click the menu bar icon again to hide the panel. Hiding the panel or switching to another tab keeps forwarding active, and running apps are also summarized at the bottom of **Overview**. Quitting Toki stops its CLI.
 - **Automatic start.** With Toki running, enable **Start proxy when app opens** for an app. Opening it starts a session with **all enabled rules**. **Stop after last followed app exits** controls automatic shutdown. Manually started sessions stay on when apps exit.
 - **Changes.** Editing active routes briefly interrupts forwarding while Toki stops the CLI, waits for rule cleanup and applies the new configuration. Connections can go directly during that gap or while forwarding is off. Check the status after saving.
 
