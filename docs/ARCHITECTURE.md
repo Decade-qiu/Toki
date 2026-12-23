@@ -85,6 +85,16 @@ The four original shortcuts and the menu bar read the v2 snapshot. TokiCore reso
 
 The date menu contains Today, 7 Days, 30 Days, All Time and Custom. Custom dates and rolling windows compare with the preceding equal number of civil days. Today's comparison ends at yesterday's corresponding local time. All Time has no comparison. The activity grid keeps its own span. Hovering anchors a daily preview to the cell without resizing the panel. A click, Space or Return opens Insights for that local day. The Overview tab restores the original range and horizontal grid offset. Overview and Insights each remember their vertical scroll position across tab switches. Static PNGs omit hover and focus states.
 
+#### Coding Rhythm
+
+Insights reads the optional `activity_hours` array in each preset and custom report. Its 168 slots use Sunday-first local weekday order, followed by hour (00–23). The app rotates the rows to the configured first weekday. Older snapshots without the array show a refresh prompt. Existing usage buckets provide tokens and estimated API-equivalent cents. Rhythm skips session records and requires no additional log parsing, history migration or per-session data.
+
+The menu selects totals or averages and optionally filters by agent and model. Unfiltered views reuse the snapshot. A filtered request uses the read-only report helper to return just the 168 slots for both metrics. Agent filters include wrappers. Model filters use the same canonical names as the model breakdown. Filtering preserves date coverage and does not affect other charts.
+
+Partial weeks contribute only their included dates. On a fall-back day both occurrences of the same hour contribute usage and count as one date. A skipped hour contributes no date. Average mode divides each cell total by its covered dates, including zeroes. A date is covered when it has a usage bucket. A partial scan counts only dates with recorded activity in the slot. A filled zero means no recorded use, an outline indicates unavailable history and a dot indicates no occurrence within the range.
+
+Peak identifies the largest single cell. The expanded panel shows dates with positive tokens over covered dates for the displayed slot. Top day compares all seven days of the week, including weekends. Top hour compares 24 hours across all days. Totals rank row and column sums. Averages rank days by the sum of hourly means and hours by the mean across all covered dates. Weekday and weekend shares always use actual range totals. Regularity requires at least two active dates, ranking by active dates, then frequency and selected value. Pointer highlights clear on exit. Keyboard navigation uses the arrow keys. Exports preserve the selected metric, mode, filters and disclosure state without hover or focus.
+
 ### 4. Optional Proxy Module (`proxy/Sources/TokiProxy/`)
 
 The Swift package runs in Toki’s process independently of the Go collector. See the [Proxy guide](PROXY.md) for setup, routing examples and troubleshooting.
