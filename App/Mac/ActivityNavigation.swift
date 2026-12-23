@@ -87,9 +87,23 @@ struct DashboardScrollAnchor: NSViewRepresentable {
 
 /// The hosting app supports macOS 13, before SwiftUI's scrollPosition APIs.
 struct GridInput: NSViewRepresentable {
-    let navigation: ActivityNavigation
-    let span: Int
-    let offset: Int
+    enum Layout {
+        case calendar(ActivityNavigation, span: Int, offset: Int)
+        case rhythm(start: Int)
+    }
+    let layout: Layout
+    var span: Int {
+        if case let .calendar(_, span, _) = layout { return span }
+        return 0
+    }
+    var offset: Int {
+        if case let .calendar(_, _, offset) = layout { return offset }
+        return 0
+    }
+    var initialIndex: Int {
+        if case let .rhythm(start) = layout { return start }
+        return count - 1
+    }
     let count: Int
     var scrollable: Bool { count + offset > 26 * 7 }
     let current: Int?
@@ -119,7 +133,7 @@ struct GridInput: NSViewRepresentable {
         func attachAfterLayout() {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                grid?.navigation.attach(self)
+                if case let .calendar(navigation, _, _) = grid?.layout { navigation.attach(self) }
             }
         }
 
@@ -128,7 +142,7 @@ struct GridInput: NSViewRepresentable {
         override var canBecomeKeyView: Bool { true }
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            if let grid, grid.count > 0 { grid.focus(grid.current ?? grid.count - 1) }
+            if let grid, grid.count > 0 { grid.focus(grid.current ?? grid.initialIndex) }
             return true
         }
         override func resignFirstResponder() -> Bool {
@@ -149,22 +163,36 @@ struct GridInput: NSViewRepresentable {
 
         private func index(for event: NSEvent) -> Int? {
             guard let grid else { return nil }
-            return ActivityGrid.index(at: convert(event.locationInWindow, from: nil),
-                                      offset: grid.offset, count: grid.count)
+            let point = convert(event.locationInWindow, from: nil)
+            if case .rhythm = grid.layout {
+                guard bounds.contains(point), bounds.width > 0, bounds.height > 0 else { return nil }
+                let width = bounds.width / 24, height = bounds.height / 7
+                let x = Int(point.x / width), y = Int(point.y / height)
+                guard (0..<24).contains(x), (0..<7).contains(y),
+                      CGRect(x: CGFloat(x) * width, y: CGFloat(y) * height, width: width, height: height)
+                        .insetBy(dx: 1.2, dy: 1.2).contains(point) else { return nil }
+                return y * 24 + x
+            }
+            return ActivityGrid.index(at: point, offset: grid.offset, count: grid.count)
         }
 
         override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
         override func mouseMoved(with event: NSEvent) { grid?.hover(index(for: event)) }
         override func mouseExited(with event: NSEvent) { grid?.hover(nil) }
         override func mouseDown(with event: NSEvent) {
-            guard let index = index(for: event) else { return }
-            grid?.choose(index)
+            if case .rhythm = grid?.layout { mouseMoved(with: event); return }
+            if let index = index(for: event) { grid?.choose(index) }
+        }
+        override func mouseDragged(with event: NSEvent) {
+            if case .rhythm = grid?.layout { mouseMoved(with: event) }
+            else { super.mouseDragged(with: event) }
         }
 
         private func move(_ change: Int) {
             guard let grid, grid.count > 0 else { return }
-            let index = max(0, min((grid.current ?? grid.count - 1) + change, grid.count - 1))
+            let index = max(0, min((grid.current ?? grid.initialIndex) + change, grid.count - 1))
             grid.focus(index)
+            if case .rhythm = grid.layout { return }
             let slot = index + grid.offset
             scrollToVisible(ActivityGrid.cell(slot: slot).insetBy(dx: -1, dy: -1))
         }
@@ -181,6 +209,16 @@ struct GridInput: NSViewRepresentable {
             guard let grid, event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
                 super.keyDown(with: event)
                 return
+            }
+            if case .rhythm = grid.layout {
+                let index = grid.current ?? grid.initialIndex
+                switch event.keyCode {
+                case 123: if index % 24 > 0 { move(-1) }; return
+                case 124: if index % 24 < 23 { move(1) }; return
+                case 125: if index < 144 { move(24) }; return
+                case 126: if index >= 24 { move(-24) }; return
+                default: break
+                }
             }
             switch event.keyCode {
             case 123: move(-7)

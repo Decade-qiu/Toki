@@ -24,7 +24,11 @@ final class AppModel: ObservableObject {
     var reportTask: Task<Void, Never>?
     var reportCache: [(ReportWindow, Report)] = []
     var bars: [Bucket] = []
-    @Published private(set) var page: Page = .overview
+    @Published private(set) var page: Page = .overview {
+        didSet {
+            if page == .insights && oldValue != page && !rhythmFilter.isEmpty && filteredHours == nil { loadRhythm() }
+        }
+    }
     let activityNavigation = ActivityNavigation()
     @Published var activityRange = 365
 
@@ -38,6 +42,15 @@ final class AppModel: ObservableObject {
     @Published var breakdowns = Set<InsightSection>()
     @Published var drilldowns = Set<String>()
     @Published var trendMetric: AgentMetric = .tokens
+    @Published var rhythmMetric: RhythmMetric = .tokens
+    @Published var rhythmAverage = false
+    @Published var rhythmExpanded = false
+    @Published var rhythmFilter = RhythmFilter() {
+        didSet { if rhythmFilter != oldValue { loadRhythm() } }
+    }
+    @Published var filteredHours: [ActivityHour]?
+    @Published var rhythmFailed = false
+    var rhythmTask: Task<Void, Never>?
     @Published var modelMetric: ModelMetric = .tokens
     @Published var agentMetric: AgentMetric?
     @Published var skillMetric: SkillMetric?
@@ -239,6 +252,10 @@ final class AppModel: ObservableObject {
             breakdowns.removeAll()
             drilldowns.removeAll()
             trendMetric = .tokens
+            rhythmFilter = RhythmFilter()
+            rhythmAverage = false
+            rhythmExpanded = false
+            rhythmMetric = .tokens
             modelMetric = .tokens
             agentMetric = nil
             skillMetric = nil
@@ -319,6 +336,7 @@ final class AppModel: ObservableObject {
         clock?.cancel()
         task?.cancel()
         reportTask?.cancel()
+        rhythmTask?.cancel()
         coordinator.stop()
     }
 

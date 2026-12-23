@@ -20,7 +20,7 @@ extension Dashboard {
             if let window = UsageRange.preset(period).resolve(at: now, calendar: calendar) {
                 periods[period.rawValue] = sampleReport(window, days: days, calendar: calendar, now: now)
             } else {
-                periods[period.rawValue] = sampleReport(days, previous: nil)
+                periods[period.rawValue] = sampleReport(days, previous: nil, calendar: calendar, now: now)
             }
         }
         func meter(_ key: String, _ label: String, _ remaining: Double, _ minutes: Double) -> Meter {
@@ -76,10 +76,10 @@ extension Dashboard {
         }
         let current = slice(window.start, window.end, minutes: window.minutes)
         let previous = window.comparison.map { slice($0.start, $0.end, minutes: 0).reduce(Int64(0)) { $0 + $1.tokens } }
-        return sampleReport(current, previous: previous)
+        return sampleReport(current, previous: previous, calendar: calendar, now: now)
     }
 
-    private static func sampleReport(_ series: [Point], previous: Int64?) -> Report {
+    private static func sampleReport(_ series: [Point], previous: Int64?, calendar: Calendar, now: Date) -> Report {
         let total = series.reduce(Int64(0)) { $0 + $1.tokens }
         let cache = total * 954 / 1000
         let totals = Totals(total: total, cached: cache, cacheCreation: 0, costCents: series.reduce(0) { $0 + ($1.costCents ?? 0) },
@@ -144,6 +144,73 @@ extension Dashboard {
         return Report(totals: totals, deltaTokensPercent: delta,
                                daily: series, userMessages: Int(prompts), byModel: models, bySource: agents,
                                sessions: series.reduce(0) { $0 + ($1.sessions ?? 0) }, messages: Int(messages),
-                               skills: total > 0 ? skills : [], mcpTools: total > 0 ? mcpTools : [])
+                               skills: total > 0 ? skills : [], mcpTools: total > 0 ? mcpTools : [],
+                               activityHours: sampleHours(series, calendar: calendar, now: now))
+    }
+
+    // Only the built-in demo synthesizes hours from daily totals. Never
+    // interpolate a real snapshot that predates the hourly data.
+    private static func sampleHours(_ series: [Point], calendar: Calendar, now: Date) -> [ActivityHour] {
+        var hours = Array(repeating: ActivityHour(), count: 168)
+        var dates = Set<String>()
+        var active = Set<String>()
+        for point in series {
+            let day = LocalDay.date(point.date, in: calendar)
+            guard let start = day ?? (try? Date(point.date, strategy: .iso8601)) else { continue }
+            let end = day.map { min(calendar.date(byAdding: .day, value: 1, to: $0)!, now) }
+                ?? start.addingTimeInterval(3600)
+            var slots: [(Int, Int64)] = []
+            for date in stride(from: start, to: end, by: 3600) {
+                let hour = calendar.component(.hour, from: date)
+                let index = (calendar.component(.weekday, from: date) - 1) * 24 + hour
+                let seed = (calendar.component(.day, from: date) * 7 + hour * 13) % 17
+                let weight = (8...22).contains(hour) ? seed : (seed > 14 ? 1 : 0)
+                slots.append((index, Int64(weight)))
+            }
+            var weight = slots.reduce(Int64(0)) { $0 + $1.1 }
+            var tokens = point.tokens
+            var cents = point.costCents ?? 0
+            for (index, part) in slots {
+                let key = LocalDay(start, calendar: calendar).key + "-" + String(index)
+                let t = weight > 0 ? tokens * part / weight : tokens
+                let c = weight > 0 ? cents * part / weight : cents
+                if dates.insert(key).inserted {
+                    hours[index].days += 1
+                    hours[index].coveredDays += 1
+                }
+                if t > 0 && active.insert(key).inserted { hours[index].activeDays += 1 }
+                hours[index].tokens += t
+                hours[index].costCents += c
+                weight -= part
+                tokens -= t
+                cents -= c
+            }
+        }
+        return hours
+    }
+}
+
+extension Report {
+    /// Synthetic demo only. Allocate each selected share across the sample
+    /// histogram with running remainders to preserve totals.
+    public func sampleRhythm(_ filter: RhythmFilter) -> [ActivityHour]? {
+        guard var cells = activityHours else { return nil }
+        for (name, options) in [(filter.source, bySource), (filter.model, byModel)] where !name.isEmpty {
+            guard let row = options?.first(where: { $0.name == name }) else { return nil }
+            let fraction = Double(row.tokens) / Double(max(1, totals.total))
+            let cost = row.costCents.map { Double($0) / Double(max(1, totals.costCents)) } ?? fraction
+            var tokenSum: Int64 = 0, costSum: Int64 = 0
+            func part(_ n: Int64, _ fraction: Double, _ sum: inout Int64) -> Int64 {
+                let before = (Double(sum) * fraction).rounded()
+                sum += n
+                return Int64((Double(sum) * fraction).rounded() - before)
+            }
+            for i in cells.indices {
+                cells[i].tokens = part(cells[i].tokens, fraction, &tokenSum)
+                cells[i].costCents = part(cells[i].costCents, cost, &costSum)
+                if cells[i].tokens == 0 { cells[i].activeDays = 0 }
+            }
+        }
+        return cells
     }
 }

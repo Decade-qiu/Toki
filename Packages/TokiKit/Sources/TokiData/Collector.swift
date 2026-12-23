@@ -85,6 +85,18 @@ public struct Collector: Sendable {
             args["previousStart"] = format.format(previous.start)
             args["previousEnd"] = format.format(previous.end)
         }
+        return try await query(args, as: Report.self)
+    }
+
+    public func rhythm(_ filter: RhythmFilter, window: ReportWindow?, asOf: Date, zone: String) async throws -> [ActivityHour] {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        var args: [String: Any] = ["end": format.format(window?.end ?? asOf), "zone": zone,
+                                   "rhythm": ["source": filter.source, "model": filter.model]]
+        if let window { args["start"] = format.format(window.start) }
+        return try await query(args, as: [ActivityHour].self)
+    }
+
+    private func query<T: Decodable>(_ args: [String: Any], as type: T.Type) async throws -> T {
         let query = String(decoding: try JSONSerialization.data(withJSONObject: args), as: UTF8.self)
         let pipe = Pipe()
         // Drain stdout concurrently, including reports larger than the pipe buffer.
@@ -94,7 +106,7 @@ public struct Collector: Sendable {
         try? pipe.fileHandleForWriting.close()
         let data = try await reader.value
         try Task.checkCancellation()
-        return try SnapshotFileSource.reportDecoder().decode(Report.self, from: data)
+        return try SnapshotFileSource.reportDecoder().decode(type, from: data)
     }
 
     private func run(_ arguments: [String], output: Pipe?) async throws -> CollectionResult {

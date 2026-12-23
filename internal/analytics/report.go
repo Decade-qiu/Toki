@@ -16,6 +16,7 @@ type RangeQuery struct {
 	PreviousEnd   time.Time
 	Zone          string
 	Minutes       int
+	Rhythm        *RhythmFilter
 }
 
 func Report(events []domain.UsageEvent, query RangeQuery) (PeriodStats, error) {

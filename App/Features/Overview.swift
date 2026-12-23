@@ -63,7 +63,7 @@ private struct Hero: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(model.t("Est. cost", "估算费用")).captionStyle()
+                    Text(model.t("Cost", "费用")).captionStyle().help(model.t("Estimated API cost", "预估 API 费用"))
                     Text(totals.cost).foregroundStyle(accent)
                         .font(.system(size: 18, weight: .bold, design: .monospaced)).minimumScaleFactor(0.65)
                     Text(relativeTime).font(.system(size: 10.5, weight: .semibold))
@@ -250,7 +250,7 @@ private struct ClassicSummary: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(model.t("Est. cost", "估算费用")).captionStyle()
+                    Text(model.t("Cost", "费用")).captionStyle().help(model.t("Estimated API cost", "预估 API 费用"))
                     Text(report.totals.cost).font(.system(size: 20, weight: .bold)).foregroundStyle(accent)
                 }
             }

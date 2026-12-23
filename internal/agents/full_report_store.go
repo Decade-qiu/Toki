@@ -1021,7 +1021,6 @@ func estimateFullReportSessionBytes(session SessionPayload) int {
 	size += len(session.Source) + len(session.Project) + len(session.SessionHash) + len(session.Hostname)
 	size += len(session.FirstMessageAt) + len(session.LastMessageAt)
 	size += estimateStringSliceBytes(session.Skills)
-	size += len(session.UserPromptHours) * 4
 	return size
 }
 

@@ -21,6 +21,8 @@ struct Insights: View {
             let models = r.tokenRows
             let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
+                RhythmSection(model: model, report: r)
+                divider
                 agentBreakdown(r)
                 divider
                 modelBreakdown(r, rows: models, indices: indices)
@@ -84,7 +86,7 @@ private extension AppModel {
     var insightTrackRest: Color { .ink.opacity(isGray ? 0.15 : 0.06) }
 }
 
-private struct MetricSwitch<Metric: Hashable>: View {
+struct MetricSwitch<Metric: Hashable>: View {
     let options: [(Metric, String)]
     let selection: Metric
     let select: (Metric) -> Void

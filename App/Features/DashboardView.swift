@@ -140,7 +140,7 @@ private struct Header: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(copied == nil ? Color.muted : copied == true ? accent : Color.dangerInk)
                     }
-                    .disabled(model.report == nil)
+                    .disabled(model.report == nil || (model.page == .insights && !model.rhythmFilter.isEmpty && model.filteredHours == nil))
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .help(model.t("Copy full page", "复制完整页面") + " (⇧⌘C)")
                     .accessibilityLabel(model.t("Copy full page", "复制完整页面"))

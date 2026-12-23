@@ -41,9 +41,20 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         for _ in 0..<100 where model.report == nil && !model.reportFailed {
             try await Task.sleep(for: .milliseconds(40))
         }
-        guard model.report?.totals.total == 168, model.bars.reduce(0, { $0 + $1.tokens }) == 168 else {
+        guard model.report?.activityHours?.count == 168,
+              model.report?.activityHours?.reduce(0, { $0 + $1.tokens }) == 168,
+              model.report?.totals.total == 168, model.bars.reduce(0, { $0 + $1.tokens }) == 168 else {
             throw Failure.snapshot
         }
+        model.rhythmFilter.source = "codex"
+        for _ in 0..<100 where model.filteredHours == nil && !model.rhythmFailed {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        guard model.filteredHours?.reduce(0, { $0 + $1.tokens }) == 168 else { throw Failure.snapshot }
+        model.rhythmMetric = .cost
+        guard model.filteredHours?.count == 168 else { throw Failure.snapshot }
+        model.rhythmFilter = RhythmFilter()
+        model.rhythmMetric = .tokens
         model.navigate(.overview)
     }
 
@@ -61,7 +72,8 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         // Full Keyboard Access adds other buttons to the tab order.
         if !NSApp.isFullKeyboardAccessEnabled {
             let period = model.range
-            for _ in 0..<3 {
+            var movedInRhythm = false
+            for _ in 0..<5 {
                 window.selectNextKeyView(nil)
                 try await Task.sleep(for: .milliseconds(80))
                 let right = "\u{F703}"
@@ -69,11 +81,19 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                     modifierFlags: [.function, .numericPad], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, characters: right,
                     charactersIgnoringModifiers: right, isARepeat: false, keyCode: 124) else { throw Failure.shortcut }
+                let input = window.firstResponder as? GridInput.Input
+                let before = input?.grid?.current
                 window.sendEvent(event)
                 try await Task.sleep(for: .milliseconds(180))
+                if let input, case .rhythm = input.grid?.layout, let before {
+                    guard input.grid?.current == (before % 24 == 23 ? before : before + 1) else { throw Failure.shortcut }
+                    movedInRhythm = true
+                }
             }
-            guard model.range == period, model.modelMetric == .cost, model.agentMetric == .messages,
+            guard movedInRhythm, model.range == period, model.rhythmMetric == .cost,
+                  model.modelMetric == .cost, model.agentMetric == .messages,
                   model.skillMetric == .calls else { throw Failure.shortcut }
+            model.rhythmMetric = .tokens
             model.modelMetric = .tokens
             model.agentMetric = nil
             model.skillMetric = nil
@@ -241,6 +261,48 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             }
             model.navigate(.insights)
             try await capture("insights" + suffix)
+            try await captureScroll("rhythm" + suffix, y: 0)
+            if dark {
+                func rhythmInput(_ parent: NSView) -> GridInput.Input? {
+                    if let input = parent as? GridInput.Input, case .rhythm = input.grid?.layout { return input }
+                    for view in parent.subviews {
+                        if let found = rhythmInput(view) { return found }
+                    }
+                    return nil
+                }
+                guard let input = rhythmInput(view), let scroll = input.enclosingScrollView else { throw Failure.navigation }
+                let origin = scroll.contentView.bounds.origin
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                let point = input.convert(NSPoint(x: input.bounds.width * 11.5 / 24, y: input.bounds.height / 2), to: nil)
+                func pointer(_ type: NSEvent.EventType) throws -> NSEvent {
+                    guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { throw Failure.navigation }
+                    return event
+                }
+                input.mouseMoved(with: try pointer(.mouseMoved))
+                input.mouseDown(with: try pointer(.leftMouseDown))
+                try await capture("rhythm-hover")
+                input.mouseExited(with: try pointer(.mouseMoved))
+                try await capture("rhythm-exit")
+                guard input.grid?.current == nil else { throw Failure.focus }
+                scroll.contentView.scroll(to: origin)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+            model.rhythmMetric = .cost
+            try await captureScroll("rhythm-cost" + suffix, y: 0)
+            model.rhythmAverage = true
+            model.rhythmExpanded = true
+            model.rhythmFilter.source = "Codex"
+            model.rhythmFilter.model = "GPT-5.3 Codex"
+            guard model.filteredHours?.contains(where: { $0.costCents > 0 }) == true else { throw Failure.snapshot }
+            try await captureScroll("rhythm-patterns" + suffix, y: 0)
+            try export("rhythm-patterns-export" + suffix)
+            model.rhythmFilter = RhythmFilter()
+            model.rhythmExpanded = false
+            model.rhythmAverage = false
+            model.rhythmMetric = .tokens
             try export("insights-default" + suffix)
             model.agentMetric = .prompts
             try export("insights-prompts" + suffix)
@@ -249,8 +311,10 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
             model.drilldowns = ["skill:Review", "mcp:Xcode"]
             try await capture("expanded" + suffix)
             try export("insights-full" + suffix)
+            model.rhythmMetric = .cost
             model.modelMetric = .cost
             try export("insights-cost-expanded" + suffix)
+            model.rhythmMetric = .tokens
             model.modelMetric = .tokens
             model.breakdowns = []
             if dark {
@@ -333,6 +397,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         model.navigate(.insights)
         for metric in AgentMetric.allCases {
             model.agentMetric = metric
+            model.rhythmMetric = metric == .cost ? .cost : .tokens
             model.modelMetric = metric == .cost ? .cost : .tokens
             try export("insights-gray-" + metric.rawValue)
         }

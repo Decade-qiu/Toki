@@ -38,7 +38,6 @@ type SessionPayload struct {
 	ActiveSeconds    int      `json:"activeSeconds"`
 	MessageCount     int      `json:"messageCount"`
 	UserMessageCount int      `json:"userMessageCount"`
-	UserPromptHours  []int    `json:"userPromptHours"`
 }
 
 type AutonomySessionPayload struct {

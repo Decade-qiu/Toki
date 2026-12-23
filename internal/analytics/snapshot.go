@@ -63,27 +63,28 @@ type SourceSummary struct {
 }
 
 type PeriodStats struct {
-	Key                string       `json:"key"`
-	Range              string       `json:"range"`
-	Label              string       `json:"label"`
-	StartsAt           *time.Time   `json:"starts_at,omitempty"`
-	Totals             TokenTotals  `json:"totals"`
-	HasPrevious        bool         `json:"has_previous,omitempty"`
-	PreviousTotals     TokenTotals  `json:"previous_totals,omitempty"`
-	DeltaTokensPercent float64      `json:"delta_tokens_percent,omitempty"`
-	DeltaCostPercent   float64      `json:"delta_cost_percent,omitempty"`
-	EventCount         int          `json:"event_count"`
-	Sessions           int          `json:"sessions"`
-	Messages           int          `json:"messages"`
-	UserMessages       int          `json:"user_messages"`
-	DurationSeconds    int          `json:"duration_seconds,omitempty"`
-	ActiveSeconds      int          `json:"active_seconds,omitempty"`
-	Daily              []DailyPoint `json:"daily"`
-	BySource           []Breakdown  `json:"by_source"`
-	ByModel            []Breakdown  `json:"by_model"`
-	ByProject          []Breakdown  `json:"by_project"`
-	Skills             []SkillItem  `json:"skills"`
-	MCPTools           []CountItem  `json:"mcp_tools"`
+	Key                string         `json:"key"`
+	Range              string         `json:"range"`
+	Label              string         `json:"label"`
+	StartsAt           *time.Time     `json:"starts_at,omitempty"`
+	Totals             TokenTotals    `json:"totals"`
+	HasPrevious        bool           `json:"has_previous,omitempty"`
+	PreviousTotals     TokenTotals    `json:"previous_totals,omitempty"`
+	DeltaTokensPercent float64        `json:"delta_tokens_percent,omitempty"`
+	DeltaCostPercent   float64        `json:"delta_cost_percent,omitempty"`
+	EventCount         int            `json:"event_count"`
+	Sessions           int            `json:"sessions"`
+	Messages           int            `json:"messages"`
+	UserMessages       int            `json:"user_messages"`
+	DurationSeconds    int            `json:"duration_seconds,omitempty"`
+	ActiveSeconds      int            `json:"active_seconds,omitempty"`
+	ActivityHours      []ActivityHour `json:"activity_hours,omitempty"`
+	Daily              []DailyPoint   `json:"daily"`
+	BySource           []Breakdown    `json:"by_source"`
+	ByModel            []Breakdown    `json:"by_model"`
+	ByProject          []Breakdown    `json:"by_project"`
+	Skills             []SkillItem    `json:"skills"`
+	MCPTools           []CountItem    `json:"mcp_tools"`
 }
 
 type TokenTotals struct {
@@ -303,6 +304,10 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 	skills := newSkillSet()
 	daily := newTrendSet()
 	hourly := newTrendSet()
+	var pattern *rhythm
+	if definition.key != heatmapDefinition.key {
+		pattern = newRhythm(RhythmFilter{})
+	}
 
 	for _, event := range events {
 		if !current.contains(event.Timestamp) {
@@ -344,6 +349,9 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 
 		stats.EventCount++
 		tokens := event.TotalTokens()
+		if pattern != nil {
+			pattern.record(&event, loc, tokens)
+		}
 		cost := event.EstimatedCostCents
 		canonical := CanonicalModel(event.Model)
 		modelName := canonical
@@ -380,6 +388,9 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 		stats.DeltaCostPercent = deltaPercent(centsToUSD(stats.Totals.CostCents), centsToUSD(stats.PreviousTotals.CostCents))
 	}
 
+	if pattern != nil {
+		stats.ActivityHours = pattern.finish(current, loc)
+	}
 	stats.ByModel = models.sortedByTokens()
 	stats.ByProject = projects.sortedByTokens()
 	stats.BySource = decomposeSourceBreakdown(joinSourceBreakdown(bucketBySource, sessionBySource))

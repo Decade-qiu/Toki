@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -170,7 +171,13 @@ func TestAggregatedScanCacheSkipsUnusedColumnsAndTracksMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(appended.Buckets, AggregateToBuckets(fullAfterAppend.Entries)) {
-		t.Fatalf("appended aggregated buckets differ from full scan")
+	// AggregateToBuckets iterates a map. Compare these two distinct half-hours
+	// in timestamp order, independent of the cache and map traversal orders.
+	want := AggregateToBuckets(fullAfterAppend.Entries)
+	for _, rows := range [][]BucketPayload{appended.Buckets, want} {
+		sort.Slice(rows, func(i, j int) bool { return rows[i].BucketStart < rows[j].BucketStart })
+	}
+	if !reflect.DeepEqual(appended.Buckets, want) {
+		t.Fatalf("appended aggregated buckets differ from full scan: got %+v, want %+v", appended.Buckets, want)
 	}
 }

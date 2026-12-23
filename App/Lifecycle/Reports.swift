@@ -30,6 +30,7 @@ extension AppModel {
 
     func loadReport() {
         reportTask?.cancel()
+        rhythmTask?.cancel()
         reportCalendar = calendar
         reportFailed = false
         guard let snapshot = dashboard?.snapshot else { report = nil; return }
@@ -84,6 +85,34 @@ extension AppModel {
             bars = charts.trend(for: snapshot, period: .all, calendar: cal)
         }
         report = result
+        loadRhythm()
+    }
+
+    // The grid has its own request. Changing a filter never changes other
+    // reports, comparisons or the Overview date selection.
+    func loadRhythm() {
+        rhythmTask?.cancel()
+        filteredHours = nil
+        rhythmFailed = false
+        let filter = rhythmFilter
+        guard page == .insights, !filter.isEmpty, let report, let snapshot = dashboard?.snapshot else { return }
+        if sample {
+            filteredHours = report.sampleRhythm(filter)
+            rhythmFailed = filteredHours == nil
+            return
+        }
+        let range = window
+        let zone = calendar.timeZone.identifier
+        rhythmTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(90))
+                let hours = try await Collector.bundled.rhythm(filter, window: range, asOf: snapshot.generatedAt, zone: zone)
+                guard !Task.isCancelled else { return }
+                self?.filteredHours = hours
+            } catch {
+                if !Task.isCancelled { self?.rhythmFailed = true }
+            }
+        }
     }
 
     var historyStart: Date? {

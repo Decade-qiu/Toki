@@ -1,6 +1,12 @@
 import SwiftUI
 import TokiCore
 
+func activityColors(accent: Color, green: Bool) -> [Color] {
+    [.ink.opacity(0.085), green ? Color(red: 0.18, green: 0.54, blue: 0.33).opacity(0.38) : accent.opacity(0.23),
+     green ? Color(red: 0.15, green: 0.59, blue: 0.32).opacity(0.7) : accent.opacity(0.46),
+     green ? Color(red: 0.14, green: 0.63, blue: 0.37) : accent.opacity(0.72), accent]
+}
+
 struct Activity: View {
     @ObservedObject var model: AppModel
     let snapshot: Snapshot
@@ -12,10 +18,7 @@ struct Activity: View {
         let span = model.activityRange
         let series = model.charts.activity(for: snapshot, span: span, calendar: model.calendar)
         let title = ranges.first(where: { $0.0 == span })?.1 ?? String(span)
-        let green = model.theme == .default
-        let colors: [Color] = [.ink.opacity(0.085), green ? Color(red: 0.18, green: 0.54, blue: 0.33).opacity(0.38) : accent.opacity(0.23),
-            green ? Color(red: 0.15, green: 0.59, blue: 0.32).opacity(0.7) : accent.opacity(0.46),
-            green ? Color(red: 0.14, green: 0.63, blue: 0.37) : accent.opacity(0.72), accent]
+        let colors = activityColors(accent: accent, green: model.theme == .default)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(model.t("DAILY ACTIVITY", "每日活动")).captionStyle()
@@ -80,7 +83,7 @@ private struct ActivityWeeks: View {
             .frame(width: width, height: step * 7 + 14)
             .overlay {
                 if !exporting {
-                    GridInput(navigation: model.activityNavigation, span: span, offset: offset, count: points.count,
+                    GridInput(layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
                               current: focused, label: focused.flatMap {
                                   points.indices.contains($0) ? detail($0).summary : nil
                               } ?? label,

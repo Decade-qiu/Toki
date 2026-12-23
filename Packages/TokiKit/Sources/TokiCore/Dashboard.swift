@@ -26,6 +26,7 @@ public struct Report: Decodable, Sendable {
     public var messages: Int?
     public var skills: [Skill]?
     public var mcpTools: [CallCount]?
+    public var activityHours: [ActivityHour]?
 }
 
 public struct SkillModel: Decodable, Sendable, Equatable {

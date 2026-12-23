@@ -881,12 +881,16 @@ func ExtractSessions(events []SessionEvent, source string) []SessionPayload {
 		durationSeconds := int(last.Timestamp.Sub(first.Timestamp).Seconds())
 		var skills []string
 
-		var activeSeconds int
+		var activeSeconds, userMessageCount int
 		var turnStart, turnEnd *time.Time
 		waitingForFirstResponse := false
 
 		for _, ev := range evts {
+			skills = mergeSkills(skills, ev.Skills)
 			if ev.Role == "user" {
+				if !ev.Synthetic {
+					userMessageCount++
+				}
 				if turnStart != nil && turnEnd != nil && turnEnd.After(*turnStart) {
 					activeSeconds += int(turnEnd.Sub(*turnStart).Seconds())
 				}
@@ -907,16 +911,6 @@ func ExtractSessions(events []SessionEvent, source string) []SessionPayload {
 			activeSeconds += int(turnEnd.Sub(*turnStart).Seconds())
 		}
 
-		promptHours := make([]int, 24)
-		userMessageCount := 0
-		for _, ev := range evts {
-			skills = mergeSkills(skills, ev.Skills)
-			if ev.Role == "user" && !ev.Synthetic {
-				userMessageCount++
-				promptHours[ev.Timestamp.UTC().Hour()]++
-			}
-		}
-
 		hash := sha256.Sum256([]byte(key.sessionID))
 		sessionHash := hex.EncodeToString(hash[:])[:16]
 
@@ -932,7 +926,6 @@ func ExtractSessions(events []SessionEvent, source string) []SessionPayload {
 			ActiveSeconds:    activeSeconds,
 			MessageCount:     len(evts),
 			UserMessageCount: userMessageCount,
-			UserPromptHours:  promptHours,
 		})
 	}
 	return sessions

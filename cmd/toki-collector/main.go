@@ -129,6 +129,13 @@ func report(input string) int {
 	if err != nil {
 		return failed
 	}
+	if query.Rhythm != nil {
+		hours, err := analytics.FilteredRhythm(events, query)
+		if err != nil || json.NewEncoder(os.Stdout).Encode(hours) != nil {
+			return failed
+		}
+		return success
+	}
 	result, err := analytics.Report(events, query)
 	if err != nil || json.NewEncoder(os.Stdout).Encode(result) != nil {
 		return failed
