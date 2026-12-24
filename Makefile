@@ -6,7 +6,13 @@ NATIVE_PRODUCTS = bin/TokiDerived/Build/Products
 PREVIEW_CONTENTS = $(CURDIR)/$(NATIVE_PRODUCTS)/Debug/Toki Preview.app/Contents
 DEBUG_BUILD = $(NATIVE_BUILD) -configuration Debug -destination 'platform=macOS,arch=$(shell uname -m)'
 SIGN_IDENTITY ?= -
-.PHONY: build app native-app run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt
+# Apple swift-format bundled with the Xcode toolchain; CI pins the same Xcode
+# (see .github/workflows/ci.yml) so formatter output stays identical.
+SWIFT_FORMAT ?= xcrun swift-format
+SWIFT_SOURCES = App Tests \
+	Packages/TokiKit/Package.swift Packages/TokiKit/Sources Packages/TokiKit/Tests \
+	Packages/TokiProxy/Package.swift Packages/TokiProxy/Sources Packages/TokiProxy/Tests Packages/TokiProxy/IntegrationTests
+.PHONY: build app native-app run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt go-fmt swift-fmt swift-lint lint
 
 build:
 	$(NATIVE_BUILD) -configuration Release -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" build
@@ -45,5 +51,17 @@ smoke test-native native-smoke:
 	TOKI_SAMPLE=1 TOKI_RENDER_DIR="$(CURDIR)/bin/native-preview" "$(PREVIEW_CONTENTS)/MacOS/Toki Preview" --smoke
 	bash scripts/check_collector.sh "$(PREVIEW_CONTENTS)/Helpers/TokiCollector" "$(PREVIEW_CONTENTS)/MacOS/Toki Preview"
 
-fmt:
+fmt: go-fmt swift-fmt
+
+go-fmt:
 	gofmt -w $$(find cmd internal -name '*.go')
+
+swift-fmt:
+	$(SWIFT_FORMAT) format --in-place --recursive --parallel --configuration .swift-format $(SWIFT_SOURCES)
+
+# --strict turns every formatting/rule warning into a failing exit status.
+swift-lint:
+	$(SWIFT_FORMAT) lint --strict --recursive --parallel --configuration .swift-format $(SWIFT_SOURCES)
+
+lint: swift-lint
+	@unformatted="$$(gofmt -l cmd internal)"; if [ -n "$$unformatted" ]; then echo "Unformatted Go files:"; echo "$$unformatted"; exit 1; fi
