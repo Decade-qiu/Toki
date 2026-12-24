@@ -11,7 +11,7 @@ All local usage parsers are compiled directly into `internal/agents` and run ins
 | **Cursor** | Official Usage CSV, Workspace state, and Hooks logs | Supported when Workspace / Hook data is available | Supported |
 | **AntiGravity (Hub / IDE / CLI)** | Local `conversations/*.db` (deduplicated across sessions) and CLI logs | Counted per conversation DB with branched messages deduplicated | Supported |
 | **Gemini CLI** | Local session logs | Supported | Supported |
-| **Grok Build** | Local session and usage logs | Supported | Supported |
+| **Grok Build** | Local agent-host `session.sqlite` stores and daemon usage logs | Supported | Supported |
 | **Kimi Code** | Local session logs | Supported | Supported |
 | **OpenCode** | Local SQLite database and JSON session records | Supported | Supported |
 | **Amp** | Local session logs | Supported | Supported |
