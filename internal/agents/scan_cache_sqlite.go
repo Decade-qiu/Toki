@@ -344,7 +344,7 @@ func scanCacheSQLiteStatusAt(path string) (bool, bool) {
 	if err != nil {
 		return false, false
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var version string
 	if err := db.QueryRow(`SELECT value FROM scan_cache_meta WHERE key = ?`, scanCacheVersionKey).Scan(&version); err != nil {

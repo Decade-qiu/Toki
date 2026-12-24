@@ -255,7 +255,7 @@ func (s *scanCacheStore) allFilesMatchMetadata(source string, stated []statedSca
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	matched := 0
 	for rows.Next() {
@@ -387,7 +387,7 @@ func (s *scanCacheStore) streamCachedSource(
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var path string
@@ -593,7 +593,7 @@ func (s *scanCacheStore) deleteMissing(source string, seen map[string]bool) (boo
 	if err != nil {
 		return false, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var missing []string
 	for rows.Next() {

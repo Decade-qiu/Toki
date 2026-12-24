@@ -71,8 +71,9 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         try await Task.sleep(for: .milliseconds(200))
         view.layoutSubtreeIfNeeded()
         guard model.page == .activity, model.activityRange == 180 else { throw Failure.shortcut(line: #line) }
-        // Full Keyboard Access adds other buttons to the tab order.
-        if !NSApp.isFullKeyboardAccessEnabled {
+        // Full Keyboard Access adds other buttons to the tab order, and macOS 15 SwiftUI
+        // keeps selectNextKeyView focus on SwiftUI.KeyViewProxy instead of GridInput.Input.
+        if #available(macOS 26, *), !NSApp.isFullKeyboardAccessEnabled {
             let period = model.range
             var movedInRhythm = false
             func advanceFocus() async throws -> Bool {

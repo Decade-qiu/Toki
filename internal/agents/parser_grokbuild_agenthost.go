@@ -170,7 +170,7 @@ func parseGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string) (*
 	if err != nil {
 		return &ParseResult{}, nil
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	blobs, err := readGrokBuildAgentHostBlobs(db)
 	if err != nil {
@@ -281,7 +281,7 @@ func parseGrokBuildAgentHostLog(daemonRoot, logPath string) (*ParseResult, error
 	if err != nil {
 		return &ParseResult{}, nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var entries []TokenEntry
 	emitEntry := func(entry TokenEntry) {
@@ -397,7 +397,7 @@ func loadGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string) (*g
 	if err != nil {
 		return info, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	blobs, err := readGrokBuildAgentHostBlobs(db)
 	if err != nil {
@@ -443,7 +443,7 @@ func grokBuildAgentHostRequestedModel(daemonRoot, sessionID string) string {
 	if err != nil {
 		return ""
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var raw any
 	err = db.QueryRow(`SELECT value FROM cursorDiskKV WHERE key = ?`, "agentHostDaemon:requestedModel:"+sessionID).Scan(&raw)
@@ -482,7 +482,7 @@ func readGrokBuildAgentHostBlobs(db *sql.DB) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	blobs := map[string][]byte{}
 	for rows.Next() {
 		var key string
@@ -500,7 +500,7 @@ func grokBuildAgentHostListCount(db *sql.DB, prefix string) int {
 	if err != nil {
 		return 0
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	count := 0
 	for rows.Next() {
 		count++

@@ -89,7 +89,7 @@ func parseHermesAgentDB(dbPath string) (*ParseResult, error) {
 	if err != nil {
 		return &ParseResult{}, nil
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	entries, err := readHermesAgentUsage(db)
 	if err != nil {
@@ -131,7 +131,7 @@ func readHermesAgentUsageWithEmit(db *sql.DB, emit func(TokenEntry) error) error
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var sessionID, model, project string
@@ -222,7 +222,7 @@ func readHermesAgentSessionsWithEmit(db *sql.DB, emit func(SessionEvent) error) 
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var sessionID, project, role string

@@ -260,7 +260,7 @@ func (o *OpenRouter) doGET(ctx context.Context, endpoint, key string, customHead
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:

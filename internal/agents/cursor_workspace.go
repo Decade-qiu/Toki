@@ -275,7 +275,7 @@ func parseCursorGlobalDiskKVWithVisitors(dbPath string, visitEntry func(TokenEnt
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var tableName string
 	if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name='cursorDiskKV'`).Scan(&tableName); err != nil {

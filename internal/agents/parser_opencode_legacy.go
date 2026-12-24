@@ -54,7 +54,7 @@ func parseOpenCodeLegacyDB(db *sql.DB, defaultSource string, sessionOverrides ma
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	var events []SessionEvent
@@ -290,7 +290,7 @@ func openCodeColumnExists(db *sql.DB, table, column string) bool {
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var cid int
 		var name, dtype string

@@ -410,7 +410,7 @@ func grokDoGET(ctx context.Context, client *http.Client, endpoint, accessToken s
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:

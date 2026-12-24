@@ -107,7 +107,7 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	conv := &hubConversation{}
 	// Older databases can lack parent_references or step_type.
 	_ = db.QueryRow("SELECT EXISTS(SELECT 1 FROM parent_references)").Scan(&conv.branch)
@@ -118,7 +118,7 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 			return nil, err
 		}
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	session := source + ":" + filepath.Base(path)
 	missing := make(map[string]bool)
 	for rows.Next() {

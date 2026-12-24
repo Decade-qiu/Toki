@@ -322,7 +322,7 @@ func jsonlCompleteLineEnd(path string, size int64) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var last [1]byte
 	n, err := f.ReadAt(last[:], size-1)
 	return err == nil && n == 1 && last[0] == '\n'

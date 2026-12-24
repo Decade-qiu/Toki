@@ -218,7 +218,7 @@ func readChromiumLocalStorageValue(srcDir, origin, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Chromium Local Storage keys: "_<origin>" + 0x00 + 0x01 + <key>
 	composed := append([]byte("_"+origin), 0x00, 0x01)
@@ -481,7 +481,7 @@ func readFilePrefix(path string, n int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	buf := make([]byte, int(n))
 	read, err := io.ReadFull(f, buf)

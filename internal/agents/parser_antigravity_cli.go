@@ -71,7 +71,7 @@ func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	row := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='gen_metadata'")
 	var tableName string
@@ -83,7 +83,7 @@ func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 

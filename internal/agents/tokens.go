@@ -695,10 +695,10 @@ func dedupeTokenEntriesByKey(entries []TokenEntry) []TokenEntry {
 // the same key and dedupeTokenEntriesByKey folds it away.
 func contentDedupKey(source string, ts time.Time, model string, in, out, cached, reasoning int64, extra ...string) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s|%d|%s|%d|%d|%d|%d", source, ts.UTC().UnixNano(), model, in, out, cached, reasoning)
+	_, _ = fmt.Fprintf(h, "%s|%d|%s|%d|%d|%d|%d", source, ts.UTC().UnixNano(), model, in, out, cached, reasoning)
 	for _, x := range extra {
-		h.Write([]byte{'|'})
-		h.Write([]byte(x))
+		_, _ = h.Write([]byte{'|'})
+		_, _ = h.Write([]byte(x))
 	}
 	return source + ":" + hex.EncodeToString(h.Sum(nil)[:16])
 }
@@ -714,9 +714,9 @@ func codexLikeTokenDedupKey(source, model string, in, out, cached, cacheCreate, 
 		source = "codex"
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s-token|%s|%d|%d|%d|%d|%d", source, model, in, out, cached, cacheCreate, reasoning)
+	_, _ = fmt.Fprintf(h, "%s-token|%s|%d|%d|%d|%d|%d", source, model, in, out, cached, cacheCreate, reasoning)
 	for _, total := range totals {
-		fmt.Fprintf(h, "|%d", total)
+		_, _ = fmt.Fprintf(h, "|%d", total)
 	}
 	return source + ":" + hex.EncodeToString(h.Sum(nil)[:16])
 }
@@ -727,9 +727,9 @@ func codexLikeTokenDedupKey(source, model string, in, out, cached, cacheCreate, 
 // available to disambiguate otherwise-identical turns.
 func codexReplayFingerprint(in, out, cached, cacheCreate, reasoning int64, totals ...int64) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "codex-replay|%d|%d|%d|%d|%d", in, out, cached, cacheCreate, reasoning)
+	_, _ = fmt.Fprintf(h, "codex-replay|%d|%d|%d|%d|%d", in, out, cached, cacheCreate, reasoning)
 	for _, total := range totals {
-		fmt.Fprintf(h, "|%d", total)
+		_, _ = fmt.Fprintf(h, "|%d", total)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }

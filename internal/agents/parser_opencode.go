@@ -140,7 +140,7 @@ func readOpenCodeDB(dbPath, defaultSource string, sessionOverrides map[string]bo
 		return nil, nil, err
 	}
 	db.SetMaxOpenConns(1)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	entries, events, currentErr := parseOpenCodeCurrentDB(db, defaultSource, sessionOverrides)
 	if currentErr == nil && (len(entries) > 0 || len(events) > 0) {
 		return entries, events, nil
@@ -217,7 +217,7 @@ func parseOpenCodeCurrentDB(db *sql.DB, defaultSource string, sessionOverrides m
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	var events []SessionEvent
@@ -372,7 +372,7 @@ func parseOpenCodeCurrentPartTokens(db *sql.DB, messageRows *openCodeCurrentMess
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	sessionProjects := make(map[string]string)
@@ -492,7 +492,7 @@ func parseOpenCodeCurrentSkillParts(db *sql.DB, messageRows *openCodeCurrentMess
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	sessionProjects := make(map[string]string)
@@ -602,7 +602,7 @@ func parseOpenCodeCurrentSessionAggregates(db *sql.DB, detailTokenSessions, sess
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	var events []SessionEvent
@@ -662,7 +662,7 @@ func parseOpenCodeSessionEventsOnly(db *sql.DB, sessionHasEvents map[string]bool
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var events []SessionEvent
 	sessionProjects := make(map[string]string)

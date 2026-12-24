@@ -141,7 +141,7 @@ func openCodeMessagePrimaryKey(db *sql.DB) openCodeMessagePrimaryKeyColumns {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	columnsByPKOrder := map[int]string{}
 	for rows.Next() {

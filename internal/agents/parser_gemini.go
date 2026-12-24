@@ -195,7 +195,7 @@ func parseGeminiCLIFileWithEmit(path, project string, addEntry func(TokenEntry) 
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	dec := json.NewDecoder(f)
 	dec.UseNumber()

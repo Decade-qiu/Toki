@@ -94,7 +94,7 @@ func copilotProjectFromWorkspaceYAML(eventsPath string) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var cwd, repo string
 	sc := bufio.NewScanner(f)

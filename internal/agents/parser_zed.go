@@ -145,7 +145,7 @@ func zedTableHasColumn(db *sql.DB, table, column string) bool {
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var cid, notnull, pk int
 		var name, dtype string
@@ -162,7 +162,7 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB, stateDir string) (
 	if err != nil {
 		return &ParseResult{}, fmt.Errorf("zed: open threads db: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Load sidebar_threads metadata (worktree → project mapping) keyed by
 	// session_id (which equals threads.id).
@@ -189,7 +189,7 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB, stateDir string) (
 	if err != nil {
 		return &ParseResult{}, fmt.Errorf("zed: query threads: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	decoder, err := zstd.NewReader(nil)
 	if err != nil {

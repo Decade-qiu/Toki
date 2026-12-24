@@ -54,7 +54,7 @@ func forEachJSONLLineUntilFromContext(ctx context.Context, path string, offset i
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	if offset > 0 {
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
@@ -144,7 +144,7 @@ func readBoundedLine(br *bufio.Reader, maxBytes int64) ([]byte, bool, error) {
 
 func findJsonlFiles(dir string) []string {
 	var results []string
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}

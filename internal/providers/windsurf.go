@@ -314,7 +314,7 @@ func (w *Windsurf) postGetUserStatus(ctx context.Context, endpoint string, paylo
 	if err != nil {
 		return nil, 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, resp.StatusCode, fmt.Errorf("windsurf returned HTTP %d", resp.StatusCode)
 	}

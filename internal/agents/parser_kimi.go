@@ -346,7 +346,7 @@ func readKimiWireLinesContext(ctx context.Context, wirePath string, handle func(
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	reader := bufio.NewReader(f)
 	for {
 		if err := checkContext(ctx); err != nil {

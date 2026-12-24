@@ -30,7 +30,7 @@ const (
 func main() {
 	code := run(os.Args[1:])
 	if code != success {
-		fmt.Fprintln(os.Stderr, map[int]string{failed: "collection failed", partial: "partial snapshot", busy: "writer busy", incompatible: "unsupported or damaged data", backupFailed: "could not back up history"}[code])
+		_, _ = fmt.Fprintln(os.Stderr, map[int]string{failed: "collection failed", partial: "partial snapshot", busy: "writer busy", incompatible: "unsupported or damaged data", backupFailed: "could not back up history"}[code])
 	}
 	os.Exit(code)
 }

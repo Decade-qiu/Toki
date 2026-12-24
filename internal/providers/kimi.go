@@ -256,7 +256,7 @@ func refreshKimiCodeCredentials(parentCtx context.Context, path string, creds *k
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if err != nil {
 		return nil, err
@@ -331,7 +331,7 @@ func fetchKimiCodeUsagesHTTPWithClient(ctx context.Context, client *http.Client,
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
