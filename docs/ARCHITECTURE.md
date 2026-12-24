@@ -134,7 +134,6 @@ Toki stores its data files under `~/Library/Application Support/Decade/` by defa
 ├── collector/
 │   ├── scan-cache.db               # Incremental file-parse cache (SQLite)
 │   ├── zed-usage.db                # Anchored first-observed Zed request timestamps
-│   ├── cursor-cache/               # Cursor CSV parse cache
 │   ├── antigravity-gm-cache.json   # Local AntiGravity cache
 │   └── canonical-hostname          # Stable host identifier
 ├── cursor-credentials.json         # Optional local Cursor credentials

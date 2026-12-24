@@ -2,7 +2,7 @@
 
 ## Core Principles
 
-Toki is strictly **local-first** and **zero-telemetry**. The collector contacts provider APIs for subscription quotas and Cursor's official Usage CSV. The optional Proxy manager also contacts user-configured proxy servers as described below. Toki does not upload collected usage history, prompts, assistant replies, tool payloads or cross-agent analytics.
+Toki is strictly **local-first** and **zero-telemetry**. The collector contacts provider APIs for subscription quotas. The optional Proxy manager also contacts user-configured proxy servers as described below. Toki does not upload collected usage history, prompts, assistant replies, tool payloads or cross-agent analytics.
 
 Every public provider HTTP client is enforced by `internal/security.AllowlistTransport`:
 
@@ -29,7 +29,7 @@ For security, PAC (Proxy Auto-Config) script evaluation is intentionally disable
 |---|---|---|---|
 | **Claude Code** | `api.anthropic.com` | Fetch OAuth subscription quota (falls back to local statusline snapshot) | Claude OAuth Token |
 | **Codex** | `chatgpt.com` | Fetch subscription plan quota | Codex OAuth Token, Account ID |
-| **Cursor** | `cursor.com`, `www.cursor.com` | Fetch subscription quota and official Usage CSV | Cursor Session Token |
+| **Cursor** | `cursor.com`, `www.cursor.com` | Fetch subscription quota | Cursor Session Token |
 | **Grok** | `cli-chat-proxy.grok.com` | Fetch monthly quota and plan tier | Grok Session Token |
 | **Kimi Code** | `api.kimi.com` | Fetch plan quota | Kimi OAuth Access Token |
 | **Kimi Code** | `auth.kimi.com` | Refresh expired OAuth token | Kimi OAuth Refresh Token |
@@ -43,7 +43,7 @@ For security, PAC (Proxy Auto-Config) script evaluation is intentionally disable
 | **WorkBuddy** | `copilot.tencent.com`, `www.codebuddy.cn`, `www.workbuddy.cn`, `www.codebuddy.ai` | Fetch resource package / credit quota | WorkBuddy / CodeBuddy Bearer Token or Cookie |
 
 - **User-supplied provider credentials** (API keys, tokens, cookies, custom auth headers, region, loopback overrides) are stored in `~/Library/Application Support/Decade/provider-credentials.json` (`0600`), excluded from `pre-native-v1` backups, and never written to `snapshot-cache.json` or `quota-cache.json`.
-- **Local usage parsing** (other than Cursor's official Usage CSV) reads local files only. Cursor credentials are read exclusively from Toki's own credential files, Cursor Desktop's local `state.vscdb`, or Cursor Agent's official `~/.config/cursor/auth.json`—never from third-party analytics tools.
+- **Local usage parsing** reads local files only. Cursor quota credentials are read exclusively from Toki's own credential files, Cursor Desktop's local `state.vscdb`, or Cursor Agent's official `~/.config/cursor/auth.json`—never from third-party analytics tools.
 
 ## Optional Per-App Proxy Management
 

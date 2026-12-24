@@ -8,7 +8,7 @@ All local usage parsers are compiled directly into `internal/agents` and run ins
 |---|---|---|---|
 | **Claude Code / Claude App / Cowork / oh-my-claudecode** | Local session logs and JSONL records | Supported | Supported |
 | **Codex** | Local rollout / session logs (including `.jsonl.zst` archives) | Supported | Supported |
-| **Cursor** | Official Usage CSV, Workspace state, and Hooks logs | Supported when Workspace / Hook data is available | Supported |
+| **Cursor** | Workspace state and Hooks logs | Supported when Workspace / Hook data is available | Supported |
 | **AntiGravity (Hub / IDE / CLI)** | Local `conversations/*.db` (deduplicated across sessions) and CLI logs | Counted per conversation DB with branched messages deduplicated | Supported |
 | **Gemini CLI** | Local session logs | Supported | Supported |
 | **Grok Build** | Local agent-host `session.sqlite` stores and daemon usage logs | Supported | Supported |
@@ -43,7 +43,7 @@ Toki monitors live or cached subscription tier, usage/remaining percentage, and 
 
 ## Counting & Aggregation Semantics
 
-- **Cumulative Local History**: Normalized events are merged into monthly JSON shards (`usage/YYYY-MM.json`) by deterministic `event_id` using per-column maximums. Even when upstream rolling windows expire (such as Cursor's official Usage CSV), previously collected history is preserved.
+- **Cumulative Local History**: Normalized events are merged into monthly JSON shards (`usage/YYYY-MM.json`) by deterministic `event_id` using per-column maximums. Previously collected history is preserved even after upstream logs rotate out.
 - **Dynamic Cost Calculation**: Estimated cost is computed dynamically from normalized token columns (uncached input, output, cache read, cache creation, reasoning) against the built-in pricing catalog (`internal/pricing`) on read, so pricing updates immediately apply to historical views. Optional overrides can be supplied via `pricing-overrides.json` in the data directory or `DECADE_PRICING_OVERRIDES`.
 - **Zed Timestamp Anchoring**: Because Zed threads do not store per-message timestamps, first-observed timestamps for each `request_token_usage` entry are anchored in `collector/zed-usage.db` so resuming an older thread never shifts prior requests into a new bucket.
 - **AntiGravity Hub Deduplication**: Reads user prompts and model replies from the local SQLite `steps` table, counting each independent conversation database once. Original session messages take precedence so branched/forked copies are never double-counted, and individual tool steps are not miscounted as separate sessions.
