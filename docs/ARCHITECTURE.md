@@ -95,7 +95,7 @@ Partial weeks contribute only their included dates. On a fall-back day both occu
 
 Peak identifies the largest single cell. The usage-patterns card below the heatmap is always visible: its top row shows the hovered or clicked weekday/hour slot with its token or cost value (defaulting to `Peak · …` when idle), followed by active dates over covered dates for that slot, weekday/weekend shares, top day/hour, and most regular slot. Clicking a cell pins that slot in the card until clicked again, while only hovered cells draw a border outline. Top day compares all seven days of the week, including weekends. Top hour compares 24 hours across all days. Totals rank row and column sums. Averages rank days by the sum of hourly means and hours by the mean across all covered dates. Weekday and weekend shares always use actual range totals. Regularity requires at least two active dates, ranking by active dates, then frequency and selected value. Pointer highlights clear on exit. Keyboard navigation uses the arrow keys. Exports preserve the selected metric, mode and filters without hover or focus.
 
-### 4. Optional Proxy Module (`proxy/Sources/TokiProxy/`)
+### 4. Optional Proxy Module (`Packages/TokiProxy/Sources/TokiProxy/`)
 
 The Swift package runs in Toki’s process independently of the Go collector. See the [Proxy guide](PROXY.md) for setup, routing examples and troubleshooting.
 
@@ -107,9 +107,9 @@ The Swift package runs in Toki’s process independently of the Go collector. Se
 
 #### ProxyBridge compatibility
 
-The offline compatibility fixture [MultipleApps.pbprofile](../proxy/Fixtures/MultipleApps.pbprofile) was checked with the [macOS 4.3.0 CLI profile loader](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/ProxyBridge/CLIProfile.swift) and [extension matcher](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/extension/AppProxyProvider.swift). It exercises two proxy types and three bundle IDs. The CLI expects semicolons between target IPs and accepts commas between ports. The editor accepts commas for both. DNS and hostname forwarding remain disabled. A successful parse does not imply that an installed extension is authorized.
+The offline compatibility fixture [MultipleApps.pbprofile](../Packages/TokiProxy/Fixtures/MultipleApps.pbprofile) was checked with the [macOS 4.3.0 CLI profile loader](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/ProxyBridge/CLIProfile.swift) and [extension matcher](https://github.com/InterceptSuite/ProxyBridge/blob/v4.3.0_Macos/MacOS/ProxyBridge/extension/AppProxyProvider.swift). It exercises two proxy types and three bundle IDs. The CLI expects semicolons between target IPs and accepts commas between ports. The editor accepts commas for both. DNS and hostname forwarding remain disabled. A successful parse does not imply that an installed extension is authorized.
 
-Run `make native-test` for the configuration, loopback probe and simulated engine tests. Run `make smoke` to render the 372 × 580 point panel across all eight themes in both appearances, the four main tabs in English and Chinese and additional localized samples in `bin/native-preview`. Neither command needs a live ProxyBridge session. The [opt-in integration test](../proxy/IntegrationTests/README.md) exercises the installed extension with signed test apps and local SOCKS5 and HTTP gateways. It verifies application and helper matching, bypass rules, reconfiguration and cleanup.
+Run `make native-test` for the configuration, loopback probe and simulated engine tests. Run `make smoke` to render the 372 × 580 point panel across all eight themes in both appearances, the four main tabs in English and Chinese and additional localized samples in `bin/native-preview`. Neither command needs a live ProxyBridge session. The [opt-in integration test](../Packages/TokiProxy/IntegrationTests/README.md) exercises the installed extension with signed test apps and local SOCKS5 and HTTP gateways. It verifies application and helper matching, bypass rules, reconfiguration and cleanup.
 
 #### Checking an installed application
 
@@ -143,7 +143,7 @@ Toki stores its data files under `~/Library/Application Support/Decade/` by defa
 ├── snapshot-cache.json             # Atomic v2 pre-aggregated dashboard snapshot
 ├── proxy.json                      # Optional endpoints, Keychain references, apps and rules
 ├── settings.json                   # Legacy/shared collector settings
-└── logs/                           # Optional diagnostics logs
+└── logs/collector.log              # Sanitized collector failure diagnostics (0600, rotated)
 ```
 
 ### Storage Guarantees
@@ -151,4 +151,4 @@ Toki stores its data files under `~/Library/Application Support/Decade/` by defa
 - **Atomic Writes**: Monthly shards, quota caches, and snapshots are written to a sibling temporary file, `fsync`'d, and atomically renamed into place.
 - **Cumulative Merge**: Each `usage/YYYY-MM.json` event carries a deterministic `event_id`—buckets keyed by `(hostname, source, model, project, bucket_start)` and sessions by `(hostname, source, session_hash)`. Repeated scans merge per-column maximums while preserving older events whose source logs have rotated out.
 - **Destructive Rebuild**: Running `make rebuild` (`TokiCollector rebuild`) regenerates the current host's shards strictly from logs currently present on disk while preserving events imported from other hostnames (`hostname`).
-- **No Raw Content**: Prompts, responses, tool arguments, and provider credentials are never stored in usage shards, `quota-cache.json`, or `snapshot-cache.json`.
+- **No Raw Content**: Prompts, responses, tool arguments, and provider credentials are never stored in usage shards, `quota-cache.json`, `snapshot-cache.json`, or `logs/collector.log`.

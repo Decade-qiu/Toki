@@ -113,4 +113,4 @@ Toki keeps the latest 80 events across all apps and event types in memory. Filte
 
 Toki saves app assignments, rules and endpoint settings in `~/Library/Application Support/Decade/proxy.json` or under `DECADE_DATA_DIR` when set. A fresh installation starts empty. If no configuration file exists and an older version saved a Gemini follow preference, Toki imports the previous SOCKS5 endpoint at `127.0.0.1:7890` and TCP 443 rule once. It preserves both enabled and explicitly disabled follow preferences.
 
-For implementation details, see the [architecture overview](ARCHITECTURE.md#proxybridge-compatibility). For a reproducible local routing test, see the [ProxyBridge integration test](../proxy/IntegrationTests/README.md).
+For implementation details, see the [architecture overview](ARCHITECTURE.md#proxybridge-compatibility). For a reproducible local routing test, see the [ProxyBridge integration test](../Packages/TokiProxy/IntegrationTests/README.md).
