@@ -22,7 +22,7 @@ extension AgentMetric {
         }
     }
 
-    fileprivate func value(in bucket: Bucket) -> Int64 {
+    func value(in bucket: Bucket) -> Int64 {
         switch self {
         case .tokens: bucket.tokens
         case .messages: bucket.messages
@@ -54,8 +54,7 @@ struct Trend: View {
     var body: some View {
         let total = metric.total(in: report)
         let bars = model.bars
-        let values = bars.map { metric.value(in: $0) }
-        let peak = values.indices.max { values[$0] < values[$1] }
+        let display = model.charts.trendDisplay(bars: bars, metric: metric, range: model.range, language: model.language)
         let focused = hover.flatMap { bars.indices.contains($0) ? $0 : nil }
         VStack(spacing: 9) {
             HStack(spacing: 6) {
@@ -83,43 +82,44 @@ struct Trend: View {
                     .font(.system(size: 11.5, weight: .bold)).foregroundStyle(Color.muted)
                     .help(metric.format.display(total, exact: true))
                 Spacer(minLength: 0)
-                if let index = focused ?? peak, focused != nil || values[index] > 0 {
+                if let index = focused ?? display.peak, focused != nil || display.values[index] > 0 {
                     Text((focused == nil ? model.t("Peak · ", "峰值 · ") : "") +
-                         stamp(bars[index]) + " · " + metric.format.display(values[index]))
+                         display.stamps[index] + " · " + metric.format.display(display.values[index]))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(focused == nil ? Color.muted : accent)
                 }
             }.lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
-            if metric == .prompts, total > 0, (peak.map { values[$0] } ?? 0) == 0 {
+            if metric == .prompts, total > 0, (display.peak.map { display.values[$0] } ?? 0) == 0 {
                 Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细"))
                     .foregroundStyle(Color.muted).frame(height: 102)
             } else {
-                plot(bars, values: values, peak: peak, focused: focused)
+                plot(display, focused: focused)
             }
         }
         .onChange(of: metric) { _ in hover = nil }
         .onChange(of: model.range) { _ in hover = nil }
     }
 
-    private func plot(_ bars: [Bucket], values: [Int64], peak: Int?, focused: Int?) -> some View {
-        GeometryReader { proxy in
-            let stride = proxy.size.width / CGFloat(max(1, bars.count))
-            let top = CGFloat(max(1, peak.map { values[$0] } ?? 0))
+    private func plot(_ display: ChartCache.TrendDisplay, focused: Int?) -> some View {
+        let count = display.values.count
+        return GeometryReader { proxy in
+            let stride = proxy.size.width / CGFloat(max(1, count))
+            let top = display.top
             ZStack(alignment: .topLeading) {
                 ForEach(1..<5, id: \.self) { row in
                     Color.line.frame(height: 1).offset(y: 13.6 * CGFloat(row))
                 }
-                ForEach(bars.indices, id: \.self) { index in
-                    let item = bars[index]
-                    let height = values[index] > 0 ? max(1, 68 * CGFloat(values[index]) / top) : 0
+                ForEach(display.values.indices, id: \.self) { index in
+                    let value = display.values[index]
+                    let height = value > 0 ? max(1, 68 * CGFloat(value) / top) : 0
                     let x = (CGFloat(index) + 0.5) * stride
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(accent.opacity(focused == nil || index == hover ? 1 : 0.5))
                         .frame(width: min(24, stride * 0.71), height: height + 4)
                         .frame(height: height, alignment: .top).clipped()
                         .position(x: x, y: 68 - height / 2)
-                        .accessibilityLabel(stamp(item) + " · " + metric.format.display(values[index], exact: true))
-                    if let label = label(item, index, bars.count) {
+                        .accessibilityLabel(display.accessibilityLabels[index])
+                    if let label = display.labels[index] {
                         Text(label).font(.system(size: 9.8, weight: .bold)).foregroundStyle(Color.muted)
                             .fixedSize().multilineTextAlignment(.center)
                             .frame(height: 26, alignment: .top)
@@ -145,40 +145,6 @@ struct Trend: View {
         case .prompts: model.t("PROMPT TREND", "用户消息趋势")
         case .sessions: model.t("SESSION TREND", "会话趋势")
         case .cost: model.t("COST TREND", "费用趋势")
-        }
-    }
-
-    private func stamp(_ item: Bucket) -> String {
-        let date = item.date
-        let d = Calendar.current.dateComponents([.year, .month, .day, .hour], from: date)
-        let key = String(format: "%04d-%02d-%02d", d.year ?? 0, d.month ?? 0, d.day ?? 0)
-        switch item.unit {
-        case .hour: return key + String(format: " %02d:%02d", d.hour ?? 0, Calendar.current.component(.minute, from: date))
-        case .year: return String(key.prefix(4))
-        case .month: return String(key.prefix(7))
-        default: return key
-        }
-    }
-
-    private func label(_ item: Bucket, _ index: Int, _ count: Int) -> String? {
-        let date = item.date
-        let cal = Calendar.current
-        let day = cal.component(.day, from: date)
-        let locale = Locale(identifier: model.language)
-        let month = date.formatted(.dateTime.month(.abbreviated).locale(locale))
-        switch model.range {
-        case _ where item.unit == .hour:
-            return index % max(1, (count+5)/6) == 0 ? String(format: "%02d:%02d", cal.component(.hour, from: date), cal.component(.minute, from: date)) : nil
-        case .preset(.week): return date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
-        case .preset(.month):
-            guard index % 6 == 0 || index == count - 1 else { return nil }
-            return index == 0 || index == count - 1 || day == 1 ? "\(month)\n\(day)" : "\(day)"
-        default:
-            let gap = max(1, Int(ceil(Double(count) / 6)))
-            guard index == count - 1 || (index % gap == 0 && count - 1 - index >= gap) else { return nil }
-            if item.unit == .year { return stamp(item) }
-            if item.unit == .month { return count > 12 ? "\(month)\n\(cal.component(.year, from: date))" : month }
-            return "\(month)\n\(day)"
         }
     }
 }

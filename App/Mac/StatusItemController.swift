@@ -11,6 +11,7 @@ final class StatusItemController: NSObject {
     private let iconImage: NSImage?
     private var alertIcons: [QuotaSeverity: NSImage] = [:]
     private(set) var panel: PanelController?
+    private var deferredRefreshTask: Task<Void, Never>?
 
     init(model: AppModel) {
         self.model = model
@@ -84,6 +85,8 @@ final class StatusItemController: NSObject {
 
     private func toggle() {
         if panel?.isVisible == true {
+            deferredRefreshTask?.cancel()
+            deferredRefreshTask = nil
             panel?.hide()
         } else {
             show()
@@ -114,10 +117,23 @@ final class StatusItemController: NSObject {
 
     @objc func show() {
         panel?.show()
-        if model.live { model.refreshIfStale() }
-        else if !model.loading && !model.sample { model.reload() }
+        deferredRefreshTask?.cancel()
+        deferredRefreshTask = nil
+        if model.live {
+            if model.dashboard == nil {
+                model.refreshIfStale()
+            } else {
+                deferredRefreshTask = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                    guard let self, self.panel?.isVisible == true else { return }
+                    self.model.refreshIfStale()
+                }
+            }
+        } else if !model.loading && !model.sample { model.reload() }
     }
     func shutdown() {
+        deferredRefreshTask?.cancel()
+        deferredRefreshTask = nil
         shortcut.clear()
         panel?.shutdown()
     }

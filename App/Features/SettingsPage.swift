@@ -571,8 +571,11 @@ private extension SettingsPage {
                 toggle(t("Launch at login", "登录时启动"), isOn: Binding(
                     get: { model.loginStatus == .enabled }, set: { model.setLogin($0) }))
                     .onAppear { model.updateLoginStatus() }
+                    .onChange(of: model.isPanelVisible) { visible in
+                        if visible { model.updateLoginStatus() }
+                    }
                     .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
-                        model.updateLoginStatus()
+                        if model.isPanelVisible { model.updateLoginStatus() }
                     }
                 if model.loginStatus == .requiresApproval {
                     Button(t("Approve in System Settings", "前往系统设置允许启动")) {

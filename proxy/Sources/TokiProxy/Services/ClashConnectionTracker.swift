@@ -12,6 +12,8 @@ struct ClashConnectionTracker {
     }
 
     static let defaultMaxSeenCapacity = 2000
+    private static let isoFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let isoStandard = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
 
     let maxSeenCapacity: Int
     private(set) var hasBaseline = false
@@ -19,6 +21,8 @@ struct ClashConnectionTracker {
     private var recentIDs = Set<String>()
     private var recentOrder = [String]()
     private var recentHead = 0
+    private var cachedCandidatesKey: ([ProxyApplication], [Endpoint])?
+    private var cachedCandidates = [AppRuleCandidate]()
 
     init(maxSeenCapacity: Int = defaultMaxSeenCapacity) {
         self.maxSeenCapacity = max(1, maxSeenCapacity)
@@ -30,6 +34,8 @@ struct ClashConnectionTracker {
         recentIDs.removeAll()
         recentOrder.removeAll()
         recentHead = 0
+        cachedCandidatesKey = nil
+        cachedCandidates.removeAll()
     }
 
     var trackedRecentCount: Int { recentIDs.count }
@@ -62,7 +68,7 @@ struct ClashConnectionTracker {
             return []
         }
 
-        let candidates = buildCandidates(from: config)
+        let candidates = resolvedCandidates(from: config)
         var matched = [MatchedConnection]()
 
         for conn in connections {
@@ -113,6 +119,18 @@ struct ClashConnectionTracker {
             let portRanges: [ClosedRange<UInt16>]
             let hosts: String
         }
+    }
+
+    private mutating func resolvedCandidates(from config: ProxyConfiguration) -> [AppRuleCandidate] {
+        if let (apps, endpoints) = cachedCandidatesKey,
+           apps == config.applications,
+           endpoints == config.endpoints {
+            return cachedCandidates
+        }
+        let built = buildCandidates(from: config)
+        cachedCandidatesKey = (config.applications, config.endpoints)
+        cachedCandidates = built
+        return built
     }
 
     private func buildCandidates(from config: ProxyConfiguration) -> [AppRuleCandidate] {
@@ -255,11 +273,7 @@ struct ClashConnectionTracker {
 
     private func parseISO8601(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
+        if let date = try? Self.isoFractional.parse(raw) { return date }
+        return try? Self.isoStandard.parse(raw)
     }
 }

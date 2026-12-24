@@ -124,6 +124,7 @@ struct GridInput: NSViewRepresentable {
     let count: Int
     var scrollable: Bool { count + offset > ActivityNavigation.visibleWeeks * 7 }
     let current: Int?
+    let hovered: Int?
     let label: String
     let hover: (Int?) -> Void
     let focus: (Int?) -> Void
@@ -131,8 +132,12 @@ struct GridInput: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Input { Input() }
     func updateNSView(_ view: Input, context: Context) {
-        let needsLayout = view.grid.map { $0.span != span || $0.scrollable != scrollable } ?? false
+        let previous = view.grid
+        let needsLayout = previous.map { $0.span != span || $0.scrollable != scrollable } ?? false
         view.grid = self
+        if previous?.hovered != hovered || previous?.span != span || previous?.count != count {
+            view.syncHover(hovered)
+        }
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.slider)
         view.setAccessibilityLabel(label)
@@ -170,6 +175,11 @@ struct GridInput: NSViewRepresentable {
         }
 
         private var tracking: NSTrackingArea?
+        private var lastHoverIndex: Int?
+
+        func syncHover(_ value: Int?) {
+            lastHoverIndex = value
+        }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -196,8 +206,17 @@ struct GridInput: NSViewRepresentable {
         }
 
         override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-        override func mouseMoved(with event: NSEvent) { grid?.hover(index(for: event)) }
-        override func mouseExited(with event: NSEvent) { grid?.hover(nil) }
+        override func mouseMoved(with event: NSEvent) {
+            let next = index(for: event)
+            guard next != lastHoverIndex else { return }
+            lastHoverIndex = next
+            grid?.hover(next)
+        }
+        override func mouseExited(with event: NSEvent) {
+            guard lastHoverIndex != nil else { return }
+            lastHoverIndex = nil
+            grid?.hover(nil)
+        }
         override func mouseDown(with event: NSEvent) {
             grid?.focus(nil)
             if let index = index(for: event) { grid?.choose(index) }

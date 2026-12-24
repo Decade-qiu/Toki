@@ -109,8 +109,8 @@ extension Panel {
     }
 
     @ViewBuilder func appIcon(_ app: ProxyApplication) -> some View {
-        if FileManager.default.fileExists(atPath: app.path) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+        if let image = AppIconCache.icon(forPath: app.path) {
+            Image(nsImage: image)
                 .resizable().frame(width: 34, height: 34)
         } else {
             Text(String(app.name.prefix(1)).uppercased()).font(.system(size: 17, weight: .semibold, design: .rounded))

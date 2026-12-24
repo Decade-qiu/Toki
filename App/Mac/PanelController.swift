@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TokiProxy
 
 private final class OverviewPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -86,6 +87,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         let host = NSHostingView(rootView: DashboardView(model: model))
         host.sizingOptions = []
+        host.wantsLayer = true
+        host.layer?.cornerRadius = 17
+        host.layer?.cornerCurve = .continuous
+        host.layer?.masksToBounds = true
         window.contentView = host
         window.initialFirstResponder = host
         window.delegate = self
@@ -98,6 +103,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         let window = panel ?? makePanel()
         panel = window
         position()
+        model.setPanelVisible(true)
         if model.page == .proxy && model.live { model.proxy.resume() }
         window.orderFrontRegardless()
         // A nonactivating panel can present before AppKit negotiates key
@@ -182,6 +188,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         monitor = nil
         model.proxy.hide()
         panel?.orderOut(nil)
+        model.setPanelVisible(false)
         // Keep the laid-out panel available across ordinary closes.
         if underPressure { releaseHiddenPanel() }
     }
@@ -210,6 +217,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel?.close()
         panel = nil
         model.charts.clear()
+        AppIconCache.clear()
     }
 
     func windowDidResignKey(_ notification: Notification) {

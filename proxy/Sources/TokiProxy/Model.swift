@@ -65,6 +65,7 @@ struct ProxyRuntime {
     private var clashTracker = ClashConnectionTracker()
     private var clashPollTask: Task<Void, Never>?
     private var clashPollGeneration = UUID()
+    private var cachedClashSecret: (id: UUID, value: String)?
 
     var activeClashPollInterval: Duration {
         panelVisible ? runtime.clashPollVisibleInterval : runtime.clashPollHiddenInterval
@@ -87,6 +88,7 @@ struct ProxyRuntime {
         guard !simulated, !loaded else { return }
         do {
             config = try store.load()
+            cachedClashSecret = nil
             loaded = true
             storageFailed = false
             issue = nil
@@ -108,17 +110,52 @@ struct ProxyRuntime {
     }
 
     private func recordConnection(_ connection: ForwardedConnection, at time: Date) {
-        let id = connection.appID
-        session.record(at: time, appID: id)
-        let count = id.flatMap { session.counts[$0] } ?? session.count
-        let node = connection.endpointID.flatMap { config.endpoint($0)?.name }
-        appendEvent(Notice(time: time, content: .connection(connection, number: count, endpointName: node),
-                           kind: .connection, appID: id))
+        recordConnections([(connection, time)])
+    }
+
+    private func recordConnections(_ batch: [(ForwardedConnection, Date)]) {
+        guard !batch.isEmpty else { return }
+        var nextSession = session
+        var created = [Notice]()
+        let keepNew = min(batch.count, Self.eventLimit)
+        let startIndex = batch.count - keepNew
+        created.reserveCapacity(keepNew)
+        let endpointNames = Dictionary(uniqueKeysWithValues: config.endpoints.map { ($0.id, $0.name) })
+        for (idx, (connection, time)) in batch.enumerated() {
+            let id = connection.appID
+            nextSession.record(at: time, appID: id)
+            if idx >= startIndex {
+                let count = id.flatMap { nextSession.counts[$0] } ?? nextSession.count
+                let node = connection.endpointID.flatMap { endpointNames[$0] }
+                created.append(Notice(
+                    time: time,
+                    content: .connection(connection, number: count, endpointName: node),
+                    kind: .connection,
+                    appID: id
+                ))
+            }
+        }
+        session = nextSession
+        created.reverse()
+        let keepExisting = max(0, Self.eventLimit - created.count)
+        if keepExisting > 0 && !events.isEmpty {
+            created.append(contentsOf: events.prefix(keepExisting))
+        }
+        events = created
     }
 
     func save(_ updated: ProxyConfiguration, secret: (UUID, String)? = nil, syncClash: Bool = true) throws {
         guard loaded, !simulated, !phase.busy else { throw ProxyIssue.invalid }
         try store.save(updated, replacing: config, newSecret: secret)
+        if let id = updated.clash?.secretCredentialID {
+            if let secret, secret.0 == id {
+                cachedClashSecret = (id, secret.1)
+            } else if cachedClashSecret?.id != id {
+                cachedClashSecret = nil
+            }
+        } else {
+            cachedClashSecret = nil
+        }
         let old = config
         config = updated
         if let activityApp, !updated.applications.contains(where: { $0.id == activityApp }) { self.activityApp = nil }
@@ -201,8 +238,8 @@ struct ProxyRuntime {
 
                 if let fetched {
                     let matches = self.clashTracker.ingest(fetched, config: self.config, now: Date())
-                    for hit in matches {
-                        self.recordConnection(hit.connection, at: hit.time)
+                    if !matches.isEmpty {
+                        self.recordConnections(matches.map { ($0.connection, $0.time) })
                     }
                 }
 
@@ -262,7 +299,12 @@ struct ProxyRuntime {
 
     func readClashSecret() -> String? {
         guard !simulated, let id = config.clash?.secretCredentialID else { return nil }
-        return try? store.credentials.read(id)
+        if let cached = cachedClashSecret, cached.id == id {
+            return cached.value
+        }
+        guard let value = try? store.credentials.read(id) else { return nil }
+        cachedClashSecret = (id, value)
+        return value
     }
 
     func syncClashIfConfigured(validProxyNames: Set<String>? = nil) -> ClashSyncOutcome? {
@@ -376,14 +418,36 @@ struct ProxyRuntime {
                 phase = .enabling
                 let proc = runtime.makeSession()
                 child = proc
-                try proc.start(profile: scope, data: data, cli: cli) { [weak self] in self?.receive($0) }
-                    exit: { [weak self] in self?.finished($0) }
+                try proc.start(profile: scope, data: data, cli: cli, onBatch: { [weak self] in self?.receiveBatch($0) },
+                               exit: { [weak self] in self?.finished($0) })
             } catch {
                 guard token == current else { return }
                 if child?.running == false { child = nil }
                 fail(error as? ProxyIssue ?? .bridge)
             }
         }
+    }
+
+    private func receiveBatch(_ batch: [BridgeEvent]) {
+        guard !batch.isEmpty else { return }
+        var pendingForwarded = [(ForwardedConnection, Date)]()
+        func flushForwarded() {
+            guard !pendingForwarded.isEmpty else { return }
+            if phase == .running {
+                recordConnections(pendingForwarded)
+            }
+            pendingForwarded.removeAll(keepingCapacity: true)
+        }
+        for event in batch {
+            if case .forwarded(let connection) = event {
+                guard phase == .running else { continue }
+                pendingForwarded.append((connection, Date()))
+            } else {
+                flushForwarded()
+                receive(event)
+            }
+        }
+        flushForwarded()
     }
 
     private func receive(_ event: BridgeEvent) {

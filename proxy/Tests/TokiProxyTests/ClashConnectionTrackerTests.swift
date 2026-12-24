@@ -375,4 +375,79 @@ final class ClashConnectionTrackerTests: XCTestCase {
 
         model.stop()
     }
+
+    func testISO8601ParsingAndCandidateCacheInvalidation() {
+        var (config, _, _) = makeConfig(chromeEnabled: true, ports: "443")
+        var tracker = ClashConnectionTracker()
+        _ = tracker.ingest([], config: config)
+
+        let fallback = Date(timeIntervalSince1970: 100)
+        let samples: [(String, String, TimeInterval)] = [
+            ("t1", "2026-12-24T15:10:01.123456+08:00", 1_798_096_201.123),
+            ("t2", "2026-12-24T15:10:02+08:00", 1_798_096_202),
+            ("t3", "2026-12-24T07:10:03.500Z", 1_798_096_203.5),
+            ("t4", "2026-12-24T07:10:04Z", 1_798_096_204)
+        ]
+        let conns = samples.map { makeConn(id: $0.0, start: $0.1) }
+        let hits = tracker.ingest(conns, config: config, now: fallback)
+        XCTAssertEqual(hits.count, samples.count)
+        for (hit, sample) in zip(hits, samples) {
+            XCTAssertNotEqual(hit.time, fallback, "Timestamp \(sample.1) should parse instead of falling back")
+            XCTAssertEqual(hit.time.timeIntervalSince1970, sample.2, accuracy: 0.01)
+        }
+
+        // Port 8443 initially rejected by cached candidates
+        XCTAssertTrue(tracker.ingest([makeConn(id: "p1", port: "8443")], config: config).isEmpty)
+
+        // Updating rule ports must invalidate cached candidates
+        config.applications[0].rules[0].ports = "443,8443"
+        let afterUpdate = tracker.ingest([makeConn(id: "p2", port: "8443")], config: config)
+        XCTAssertEqual(afterUpdate.count, 1)
+    }
+
+    final class CountingCredentials: Credentials {
+        var values = [UUID: String]()
+        var readCount = 0
+        func read(_ id: UUID) throws -> String {
+            readCount += 1
+            guard let v = values[id] else { throw ProxyIssue.password }
+            return v
+        }
+        func add(_ password: String, id: UUID) throws { values[id] = password }
+        func delete(_ id: UUID) { values.removeValue(forKey: id) }
+    }
+
+    @MainActor
+    func testClashSecretCachingAndInvalidationOnSave() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let creds = CountingCredentials()
+        let firstID = UUID()
+        try creds.add("secret-1", id: firstID)
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), credentials: creds)
+        var (config, _, _) = makeConfig()
+        config.clash?.secretCredentialID = firstID
+        try store.save(config)
+
+        let model = Model(store: store)
+        model.load()
+        XCTAssertEqual(model.readClashSecret(), "secret-1")
+        XCTAssertEqual(model.readClashSecret(), "secret-1")
+        XCTAssertEqual(model.readClashSecret(), "secret-1")
+        XCTAssertEqual(creds.readCount, 1, "Repeated reads should reuse cached secret")
+
+        // Saving a rotated secret updates the cache without requiring an extra Keychain read
+        let secondID = UUID()
+        var updated = model.config
+        updated.clash?.secretCredentialID = secondID
+        try model.save(updated, secret: (secondID, "secret-2"), syncClash: false)
+        XCTAssertEqual(model.readClashSecret(), "secret-2")
+        XCTAssertEqual(creds.readCount, 1)
+
+        // Clearing secretCredentialID clears the cached value
+        var cleared = model.config
+        cleared.clash?.secretCredentialID = nil
+        try model.save(cleared, syncClash: false)
+        XCTAssertNil(model.readClashSecret())
+    }
 }

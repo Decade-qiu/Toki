@@ -53,23 +53,9 @@ private struct ActivityWeeks: View {
     let language: String
     let exporting: Bool
     @Environment(\.tokiAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
     @State private var hover: Int?
     @State private var focused: Int?
-
-    private var peakIndex: Int? {
-        var best: Int?
-        for i in points.indices {
-            let day = points[i]
-            let active = day.tokens > 0 || (series.details[day.date]?.sessions ?? 0) > 0
-            guard active else { continue }
-            if let current = best {
-                if day.tokens >= points[current].tokens { best = i }
-            } else {
-                best = i
-            }
-        }
-        return best
-    }
 
     private func detail(_ index: Int) -> ActivityDetail {
         let day = points[index]
@@ -93,7 +79,7 @@ private struct ActivityWeeks: View {
         let selected = exporting ? nil : model.selectedDay?.date(in: model.calendar).flatMap { date in
             points.firstIndex { $0.date == date }
         }
-        let peakDay = peakIndex
+        let peakDay = series.peakIndex
         let activeHover = hover.flatMap { points.indices.contains($0) ? $0 : nil }
         let activeFocused = focused.flatMap { points.indices.contains($0) ? $0 : nil }
         let cursor = exporting ? nil : activeHover ?? activeFocused ?? selected
@@ -101,19 +87,49 @@ private struct ActivityWeeks: View {
         let expanded = !exporting && selected != nil
         let step = ActivityGrid.step
         let width = max(step, CGFloat(columns) * step - 3)
-        let grid = calendar(offset: offset, columns: columns, step: step, hover: activeHover)
-            .frame(width: width, height: step * 7 + 14)
-            .overlay {
-                if !exporting {
-                    GridInput(layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
-                              current: activeFocused, label: activeFocused.map { detail($0).summary } ?? label,
-                              hover: { focused = nil; hover = $0 }, focus: { if $0 != nil { hover = nil }; focused = $0 }) { index in
-                        guard points.indices.contains(index) else { return }
-                        let day = LocalDay(points[index].date, calendar: model.calendar)
-                        model.selectedDay = model.selectedDay == day ? nil : day
-                    }
+        let grid = ActivityHeatmapCanvas(
+            seriesID: series.id,
+            series: series,
+            offset: offset,
+            columns: columns,
+            step: step,
+            start: 0,
+            colors: colors,
+            calendar: model.calendar,
+            language: language,
+            scheme: scheme
+        )
+        .equatable()
+        .frame(width: width, height: step * 7 + 14)
+        .overlay(alignment: .topLeading) {
+            if !exporting, let activeHover {
+                let rect = ActivityGrid.cell(slot: activeHover + offset, step: step)
+                RoundedRectangle(cornerRadius: 3)
+                    .stroke(Color.ink.opacity(0.85), lineWidth: 1.5)
+                    .frame(width: rect.width + 2, height: rect.height + 2)
+                    .offset(x: rect.minX - 1, y: rect.minY - 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if !exporting {
+                GridInput(layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
+                          current: activeFocused, hovered: activeHover,
+                          label: activeFocused.map { detail($0).summary } ?? label,
+                          hover: { next in
+                              if focused != nil { focused = nil }
+                              if hover != next { hover = next }
+                          },
+                          focus: { next in
+                              if next != nil && hover != nil { hover = nil }
+                              if focused != next { focused = next }
+                          }) { index in
+                    guard points.indices.contains(index) else { return }
+                    let day = LocalDay(points[index].date, calendar: model.calendar)
+                    model.selectedDay = model.selectedDay == day ? nil : day
                 }
             }
+        }
         Text(label)
             .foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.78)
             .font(.system(size: 10.5, weight: .medium)).padding(.bottom, 8)
@@ -123,9 +139,21 @@ private struct ActivityWeeks: View {
                 let split = (columns + 1) / 2
                 let exportStep = min(step, 343 / CGFloat(split))
                 ForEach([0, split], id: \.self) { start in
-                    calendar(offset: offset, columns: min(split, columns - start), step: exportStep, start: start, hover: nil)
-                        .frame(width: CGFloat(split) * exportStep - 3, height: exportStep * 7 + 14)
-                        .padding(.bottom, 5)
+                    ActivityHeatmapCanvas(
+                        seriesID: series.id,
+                        series: series,
+                        offset: offset,
+                        columns: min(split, columns - start),
+                        step: exportStep,
+                        start: start,
+                        colors: colors,
+                        calendar: model.calendar,
+                        language: language,
+                        scheme: scheme
+                    )
+                    .equatable()
+                    .frame(width: CGFloat(split) * exportStep - 3, height: exportStep * 7 + 14)
+                    .padding(.bottom, 5)
                 }
             } else if columns <= ActivityNavigation.visibleWeeks {
                 grid
@@ -185,18 +213,44 @@ private struct ActivityWeeks: View {
                 .padding(.top, 8)
         }
     }
+}
 
-    private func calendar(offset: Int, columns: Int, step: CGFloat, start: Int = 0, hover: Int?) -> some View {
+private struct ActivityHeatmapCanvas: View, Equatable {
+    let seriesID: UUID
+    let series: ChartCache.ActivityData
+    let offset: Int
+    let columns: Int
+    let step: CGFloat
+    let start: Int
+    let colors: [Color]
+    let calendar: Calendar
+    let language: String
+    let scheme: ColorScheme
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.seriesID == rhs.seriesID &&
+        lhs.offset == rhs.offset &&
+        lhs.columns == rhs.columns &&
+        lhs.step == rhs.step &&
+        lhs.start == rhs.start &&
+        lhs.colors == rhs.colors &&
+        lhs.calendar == rhs.calendar &&
+        lhs.language == rhs.language &&
+        lhs.scheme == rhs.scheme
+    }
+
+    var body: some View {
         let side = step - 3
-        let months = model.calendar
+        let points = series.points
+        let peak = series.peak
         let locale = Locale(identifier: language)
-        return Canvas { context, size in
+        Canvas { context, size in
             var lastMonth = -1
             var right: CGFloat = -1
             for col in 0..<columns {
                 let first = max(0, (start + col) * 7 - offset)
                 let date = points[first].date
-                let number = months.component(.month, from: date)
+                let number = calendar.component(.month, from: date)
                 defer { lastMonth = number }
                 guard number != lastMonth else { continue }
                 let month = date.formatted(.dateTime.month(.abbreviated).locale(locale))
@@ -218,12 +272,8 @@ private struct ActivityWeeks: View {
                 } else {
                     context.fill(shape, with: .color(colors[level]))
                     if level == 0 && (series.details[day.date]?.sessions ?? 0) > 0 {
-                        context.fill(Path(ellipseIn: rect.insetBy(dx: side/3, dy: side/3)), with: .color(colors[3]))
+                        context.fill(Path(ellipseIn: rect.insetBy(dx: side / 3, dy: side / 3)), with: .color(colors[3]))
                     }
-                }
-                if !exporting, hover == i {
-                    context.stroke(Path(roundedRect: rect.insetBy(dx: -1, dy: -1), cornerRadius: 3),
-                                   with: .color(.ink.opacity(0.85)), lineWidth: 1.5)
                 }
             }
         }.contentShape(Rectangle())

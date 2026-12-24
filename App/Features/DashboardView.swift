@@ -21,10 +21,11 @@ struct DashboardView: View {
                 glassEnabled: model.glassBackground,
                 transparencyPercent: model.glassTransparencyPercent,
                 cornerRadius: 17,
+                active: model.isPanelVisible,
                 exporting: exporting
             )
         }
-        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .modifier(ExportRoundedClip(exporting: exporting, cornerRadius: 17))
         .environment(\.exportingPage, exporting)
         .environment(\.tokiAccent, palette.accent)
         .tint(palette.accent)
@@ -115,6 +116,19 @@ struct DashboardView: View {
             Text(title).font(.headline)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center).lineSpacing(3)
         }.padding(.horizontal, 28).padding(.top, 120)
+    }
+}
+
+private struct ExportRoundedClip: ViewModifier {
+    let exporting: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        if exporting {
+            content.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            content
+        }
     }
 }
 

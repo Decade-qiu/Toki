@@ -3,14 +3,6 @@ import TokiCore
 import TokiData
 
 extension AppModel {
-    var calendar: Calendar {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = .current
-        let first = settings.firstWeekday ?? 0
-        cal.firstWeekday = (1...7).contains(first) ? first : Calendar.current.firstWeekday
-        return cal
-    }
-
     var window: ReportWindow? {
         guard let snapshot = dashboard?.snapshot else { return nil }
         return range.resolve(at: snapshot.generatedAt, calendar: calendar)

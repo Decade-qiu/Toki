@@ -18,7 +18,7 @@ enum ProbeResult: Equatable {
 
 /// Only negotiate with the configured server. No CONNECT to a third-party test URL.
 final class EndpointProbe {
-    private let queue = DispatchQueue(label: "TokiProxy.probe")
+    private static let queue = DispatchQueue(label: "TokiProxy.probe")
     private let connection: NWConnection
     private let node: Endpoint
     private let secret: String?
@@ -56,8 +56,8 @@ final class EndpointProbe {
             default: break
             }
         }
-        connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + .seconds(timeout)) { [weak self] in self?.finish(.timeout) }
+        connection.start(queue: Self.queue)
+        Self.queue.asyncAfter(deadline: .now() + .seconds(timeout)) { [weak self] in self?.finish(.timeout) }
     }
 
     private func finish(_ result: ProbeResult? = nil) {

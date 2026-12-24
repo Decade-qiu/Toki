@@ -17,6 +17,7 @@ enum ModelMetric { case tokens, cost }
 final class AppModel: ObservableObject {
     @Published private(set) var dashboard: Dashboard?
     @Published private(set) var settings = Preferences()
+    private(set) var calendar: Calendar = AppModel.makeCalendar(firstWeekday: nil)
     @Published private(set) var loading = false
     @Published private(set) var failure: SourceError?
     @Published var range: UsageRange = .preset(.month) {
@@ -61,6 +62,11 @@ final class AppModel: ObservableObject {
         change { $0.surfaceMode = enabled ? "desktop_floating" : "popover" }
     }
 
+    func setPanelVisible(_ visible: Bool) {
+        guard isPanelVisible != visible else { return }
+        isPanelVisible = visible
+    }
+
     func inspect(_ day: LocalDay) {
         activityNavigation.startAtTop(.insights)
         activityNavigation.previous = range
@@ -84,6 +90,7 @@ final class AppModel: ObservableObject {
     @Published var agentMetric: AgentMetric?
     @Published var skillMetric: SkillMetric?
     @Published private(set) var sample: Bool
+    @Published private(set) var isPanelVisible = false
     @Published private(set) var proxyStatus: NativeProxy.Status = .off
     @Published var settingsError: String?
     var onUpdate: (() -> Void)?
@@ -126,7 +133,20 @@ final class AppModel: ObservableObject {
         local = persist ? (defaults.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()) : Preferences()
         settings = original.applying(sample ? demo : local, inheritWindow: live)
+        refreshCalendar()
         proxy.onChange = { [weak self] in self?.proxyStatus = $0 }
+    }
+
+    static func makeCalendar(firstWeekday: Int?) -> Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        let first = firstWeekday ?? 0
+        cal.firstWeekday = (1...7).contains(first) ? first : Calendar.current.firstWeekday
+        return cal
+    }
+
+    func refreshCalendar() {
+        calendar = Self.makeCalendar(firstWeekday: settings.firstWeekday)
     }
 
     static let languages = [
@@ -249,6 +269,7 @@ final class AppModel: ObservableObject {
     private func apply(_ preferences: Preferences) {
         let changedWeek = settings.firstWeekday != preferences.firstWeekday
         settings = preferences
+        if changedWeek { refreshCalendar() }
         if let dashboard { self.dashboard = Dashboard(snapshot: dashboard.snapshot, settings: settings) }
         if changedWeek { loadReport() }
         proxy.configure(theme: theme.rawValue, language: language, sample: !live, gray: isGray, glass: glassBackground)
@@ -386,7 +407,10 @@ final class AppModel: ObservableObject {
         if loginStatus == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
-    func updateLoginStatus() { loginStatus = SMAppService.mainApp.status }
+    func updateLoginStatus() {
+        let next = SMAppService.mainApp.status
+        if loginStatus != next { loginStatus = next }
+    }
 
     func step(by amount: Int) {
         guard page.showsUsage else { return }

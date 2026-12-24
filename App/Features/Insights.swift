@@ -285,7 +285,9 @@ private struct BreakdownRows: View {
                 }
                 .help(!pie && hitRate != nil ? info : info + " · " + shareText(share))
                 .onHover { inside in
-                    if pie { focus = inside ? i : nil }
+                    guard pie else { return }
+                    let next = inside ? i : (focus == i ? nil : focus)
+                    if focus != next { focus = next }
                 }
                 if open && !item.models.isEmpty {
                     ModelDrilldownList(model: model, rows: item.models, count: format == .count, narrow: pie)
@@ -348,15 +350,23 @@ private struct BreakdownRows: View {
         }.frame(width: 104, height: 104)
         .contentShape(Circle())
         .onContinuousHover { phase in
-            guard case let .active(p) = phase else { focus = nil; return }
-            let dx = p.x - 52, dy = p.y - 52
-            guard (34...52).contains(hypot(dx, dy)) else { focus = nil; return }
-            let turns = atan2(dx, -dy) / (2 * Double.pi)
-            var remaining = (turns < 0 ? turns + 1 : turns) * Double(total)
-            focus = rows.firstIndex { row in
-                remaining -= Double(row.value)
-                return remaining < 0
+            let next: Int?
+            if case let .active(p) = phase {
+                let dx = p.x - 52, dy = p.y - 52
+                if (34...52).contains(hypot(dx, dy)) {
+                    let turns = atan2(dx, -dy) / (2 * Double.pi)
+                    var remaining = (turns < 0 ? turns + 1 : turns) * Double(total)
+                    next = rows.firstIndex { row in
+                        remaining -= Double(row.value)
+                        return remaining < 0
+                    }
+                } else {
+                    next = nil
+                }
+            } else {
+                next = nil
             }
+            if focus != next { focus = next }
         }
         .help((selected?.name ?? model.insightTitle(section)) + " · " + format.display(value, exact: true))
     }

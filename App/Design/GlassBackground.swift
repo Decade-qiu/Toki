@@ -8,6 +8,7 @@ struct WindowCanvasBackground: View {
     let glassEnabled: Bool
     let transparencyPercent: Int
     let cornerRadius: CGFloat
+    let active: Bool
     let exporting: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -52,7 +53,7 @@ struct WindowCanvasBackground: View {
             let overlayAlpha = opacity * 0.82
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             ZStack {
-                FrostedGlassBackdrop(dark: dark)
+                FrostedGlassBackdrop(dark: dark, active: active, cornerRadius: cornerRadius)
                 if overlayAlpha > 0.005 {
                     canvas.opacity(overlayAlpha)
                 }
@@ -80,17 +81,25 @@ private struct LiquidGlassBackdrop: NSViewRepresentable {
     let tintAlpha: Double
     let cornerRadius: CGFloat
 
+    final class Coordinator {
+        var lastCanvas: Color?
+        var lastDark: Bool?
+        var lastTintAlpha: Double?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSGlassEffectView {
         let view = NSGlassEffectView()
-        apply(to: view)
+        apply(to: view, coordinator: context.coordinator)
         return view
     }
 
     func updateNSView(_ view: NSGlassEffectView, context: Context) {
-        apply(to: view)
+        apply(to: view, coordinator: context.coordinator)
     }
 
-    private func apply(to view: NSGlassEffectView) {
+    private func apply(to view: NSGlassEffectView, coordinator: Coordinator) {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if view.appearance?.name != appearance?.name {
             view.appearance = appearance
@@ -102,17 +111,26 @@ private struct LiquidGlassBackdrop: NSViewRepresentable {
         if view.style != targetStyle {
             view.style = targetStyle
         }
-        view.tintColor = tintAlpha > 0.005 ? NSColor(canvas).withAlphaComponent(tintAlpha) : nil
+        if coordinator.lastCanvas != canvas || coordinator.lastDark != dark || coordinator.lastTintAlpha != tintAlpha {
+            view.tintColor = tintAlpha > 0.005 ? NSColor(canvas).withAlphaComponent(tintAlpha) : nil
+            coordinator.lastCanvas = canvas
+            coordinator.lastDark = dark
+            coordinator.lastTintAlpha = tintAlpha
+        }
     }
 }
 
 private struct FrostedGlassBackdrop: NSViewRepresentable {
     let dark: Bool
+    let active: Bool
+    let cornerRadius: CGFloat
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.blendingMode = .behindWindow
-        view.state = .active
+        view.wantsLayer = true
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
         apply(to: view)
         return view
     }
@@ -122,6 +140,10 @@ private struct FrostedGlassBackdrop: NSViewRepresentable {
     }
 
     private func apply(to view: NSVisualEffectView) {
+        let targetState: NSVisualEffectView.State = active ? .active : .inactive
+        if view.state != targetState {
+            view.state = targetState
+        }
         let material: NSVisualEffectView.Material = dark ? .hudWindow : .popover
         if view.material != material {
             view.material = material
@@ -129,6 +151,9 @@ private struct FrostedGlassBackdrop: NSViewRepresentable {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         if view.appearance?.name != appearance?.name {
             view.appearance = appearance
+        }
+        if view.layer?.cornerRadius != cornerRadius {
+            view.layer?.cornerRadius = cornerRadius
         }
     }
 }

@@ -86,9 +86,9 @@ struct RhythmSection: View {
                     }
                 }.foregroundStyle(accent).font(.system(size: 10.5, weight: .semibold))
             }
-            if let data = CodingRhythm(hours, firstWeekday: first, metric: model.rhythmMetric,
-                                       average: model.rhythmAverage, partial: partial) {
-                RhythmGrid(model: model, data: data, days: weekdays(first: first), title: title)
+            if let cached = model.charts.rhythm(hours: hours, firstWeekday: first, metric: model.rhythmMetric,
+                                                average: model.rhythmAverage, partial: partial) {
+                RhythmGrid(model: model, cacheID: cached.id, data: cached.data, days: weekdays(first: first), title: title)
             } else if model.rhythmFailed {
                 HStack {
                     Text(model.t("History unavailable", "历史数据不可用"))
@@ -106,12 +106,14 @@ struct RhythmSection: View {
 
 private struct RhythmGrid: View {
     @ObservedObject var model: AppModel
+    let cacheID: UUID
     let data: CodingRhythm
     let days: [String]
     let title: String
     @Environment(\.tokiAccent) private var accent
     @Environment(\.exportingPage) private var exporting
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
     @State private var hover: Int?
     @State private var focused: Int?
     @State private var selected: Int?
@@ -161,15 +163,35 @@ private struct RhythmGrid: View {
                             Text(String(format: "%02d", i * 3)).frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    matrix(colors, hover: exporting ? nil : hover)
+                    RhythmMatrixCanvas(cacheID: cacheID, data: data, colors: colors, contrast: contrast, scheme: scheme)
+                        .equatable()
                         .frame(height: 91)
+                        .overlay {
+                            if !exporting, let hover {
+                                Canvas { context, size in
+                                    let step = size.width / 24
+                                    let rect = CGRect(x: CGFloat(hover % 24) * step, y: CGFloat(hover / 24) * 13, width: step, height: 13)
+                                        .insetBy(dx: 1.2, dy: 1.2)
+                                    context.stroke(Path(roundedRect: rect.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 3),
+                                                   with: .color(.ink), lineWidth: 1.5)
+                                }
+                                .allowsHitTesting(false)
+                            }
+                        }
                         .overlay {
                             if !exporting {
                                 let i = focused ?? start
                                 let hour = data.hours[i]
-                                GridInput(layout: .rhythm(start: start), count: 168, current: focused,
+                                GridInput(layout: .rhythm(start: start), count: 168, current: focused, hovered: hover,
                                           label: [title, interval(i), value(hour), missing(hour)].joined(separator: " "),
-                                          hover: { focused = nil; hover = $0 }, focus: { if $0 != nil { hover = nil }; focused = $0 },
+                                          hover: { next in
+                                              if focused != nil { focused = nil }
+                                              if hover != next { hover = next }
+                                          },
+                                          focus: { next in
+                                              if next != nil && hover != nil { hover = nil }
+                                              if focused != next { focused = next }
+                                          },
                                           choose: { index in
                                               selected = selected == index ? nil : index
                                           })
@@ -260,8 +282,23 @@ private struct RhythmGrid: View {
         .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
         .padding(9).background(Color.ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
     }
+}
 
-    private func matrix(_ colors: [Color], hover: Int?) -> some View {
+private struct RhythmMatrixCanvas: View, Equatable {
+    let cacheID: UUID
+    let data: CodingRhythm
+    let colors: [Color]
+    let contrast: ColorSchemeContrast
+    let scheme: ColorScheme
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.cacheID == rhs.cacheID &&
+        lhs.colors == rhs.colors &&
+        lhs.contrast == rhs.contrast &&
+        lhs.scheme == rhs.scheme
+    }
+
+    var body: some View {
         Canvas { context, size in
             let step = size.width / 24
             for (i, hour) in data.hours.enumerated() {
@@ -279,10 +316,6 @@ private struct RhythmGrid: View {
                     if contrast == .increased && level > 0 {
                         context.stroke(shape, with: .color(.ink), lineWidth: 0.8)
                     }
-                }
-                if hover == i {
-                    context.stroke(Path(roundedRect: rect.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 3),
-                                   with: .color(.ink), lineWidth: 1.5)
                 }
             }
         }

@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-public struct Bucket: Sendable {
+public struct Bucket: Equatable, Sendable {
     public let date: Date
     public private(set) var tokens: Int64
     public private(set) var messages: Int64 = 0

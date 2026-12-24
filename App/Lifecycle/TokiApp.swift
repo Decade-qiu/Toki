@@ -84,6 +84,7 @@ final class TokiApp: NSObject, NSApplicationDelegate {
     @objc nonisolated private func dayChanged() {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            model.refreshCalendar()
             model.charts.clear()
             model.reportCache.removeAll()
             if model.live {

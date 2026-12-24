@@ -12,17 +12,12 @@ struct Overview: View {
     var body: some View {
         if let report = model.report {
             VStack(spacing: 16) {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    VStack(spacing: 16) {
-                        if data.settings.visualDesign == "legacy" {
-                            ClassicSummary(model: model, report: report)
-                        } else {
-                            Hero(model: model, report: report, generated: data.snapshot.generatedAt, now: context.date)
-                        }
-                        if !data.providers.isEmpty {
-                            Quotas(model: model, data: data, now: context.date)
-                        }
+                if model.isPanelVisible && !exporting {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        summarySection(report: report, now: context.date)
                     }
+                } else {
+                    summarySection(report: report, now: Date())
                 }
                 if model.settings.homeTrendEnabled != false {
                     Color.line.frame(height: 1)
@@ -35,6 +30,19 @@ struct Overview: View {
                 }
                 Text(model.live ? model.t("Local usage history", "用量历史保存在本机") : model.t("Read-only snapshot · This Mac only", "本机数据 · 只读快照"))
                     .font(.system(size: 10)).foregroundStyle(Color.muted)
+            }
+        }
+    }
+
+    private func summarySection(report: Report, now: Date) -> some View {
+        VStack(spacing: 16) {
+            if data.settings.visualDesign == "legacy" {
+                ClassicSummary(model: model, report: report)
+            } else {
+                Hero(model: model, report: report, generated: data.snapshot.generatedAt, now: now)
+            }
+            if !data.providers.isEmpty {
+                Quotas(model: model, data: data, now: now)
             }
         }
     }
@@ -334,8 +342,8 @@ private struct OverviewProxy: View {
     }
 
     @ViewBuilder private func appIcon(_ app: NativeProxy.ActiveApp) -> some View {
-        if FileManager.default.fileExists(atPath: app.path) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+        if let image = AppIconCache.icon(forPath: app.path) {
+            Image(nsImage: image)
                 .resizable().frame(width: 15, height: 15)
         } else {
             Text(String(app.name.prefix(1)).uppercased())

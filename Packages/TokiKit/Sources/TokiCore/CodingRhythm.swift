@@ -14,7 +14,7 @@ public struct RhythmFilter: Equatable, Sendable {
 }
 
 /// Sunday first on the wire, with 24 hourly cells per day.
-public struct ActivityHour: Decodable, Sendable {
+public struct ActivityHour: Decodable, Equatable, Sendable {
     public internal(set) var tokens: Int64 = 0
     public internal(set) var costCents: Int64 = 0
     public internal(set) var days = 0
@@ -37,7 +37,7 @@ public struct ActivityHour: Decodable, Sendable {
     }
 }
 
-public struct CodingRhythm: Sendable {
+public struct CodingRhythm: Equatable, Sendable {
     public let hours: [ActivityHour]
     public let values: [Double]
     public let peakIndex: Int?

@@ -77,14 +77,17 @@ enum ClashClient {
         return normalized == "127.0.0.1" || normalized == "localhost" || normalized == "::1"
     }
 
-    static var defaultTransport: Transport {
+    private static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
         config.connectionProxyDictionary = [:] // Never route local controller API calls through a system proxy
-        let session = URLSession(configuration: config)
-        return { request in
-            try await session.data(for: request)
+        return URLSession(configuration: config)
+    }()
+
+    static var defaultTransport: Transport {
+        { request in
+            try await sharedSession.data(for: request)
         }
     }
 

@@ -296,4 +296,67 @@ final class SessionTests: XCTestCase {
         controller.shutdown()
         fixture.finish()
     }
+
+    @MainActor func testBatchedForwardedEventsPreserveOrderNumberingAndLimit() async throws {
+        final class BatchFixture: BridgeSession {
+            var running = false
+            var endpointID: UUID?
+            var batchHandler: (([BridgeEvent]) -> Void)?
+            var exitHandler: ((Int32) -> Void)?
+            func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping (BridgeEvent) -> Void, exit: @escaping (Int32) -> Void) throws {
+                try start(profile: profile, data: data, cli: cli, onBatch: { $0.forEach(onEvent) }, exit: exit)
+            }
+            func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping ([BridgeEvent]) -> Void, exit: @escaping (Int32) -> Void) throws {
+                running = true
+                endpointID = profile.endpoints.first?.id
+                batchHandler = onBatch
+                exitHandler = exit
+                onBatch([.dnsOff, .rules, .ready])
+            }
+            func stop() {
+                running = false
+                batchHandler?([.stopped])
+                exitHandler?(0)
+            }
+            func awaitExit() {}
+        }
+
+        let fixture = BatchFixture()
+        let runtime = ProxyRuntime(
+            check: { EngineCheck(checked: true, cli: URL(fileURLWithPath: "/fixture")) },
+            resolve: { $0 },
+            running: { [] },
+            probe: { _, _, _ in .success(2) },
+            makeSession: { fixture }
+        )
+        let model = try setupModel(Fixture(), runtime: runtime)
+        model.start()
+        try await settle(model)
+        XCTAssertEqual(model.phase, .running)
+
+        let burst = (1...95).map { i -> BridgeEvent in
+            .forwarded(ForwardedConnection(
+                appID: i % 2 == 0 ? "test.two" : "test.one",
+                process: "Helper",
+                host: "h\(i).example.org",
+                port: 443,
+                proxyKind: .socks5,
+                endpointID: fixture.endpointID
+            ))
+        }
+        fixture.batchHandler?(burst)
+
+        XCTAssertEqual(model.session.count, 95)
+        XCTAssertEqual(model.session.counts["test.one"], 48)
+        XCTAssertEqual(model.session.counts["test.two"], 47)
+        XCTAssertEqual(model.events.count, Model.eventLimit)
+        // Latest connection (#95) is test.one (#48 for test.one)
+        XCTAssertEqual(model.events.first?.appID, "test.one")
+        XCTAssertEqual(model.events.first?.connectionNumber, 48)
+        // Second latest (#94) is test.two (#47 for test.two)
+        XCTAssertEqual(model.events[1].appID, "test.two")
+        XCTAssertEqual(model.events[1].connectionNumber, 47)
+
+        model.stop()
+    }
 }
