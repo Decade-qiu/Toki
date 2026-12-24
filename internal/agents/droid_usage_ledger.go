@@ -90,15 +90,15 @@ type droidUsageLedgerSession struct {
 	SkillCounts    map[string]int
 }
 
-func droidUsageLedgerPath() string {
-	return statePath("droid-usage.db")
+func droidUsageLedgerPath(stateDir string) string {
+	return statePathIn(stateDir, "droid-usage.db")
 }
 
-func openDroidUsageLedger(ctx context.Context) (*droidUsageLedger, error) {
+func openDroidUsageLedger(ctx context.Context, stateDir string) (*droidUsageLedger, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	path := droidUsageLedgerPath()
+	path := droidUsageLedgerPath(stateDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("droid: create usage ledger directory: %w", err)
 	}

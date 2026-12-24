@@ -31,6 +31,10 @@ type QuotaSource interface {
 	Refresh(context.Context) []domain.QuotaCard
 }
 
+type quotaSaveErrorReporter interface {
+	LastSaveError() error
+}
+
 type Service struct {
 	scanner      *collector.Scanner
 	store        UsageStore
@@ -126,6 +130,11 @@ func (s *Service) refresh(ctx context.Context, rebuild bool) (analytics.RefreshS
 				Status:   card.Status,
 				Stale:    card.Stale,
 			})
+		}
+	}
+	if reporter, ok := s.quotas.(quotaSaveErrorReporter); ok {
+		if err := reporter.LastSaveError(); err != nil {
+			failures = append(failures, "quota-cache: "+err.Error())
 		}
 	}
 	summary.FinishedAt = time.Now().UTC()

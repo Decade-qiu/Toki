@@ -2,7 +2,6 @@ package agents
 
 import (
 	"bufio"
-	"context"
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
@@ -96,11 +95,7 @@ func grokBuildAgentHostFiles(dir string) []scanFile {
 			files = append(files, scanFile{
 				Path: lp,
 				Parse: func() (*ParseResult, error) {
-					return parseGrokBuildAgentHostLog(rp, lp, nil)
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					_, err := parseGrokBuildAgentHostLog(rp, lp, sink)
-					return nil, err
+					return parseGrokBuildAgentHostLog(rp, lp)
 				},
 			})
 		}
@@ -158,18 +153,14 @@ func grokBuildAgentHostSessionFiles(root string) []scanFile {
 				return standaloneSQLite(dbPath)
 			},
 			Parse: func() (*ParseResult, error) {
-				return parseGrokBuildAgentHostSession(sd, rd, sid, nil)
-			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				_, err := parseGrokBuildAgentHostSession(sd, rd, sid, sink)
-				return nil, err
+				return parseGrokBuildAgentHostSession(sd, rd, sid)
 			},
 		})
 	}
 	return files
 }
 
-func parseGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string, sink fullReportFileSink) (*ParseResult, error) {
+func parseGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string) (*ParseResult, error) {
 	info, err := loadGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID)
 	if err != nil || info == nil {
 		return &ParseResult{}, nil
@@ -199,15 +190,7 @@ func parseGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string, si
 	}
 
 	var events []SessionEvent
-	var sinkErr error
 	emitEvent := func(event SessionEvent) {
-		if sinkErr != nil {
-			return
-		}
-		if sink != nil {
-			sinkErr = sink.AddEvent(event)
-			return
-		}
 		events = append(events, event)
 	}
 
@@ -262,41 +245,30 @@ func parseGrokBuildAgentHostSession(sessionDir, daemonRoot, sessionID string, si
 			})
 		case "assistant":
 			emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             grokBuildSource,
-				Project:            info.Project,
-				Timestamp:          ts,
-				Role:               "assistant",
-				EventID:            eventID,
-				HandoffEligible:    true,
-				AutonomousActivity: true,
+				SessionID: sessionID,
+				Source:    grokBuildSource,
+				Project:   info.Project,
+				Timestamp: ts,
+				Role:      "assistant",
+				EventID:   eventID,
 			})
 		case "tool":
 			emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             grokBuildSource,
-				Project:            info.Project,
-				Timestamp:          ts,
-				Role:               "assistant",
-				Kind:               "execution",
-				Synthetic:          true,
-				EventID:            eventID,
-				HandoffEligible:    true,
-				AutonomousActivity: true,
+				SessionID: sessionID,
+				Source:    grokBuildSource,
+				Project:   info.Project,
+				Timestamp: ts,
+				Role:      "assistant",
+				Synthetic: true,
+				EventID:   eventID,
 			})
-		}
-		if sinkErr != nil {
-			return nil, sinkErr
 		}
 	}
 
-	if sink != nil {
-		return &ParseResult{fullReportStored: true, fullReportSource: grokBuildSource}, nil
-	}
 	return &ParseResult{Events: events}, nil
 }
 
-func parseGrokBuildAgentHostLog(daemonRoot, logPath string, sink fullReportFileSink) (*ParseResult, error) {
+func parseGrokBuildAgentHostLog(daemonRoot, logPath string) (*ParseResult, error) {
 	sessions := loadGrokBuildAgentHostSessions(daemonRoot)
 	turnSession := map[string]grokBuildAgentHostSession{}
 	for _, session := range sessions {
@@ -312,15 +284,7 @@ func parseGrokBuildAgentHostLog(daemonRoot, logPath string, sink fullReportFileS
 	defer f.Close()
 
 	var entries []TokenEntry
-	var sinkErr error
 	emitEntry := func(entry TokenEntry) {
-		if sinkErr != nil {
-			return
-		}
-		if sink != nil {
-			sinkErr = sink.AddEntry(entry)
-			return
-		}
 		entries = append(entries, entry)
 	}
 
@@ -386,14 +350,8 @@ func parseGrokBuildAgentHostLog(daemonRoot, logPath string, sink fullReportFileS
 			CacheCreationInputTokens: cacheWrite,
 			DedupKey:                 grokBuildSource + ":" + session.ID + ":infer:" + currentTurn + ":" + ts.UTC().Format(time.RFC3339Nano) + ":" + strconv.FormatInt(input, 10) + ":" + strconv.FormatInt(output, 10),
 		})
-		if sinkErr != nil {
-			return nil, sinkErr
-		}
 	}
 
-	if sink != nil {
-		return &ParseResult{fullReportStored: true, fullReportSource: grokBuildSource}, nil
-	}
 	return &ParseResult{Entries: entries}, nil
 }
 

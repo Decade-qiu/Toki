@@ -41,43 +41,6 @@ type zedThreadData struct {
 	Model                *zedModelInfo             `json:"model"`
 	CumulativeTokenUsage *zedTokenUsage            `json:"cumulative_token_usage"`
 	RequestTokenUsage    map[string]*zedTokenUsage `json:"request_token_usage"`
-	Messages             []json.RawMessage         `json:"messages"`
-}
-
-// zedMessage is one element of the messages array — keyed by "User" or "Agent".
-type zedMessage struct {
-	User  *zedUserMessage  `json:"User,omitempty"`
-	Agent *zedAgentMessage `json:"Agent,omitempty"`
-}
-
-type zedUserMessage struct {
-	ID      string            `json:"id"`
-	Content []json.RawMessage `json:"content"`
-}
-
-type zedAgentMessage struct {
-	Content     []json.RawMessage         `json:"content"`
-	ToolResults map[string]*zedToolResult `json:"tool_results"`
-}
-
-type zedToolResult struct {
-	ToolUseID string `json:"tool_use_id"`
-	ToolName  string `json:"tool_name"`
-	IsError   bool   `json:"is_error"`
-}
-
-// zedContentItem is one element of a message's content array — keyed by
-// "ToolUse", "Text", or "Thinking".
-type zedContentItem struct {
-	ToolUse  *zedToolUse `json:"ToolUse,omitempty"`
-	Text     *string     `json:"Text,omitempty"`
-	Thinking *struct{}   `json:"Thinking,omitempty"`
-}
-
-type zedToolUse struct {
-	ID    string                 `json:"id"`
-	Name  string                 `json:"name"`
-	Input map[string]interface{} `json:"input"`
 }
 
 type zedModelInfo struct {
@@ -152,15 +115,12 @@ func ParseZedWithOptions(opts scanOptions) (*ParseResult, error) {
 	if threadsDB == "" {
 		return &ParseResult{}, nil
 	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		return parseZedThreadsDBToFullReportStore(threadsDB, opts.FullReportStore)
-	}
 	ctx := contextForScan(opts)
-	file := zedScanFile(ctx, threadsDB)
+	file := zedScanFile(ctx, opts.StateDir, threadsDB)
 	return parseSourceFilesWithAggregatedCache(zedSourceName, []scanFile{file}, opts, dedupeTokenEntriesByKey)
 }
 
-func zedScanFile(ctx context.Context, threadsDB string) scanFile {
+func zedScanFile(ctx context.Context, stateDir, threadsDB string) scanFile {
 	return scanFile{
 		Path: threadsDB,
 		CanReuse: func(state json.RawMessage) bool {
@@ -168,7 +128,7 @@ func zedScanFile(ctx context.Context, threadsDB string) scanFile {
 		},
 		Parse: func() (*ParseResult, error) {
 			standalone := standaloneSQLite(threadsDB)
-			result, err := parseZedThreadsDBContext(ctx, threadsDB, nil)
+			result, err := parseZedThreadsDBContext(ctx, threadsDB, stateDir)
 			if err != nil {
 				return nil, err
 			}
@@ -178,47 +138,6 @@ func zedScanFile(ctx context.Context, threadsDB string) scanFile {
 			return result, nil
 		},
 	}
-}
-
-func parseZedThreadsDBToFullReportStore(threadsDB string, store *fullReportStore) (*ParseResult, error) {
-	info, err := os.Stat(threadsDB)
-	if err != nil || info.IsDir() {
-		return &ParseResult{}, nil
-	}
-	current, err := store.fileCurrent(zedSourceName, threadsDB, info)
-	if err != nil {
-		return nil, fmt.Errorf("zed: inspect full report file: %w", err)
-	}
-	if current {
-		if err := store.finishSource(zedSourceName); err != nil {
-			return nil, fmt.Errorf("zed: finish full report source: %w", err)
-		}
-		return &ParseResult{fullReportStored: true, fullReportSource: zedSourceName}, nil
-	}
-	sink, err := store.beginFile(zedSourceName, threadsDB, info)
-	if err != nil {
-		return nil, fmt.Errorf("zed: begin full report file: %w", err)
-	}
-	if _, err := parseZedThreadsDB(threadsDB, sink); err != nil {
-		if abortErr := sink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("%w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, err
-	}
-	if err := sink.finish(nil); err != nil {
-		if abortErr := sink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("zed: finish full report file: %w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, fmt.Errorf("zed: finish full report file: %w", err)
-	}
-	if err := store.finishSource(zedSourceName); err != nil {
-		return nil, fmt.Errorf("zed: finish full report source: %w", err)
-	}
-	return &ParseResult{fullReportStored: true, fullReportSource: zedSourceName}, nil
-}
-
-func parseZedThreadsDB(threadsDB string, sink fullReportFileSink) (*ParseResult, error) {
-	return parseZedThreadsDBContext(context.Background(), threadsDB, sink)
 }
 
 func zedTableHasColumn(db *sql.DB, table, column string) bool {
@@ -238,7 +157,7 @@ func zedTableHasColumn(db *sql.DB, table, column string) bool {
 	return false
 }
 
-func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullReportFileSink) (*ParseResult, error) {
+func parseZedThreadsDBContext(ctx context.Context, threadsDB, stateDir string) (*ParseResult, error) {
 	db, err := sql.Open(sqliteDriver, threadsDB+"?mode=ro")
 	if err != nil {
 		return &ParseResult{}, fmt.Errorf("zed: open threads db: %w", err)
@@ -285,7 +204,6 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullRe
 	var pending []zedPendingEntry
 	anchorCandidates := make(map[zedRequestAnchorKey]time.Time)
 	var events []SessionEvent
-	var editLines []EditLineEntry
 
 	for rows.Next() {
 		var row zedThreadRow
@@ -294,7 +212,7 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullRe
 			continue
 		}
 
-		tEntries, tKeys, tEvents, tEdits, err := zedParseThreadAnchored(row, worktrees, decoder)
+		tEntries, tKeys, tEvents, err := zedParseThreadAnchored(row, worktrees, decoder)
 		if err != nil {
 			return &ParseResult{}, fmt.Errorf("zed: parse thread %s from %s: %w", row.ID, threadsDB, err)
 		}
@@ -304,7 +222,6 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullRe
 			anchorCandidates[key] = entry.Timestamp
 		}
 		events = append(events, tEvents...)
-		editLines = append(editLines, tEdits...)
 	}
 	if err := rows.Err(); err != nil {
 		return &ParseResult{}, fmt.Errorf("zed: threads rows: %w", err)
@@ -313,7 +230,7 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullRe
 	// Anchor request timestamps in zed-usage.db so resuming an older thread does
 	// not migrate historical requests into a newer bucket and double-count them.
 	if len(anchorCandidates) > 0 {
-		if ledger, err := openZedRequestLedger(ctx); err == nil {
+		if ledger, err := openZedRequestLedger(ctx, stateDir); err == nil {
 			if anchored, err := ledger.anchorTimestamps(ctx, anchorCandidates); err == nil {
 				for i := range pending {
 					if ts, ok := anchored[pending[i].key]; ok && !ts.IsZero() {
@@ -331,55 +248,28 @@ func parseZedThreadsDBContext(ctx context.Context, threadsDB string, sink fullRe
 	}
 	entries = dedupeTokenEntriesByKey(entries)
 
-	if sink != nil {
-		for _, entry := range entries {
-			if err := sink.AddEntry(entry); err != nil {
-				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
-			}
-		}
-		for _, event := range events {
-			if err := sink.AddEvent(event); err != nil {
-				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
-			}
-		}
-		for _, edit := range editLines {
-			if err := sink.AddEditLine(edit); err != nil {
-				return &ParseResult{}, fmt.Errorf("zed: write full report rows: %w", err)
-			}
-		}
-		return &ParseResult{fullReportStored: true, fullReportSource: zedSourceName}, nil
-	}
 	return &ParseResult{
-		Entries:   entries,
-		Events:    events,
-		EditLines: editLines,
+		Entries: entries,
+		Events:  events,
 	}, nil
 }
 
-// zedParseThread decompresses one thread's data blob and converts it into
-// TokenEntry records (one per request_token_usage key), session events, and
-// EditLineEntry records extracted from write_file / edit_file tool uses.
-func zedParseThread(row zedThreadRow, worktrees map[string]string, decoder *zstd.Decoder) ([]TokenEntry, []SessionEvent, []EditLineEntry, error) {
-	entries, _, events, edits, err := zedParseThreadAnchored(row, worktrees, decoder)
-	return entries, events, edits, err
-}
-
-func zedParseThreadAnchored(row zedThreadRow, worktrees map[string]string, decoder *zstd.Decoder) ([]TokenEntry, []zedRequestAnchorKey, []SessionEvent, []EditLineEntry, error) {
+func zedParseThreadAnchored(row zedThreadRow, worktrees map[string]string, decoder *zstd.Decoder) ([]TokenEntry, []zedRequestAnchorKey, []SessionEvent, error) {
 	if len(row.Data) == 0 {
-		return nil, nil, nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	raw, err := zedDecodeThreadBlob(decoder, row.DataType, row.Data)
 	if err != nil {
-		if errors.Is(err, errFullReportCapacity) {
-			return nil, nil, nil, nil, err
+		if errors.Is(err, errResourceLimit) {
+			return nil, nil, nil, err
 		}
-		return nil, nil, nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	var data zedThreadData
 	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, nil, nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	project := zedProjectForThread(row, worktrees)
@@ -469,11 +359,7 @@ func zedParseThreadAnchored(row zedThreadRow, worktrees map[string]string, decod
 		})
 	}
 
-	// Extract edit lines from write_file / edit_file tool uses, gated by
-	// tool_results.is_error so failed / rejected edits don't inflate the count.
-	editLines := zedExtractEditLines(data.Messages, model, project, updatedAt)
-
-	return entries, keys, sessionEvents, editLines, nil
+	return entries, keys, sessionEvents, nil
 }
 
 // zedDecodeThreadBlob decodes either uncompressed JSON (`data_type == "json"` or
@@ -483,123 +369,11 @@ func zedDecodeThreadBlob(decoder *zstd.Decoder, dataType string, blob []byte) ([
 	if strings.EqualFold(strings.TrimSpace(dataType), "json") || (len(trimmed) > 0 && trimmed[0] == '{') {
 		maxBytes := zedMaxBlobBytes()
 		if int64(len(blob)) > maxBytes {
-			return nil, fmt.Errorf("%w: zed thread JSON is %s, limit=%s", errFullReportCapacity, formatBytes(int64(len(blob))), formatBytes(maxBytes))
+			return nil, fmt.Errorf("%w: zed thread JSON is %s, limit=%s", errResourceLimit, formatBytes(int64(len(blob))), formatBytes(maxBytes))
 		}
 		return blob, nil
 	}
 	return zedDecompress(decoder, blob)
-}
-
-// zedExtractEditLines walks a thread's messages array and extracts real
-// AI-authored line deltas from write_file / edit_file tool uses. Each edit is
-// correlated with its tool_result entry and only counted when the result is
-// present and not an error — applied-gating, same discipline as Claude / Codex.
-func zedExtractEditLines(messages []json.RawMessage, model, project string, ts time.Time) []EditLineEntry {
-	if len(messages) == 0 {
-		return nil
-	}
-
-	// pending: tool_use.id → EditLineEntry (computed delta, not yet applied-gated)
-	pending := make(map[string]EditLineEntry)
-	// applied: tool_use.id → success (tool_result present & is_error=false)
-	applied := make(map[string]bool)
-
-	for _, rawMsg := range messages {
-		var msg zedMessage
-		if err := json.Unmarshal(rawMsg, &msg); err != nil {
-			continue
-		}
-
-		// Agent message: scan content for ToolUse items, record tool_results
-		// for applied-gating.
-		if msg.Agent != nil {
-			for _, rawItem := range msg.Agent.Content {
-				var item zedContentItem
-				if err := json.Unmarshal(rawItem, &item); err != nil {
-					continue
-				}
-				if item.ToolUse == nil || item.ToolUse.ID == "" {
-					continue
-				}
-				delta, ok := zedToolUseEditLines(item.ToolUse)
-				if !ok || (delta.Added == 0 && delta.Deleted == 0) {
-					continue
-				}
-				pending[item.ToolUse.ID] = EditLineEntry{
-					Source:    zedSourceName,
-					Model:     model,
-					Project:   project,
-					Timestamp: ts,
-					Added:     delta.Added,
-					Deleted:   delta.Deleted,
-					ToolUseID: item.ToolUse.ID,
-				}
-			}
-			// Record tool_results for applied-gating.
-			for id, tr := range msg.Agent.ToolResults {
-				if tr == nil {
-					continue
-				}
-				applied[id] = !tr.IsError
-			}
-		}
-	}
-
-	// Return only edits whose tool_result succeeded.
-	out := make([]EditLineEntry, 0, len(pending))
-	for id, e := range pending {
-		if applied[id] {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// zedToolUseEditLines computes the line delta for a single Zed tool_use.
-// Returns ok=false when the tool is not an edit tool or the path is excluded.
-func zedToolUseEditLines(tu *zedToolUse) (editLineDelta, bool) {
-	if tu == nil || tu.Input == nil {
-		return editLineDelta{}, false
-	}
-	filePath, _ := tu.Input["path"].(string)
-	if filePath == "" {
-		// write_file v2 may use "file_path" — try both.
-		filePath, _ = tu.Input["file_path"].(string)
-	}
-	if isGeneratedEditPath(filePath) {
-		return editLineDelta{}, false
-	}
-
-	switch tu.Name {
-	case "write_file":
-		content, _ := tu.Input["content"].(string)
-		a := int64(len(splitLines(content)))
-		return capDelta(a, 0), true
-
-	case "edit_file":
-		editsRaw, _ := tu.Input["edits"].([]interface{})
-		var total editLineDelta
-		for _, e := range editsRaw {
-			em, _ := e.(map[string]interface{})
-			if em == nil {
-				continue
-			}
-			oldS, _ := em["old_text"].(string)
-			newS, _ := em["new_text"].(string)
-			// Zed may also use old_string/new_string — try both.
-			if oldS == "" && newS == "" {
-				oldS, _ = em["old_string"].(string)
-				newS, _ = em["new_string"].(string)
-			}
-			a, d := lineDiff(oldS, newS)
-			total.Added += a
-			total.Deleted += d
-		}
-		return capDelta(total.Added, total.Deleted), true
-
-	default:
-		return editLineDelta{}, false
-	}
 }
 
 // zedDecompress decompresses a zstd frame using the shared decoder.
@@ -607,7 +381,7 @@ func zedDecompress(decoder *zstd.Decoder, compressed []byte) ([]byte, error) {
 	maxBytes := zedMaxBlobBytes()
 	if int64(len(compressed)) > maxBytes {
 		return nil, fmt.Errorf("%w: zed compressed thread blob is %s, limit=%s; rerun with DECADE_COLLECTOR_ZED_MAX_BLOB_BYTES=<bytes> if this file is trusted",
-			errFullReportCapacity, formatBytes(int64(len(compressed))), formatBytes(maxBytes))
+			errResourceLimit, formatBytes(int64(len(compressed))), formatBytes(maxBytes))
 	}
 	if err := decoder.Reset(bytes.NewReader(compressed)); err != nil {
 		return nil, err
@@ -618,7 +392,7 @@ func zedDecompress(decoder *zstd.Decoder, compressed []byte) ([]byte, error) {
 	}
 	if int64(len(raw)) > maxBytes {
 		return nil, fmt.Errorf("%w: zed decompressed thread JSON exceeds %s; rerun with DECADE_COLLECTOR_ZED_MAX_BLOB_BYTES=<bytes> if this file is trusted",
-			errFullReportCapacity, formatBytes(maxBytes))
+			errResourceLimit, formatBytes(maxBytes))
 	}
 	return raw, nil
 }

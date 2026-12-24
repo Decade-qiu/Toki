@@ -2,76 +2,54 @@ package agents
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 	"strings"
 )
 
-const defaultFullReportLegacyJSONMaxBytes int64 = 16 * 1024 * 1024
+var errResourceLimit = errors.New("resource safety limit reached")
 
-func openFullReportLegacyJSONFile(path, label string) (*os.File, error) {
-	maxBytes := byteLimitFromEnv("DECADE_COLLECTOR_FULL_REPORT_LEGACY_JSON_MAX_BYTES", defaultFullReportLegacyJSONMaxBytes)
-	if maxBytes > 0 {
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		if info.Size() > maxBytes {
-			return nil, fmt.Errorf("%w: %s full-report JSON file %s exceeds record cap (%s)", errFullReportCapacity, label, path, formatBytes(maxBytes))
-		}
+func byteLimitFromEnv(name string, defaultValue int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return defaultValue
 	}
-	return os.Open(path)
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value <= 0 {
+		logf("invalid byte limit env=%s value=%q default_bytes=%d", name, raw, defaultValue)
+		return defaultValue
+	}
+	return value
 }
 
-func decodeJSONObjectFieldsStrict(dec *json.Decoder, fieldHandlers map[string]func(*json.Decoder) error) error {
-	tok, err := dec.Token()
-	if err != nil {
-		return err
+func intEnvClamped(name string, fallback, minValue, maxValue int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
 	}
-	delim, ok := tok.(json.Delim)
-	if !ok || delim != '{' {
-		return fmt.Errorf("expected JSON object")
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < minValue {
+		return fallback
 	}
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		key, ok := tok.(string)
-		if !ok {
-			return fmt.Errorf("expected JSON object key")
-		}
-		if handler := fieldHandlers[key]; handler != nil {
-			if err := handler(dec); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := skipJSONValue(dec); err != nil {
-			return err
-		}
+	if maxValue > 0 && value > maxValue {
+		return maxValue
 	}
-	tok, err = dec.Token()
-	if err != nil {
-		return err
-	}
-	delim, ok = tok.(json.Delim)
-	if !ok || delim != '}' {
-		return fmt.Errorf("expected JSON object end")
-	}
-	return rejectTrailingJSON(dec)
+	return value
 }
 
-func rejectTrailingJSON(dec *json.Decoder) error {
-	if _, err := dec.Token(); err != nil {
-		if err == io.EOF {
-			return nil
-		}
-		return err
+func formatBytes(value int64) string {
+	const unit = int64(1024)
+	if value < unit {
+		return fmt.Sprintf("%d B", value)
 	}
-	return fmt.Errorf("unexpected trailing JSON content")
+	div, exp := unit, 0
+	for n := value / unit; n >= unit && exp < 5; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(value)/float64(div), "KMGTPE"[exp])
 }
 
 func skipJSONValue(dec *json.Decoder) error {
@@ -108,17 +86,4 @@ func skipJSONValue(dec *json.Decoder) error {
 	default:
 		return nil
 	}
-}
-
-func byteLimitFromEnv(name string, defaultValue int64) int64 {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return defaultValue
-	}
-	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || value <= 0 {
-		logf("invalid byte limit env=%s value=%q default_bytes=%d", name, raw, defaultValue)
-		return defaultValue
-	}
-	return value
 }

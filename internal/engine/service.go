@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,9 +36,13 @@ func Lock(paths config.Paths) (*flock.Flock, error) {
 
 func New(paths config.Paths) (*application.Service, error) {
 	if overridePath := strings.TrimSpace(os.Getenv("DECADE_PRICING_OVERRIDES")); overridePath != "" {
-		_ = pricing.LoadOverrides(overridePath)
+		if err := pricing.LoadOverrides(overridePath); err != nil {
+			return nil, fmt.Errorf("load pricing overrides: %w", err)
+		}
 	} else if paths.DataDir != "" {
-		_ = pricing.LoadOverrides(filepath.Join(paths.DataDir, "pricing-overrides.json"))
+		if err := pricing.LoadOverrides(filepath.Join(paths.DataDir, "pricing-overrides.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("load pricing overrides: %w", err)
+		}
 	}
 	store, err := localfiles.New(paths.UsageDir)
 	if err != nil {
@@ -51,6 +56,14 @@ func New(paths config.Paths) (*application.Service, error) {
 	}
 	creds := providers.NewCredentialStore(paths.ProviderCredentialsFile)
 	codexProvider, err := providers.NewCodex()
+	if err != nil {
+		return nil, err
+	}
+	grokProvider, err := providers.NewGrok(creds)
+	if err != nil {
+		return nil, err
+	}
+	kimiProvider, err := providers.NewKimiCode()
 	if err != nil {
 		return nil, err
 	}
@@ -86,10 +99,10 @@ func New(paths config.Paths) (*application.Service, error) {
 		paths.QuotaFile,
 		providers.NewClaude(creds),
 		codexProvider,
-		providers.NewGrok(creds),
+		grokProvider,
 		providers.NewAntiGravity(),
 		cursorProvider,
-		providers.NewKimiCode(),
+		kimiProvider,
 		copilotProvider,
 		providers.NewWindsurf(creds),
 		zedProvider,

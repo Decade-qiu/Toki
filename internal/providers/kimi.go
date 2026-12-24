@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/decade-app/decade/internal/security"
 )
 
 const (
@@ -94,6 +96,14 @@ func kimiCodeCredentialCandidates() []string {
 // adapters: when false, a "subscription detected" card is returned without a
 // network round-trip.
 func LoadKimiCodePlan(now time.Time, liveFetch bool, fetcher func(ctx context.Context, accessToken string) (*kimiCodeUsagesResponse, error)) PlanProviderResult {
+	return LoadKimiCodePlanWithContext(context.Background(), now, liveFetch, fetcher)
+}
+
+func LoadKimiCodePlanWithContext(parentCtx context.Context, now time.Time, liveFetch bool, fetcher func(ctx context.Context, accessToken string) (*kimiCodeUsagesResponse, error)) PlanProviderResult {
+	return loadKimiCodePlanWithClient(parentCtx, now, liveFetch, nil, fetcher)
+}
+
+func loadKimiCodePlanWithClient(parentCtx context.Context, now time.Time, liveFetch bool, client *http.Client, fetcher func(ctx context.Context, accessToken string) (*kimiCodeUsagesResponse, error)) PlanProviderResult {
 	card := MenubarPlanCard{
 		Provider:    PlanProviderKimiCode,
 		DisplayName: "Kimi Code",
@@ -122,11 +132,19 @@ func LoadKimiCodePlan(now time.Time, liveFetch bool, fetcher func(ctx context.Co
 		return PlanProviderResult{Card: card}
 	}
 
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 8*time.Second)
+	defer cancel()
+
 	if fetcher == nil {
-		fetcher = fetchKimiCodeUsagesHTTP
+		fetcher = func(reqCtx context.Context, accessToken string) (*kimiCodeUsagesResponse, error) {
+			return fetchKimiCodeUsagesHTTPWithClient(reqCtx, client, accessToken)
+		}
 	}
 
-	access, err := ensureKimiCodeAccessToken(path, creds, now)
+	access, err := ensureKimiCodeAccessToken(ctx, path, creds, now, client)
 	if err != nil {
 		card.Status = PlanStatusError
 		card.Source = "credentials"
@@ -134,15 +152,12 @@ func LoadKimiCodePlan(now time.Time, liveFetch bool, fetcher func(ctx context.Co
 		return PlanProviderResult{Card: card, Err: fmt.Errorf("kimi auth: %w", err)}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-
 	resp, err := fetcher(ctx, access)
 	if err != nil {
 		// One refresh retry on unauthorized — the token may have expired between
 		// the local skew check and the upstream call.
 		if isKimiUnauthorized(err) && strings.TrimSpace(creds.RefreshToken) != "" {
-			refreshed, refreshErr := refreshKimiCodeCredentials(path, creds)
+			refreshed, refreshErr := refreshKimiCodeCredentials(ctx, path, creds, client)
 			if refreshErr == nil {
 				resp, err = fetcher(ctx, refreshed.AccessToken)
 			}
@@ -177,7 +192,7 @@ func loadKimiCodeCredentials(path string) (*kimiCodeCredentials, error) {
 	return &creds, nil
 }
 
-func ensureKimiCodeAccessToken(path string, creds *kimiCodeCredentials, now time.Time) (string, error) {
+func ensureKimiCodeAccessToken(ctx context.Context, path string, creds *kimiCodeCredentials, now time.Time, client *http.Client) (string, error) {
 	access := strings.TrimSpace(creds.AccessToken)
 	if access != "" && !kimiCodeTokenExpired(creds, now) {
 		return access, nil
@@ -188,7 +203,7 @@ func ensureKimiCodeAccessToken(path string, creds *kimiCodeCredentials, now time
 		}
 		return access, nil
 	}
-	refreshed, err := refreshKimiCodeCredentials(path, creds)
+	refreshed, err := refreshKimiCodeCredentials(ctx, path, creds, client)
 	if err != nil {
 		if access != "" {
 			// Prefer a best-effort expired token over failing hard when refresh
@@ -207,16 +222,26 @@ func kimiCodeTokenExpired(creds *kimiCodeCredentials, now time.Time) bool {
 	return !now.Before(time.Unix(creds.ExpiresAt, 0).Add(-kimiCodeTokenSkew))
 }
 
-func refreshKimiCodeCredentials(path string, creds *kimiCodeCredentials) (*kimiCodeCredentials, error) {
+func refreshKimiCodeCredentials(parentCtx context.Context, path string, creds *kimiCodeCredentials, client *http.Client) (*kimiCodeCredentials, error) {
 	if creds == nil || strings.TrimSpace(creds.RefreshToken) == "" {
 		return nil, errors.New("refresh token missing")
+	}
+	if client == nil {
+		var err error
+		client, err = security.NewAllowlistClient(8*time.Second, "api.kimi.com", "auth.kimi.com")
+		if err != nil {
+			return nil, err
+		}
 	}
 	form := url.Values{}
 	form.Set("client_id", kimiCodeOAuthClientID)
 	form.Set("grant_type", "refresh_token")
 	form.Set("refresh_token", strings.TrimSpace(creds.RefreshToken))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 8*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, kimiCodeOAuthTokenURL, strings.NewReader(form.Encode()))
@@ -227,7 +252,7 @@ func refreshKimiCodeCredentials(path string, creds *kimiCodeCredentials) (*kimiC
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Decade/0.1")
 
-	resp, err := kimiCodeHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -284,8 +309,19 @@ func writeKimiCodeCredentials(path string, creds *kimiCodeCredentials) error {
 }
 
 func fetchKimiCodeUsagesHTTP(ctx context.Context, accessToken string) (*kimiCodeUsagesResponse, error) {
+	return fetchKimiCodeUsagesHTTPWithClient(ctx, nil, accessToken)
+}
+
+func fetchKimiCodeUsagesHTTPWithClient(ctx context.Context, client *http.Client, accessToken string) (*kimiCodeUsagesResponse, error) {
 	if strings.TrimSpace(accessToken) == "" {
 		return nil, errors.New("missing access token")
+	}
+	if client == nil {
+		var err error
+		client, err = security.NewAllowlistClient(8*time.Second, "api.kimi.com", "auth.kimi.com")
+		if err != nil {
+			return nil, err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, kimiCodeUsagesURL, nil)
 	if err != nil {
@@ -295,7 +331,7 @@ func fetchKimiCodeUsagesHTTP(ctx context.Context, accessToken string) (*kimiCode
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Decade/0.1")
 
-	resp, err := kimiCodeHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +363,6 @@ var errKimiUnauthorized = errors.New("unauthorized — re-run `kimi login`")
 func isKimiUnauthorized(err error) bool {
 	return errors.Is(err, errKimiUnauthorized)
 }
-
-var kimiCodeHTTPClient = mustAllowlistClient(8*time.Second, "api.kimi.com", "auth.kimi.com")
 
 func kimiCodeQuotasFromResponse(resp *kimiCodeUsagesResponse, now time.Time) []MenubarPlanQuota {
 	if resp == nil {

@@ -24,9 +24,6 @@ func droidSessionsDir(home string) string {
 func ParseDroidWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
 	sessionsDir := droidSessionsDir(home)
-	if opts.FullReportStore != nil && opts.FullScan {
-		return parseDroidToFullReportStore(sessionsDir, opts)
-	}
 
 	ctx := contextForScan(opts)
 	var snapshots []droidSessionSnapshot
@@ -40,80 +37,12 @@ func ParseDroidWithOptions(opts scanOptions) (*ParseResult, error) {
 		events = append(events, sessionEvents...)
 	}
 
-	entries, err := reconcileDroidUsageSnapshots(ctx, snapshots)
+	entries, err := reconcileDroidUsageSnapshots(ctx, opts.StateDir, snapshots)
 	if err != nil {
 		return nil, err
 	}
 	entries = dedupeTokenEntriesByKey(entries)
 	return &ParseResult{Entries: entries, Events: events}, nil
-}
-
-func parseDroidToFullReportStore(sessionsDir string, opts scanOptions) (*ParseResult, error) {
-	store := opts.FullReportStore
-	if store == nil {
-		return nil, errors.New("full report store is unavailable")
-	}
-	ctx := contextForScan(opts)
-	parsed := 0
-	var snapshots []droidSessionSnapshot
-	for _, settingsPath := range droidSessionSettingsFiles(sessionsDir) {
-		if err := checkContext(ctx); err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(settingsPath)
-		if err != nil || info.IsDir() {
-			continue
-		}
-		sink, err := store.beginFileWithContext(ctx, droidSource, settingsPath, info)
-		if err != nil {
-			return nil, fmt.Errorf("droid: begin full report file %s: %w", settingsPath, err)
-		}
-		snapshot, err := parseDroidSessionSnapshotToSinkContext(ctx, settingsPath, sessionsDir, sink)
-		if err != nil {
-			if abortErr := sink.abort(); abortErr != nil {
-				return nil, fmt.Errorf("droid: parse session %s: %w; additionally failed to delete partial staged rows: %v", settingsPath, err, abortErr)
-			}
-			return nil, fmt.Errorf("droid: parse session %s: %w", settingsPath, err)
-		}
-		if err := sink.finish(nil); err != nil {
-			if abortErr := sink.abort(); abortErr != nil {
-				return nil, fmt.Errorf("droid: finish full report file %s: %w; additionally failed to delete partial staged rows: %v", settingsPath, err, abortErr)
-			}
-			return nil, fmt.Errorf("droid: finish full report file %s: %w", settingsPath, err)
-		}
-		snapshots = append(snapshots, snapshot)
-		parsed++
-	}
-	if err := checkContext(ctx); err != nil {
-		return nil, err
-	}
-	entries, err := reconcileDroidUsageSnapshots(ctx, snapshots)
-	if err != nil {
-		return nil, err
-	}
-	tokenSink, err := store.beginSyntheticResultWithContext(ctx, droidSource, "@droid/usage-ledger")
-	if err != nil {
-		return nil, fmt.Errorf("droid: begin usage ledger full report: %w", err)
-	}
-	for _, entry := range entries {
-		if err := tokenSink.AddEntry(entry); err != nil {
-			if abortErr := tokenSink.abort(); abortErr != nil {
-				return nil, fmt.Errorf("droid: write usage ledger full report: %w; additionally failed to delete partial staged rows: %v", err, abortErr)
-			}
-			return nil, fmt.Errorf("droid: write usage ledger full report: %w", err)
-		}
-	}
-	if err := tokenSink.finish(nil); err != nil {
-		if abortErr := tokenSink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("droid: finish usage ledger full report: %w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, fmt.Errorf("droid: finish usage ledger full report: %w", err)
-	}
-	if err := store.finishSource(droidSource); err != nil {
-		return nil, fmt.Errorf("droid: finish full report source: %w", err)
-	}
-	logf("  %-14s full report session files: parsed=%d buckets=%d", droidSource, parsed, len(entries))
-	return &ParseResult{fullReportStored: true, fullReportSource: droidSource}, nil
 }
 
 type droidSessionSettings struct {
@@ -181,11 +110,6 @@ func droidSessionSettingsFiles(sessionsDir string) []string {
 func parseDroidSessionSnapshot(settingsPath, sessionsDir string) (droidSessionSnapshot, []SessionEvent, error) {
 	snapshot, info, err := parseDroidSessionSnapshotWithEmitContext(context.Background(), settingsPath, sessionsDir, nil, true)
 	return snapshot, info.Events, err
-}
-
-func parseDroidSessionSnapshotToSinkContext(ctx context.Context, settingsPath, sessionsDir string, sink fullReportFileSink) (droidSessionSnapshot, error) {
-	snapshot, _, err := parseDroidSessionSnapshotWithEmitContext(ctx, settingsPath, sessionsDir, sink.AddEvent, false)
-	return snapshot, err
 }
 
 func parseDroidSessionSnapshotWithEmitContext(
@@ -315,14 +239,13 @@ func parseDroidJSONLFileWithEmitContext(ctx context.Context, path string, info d
 			info.Skills = mergeSkills(info.Skills, skills)
 			info.SkillCounts = mergeSkillCounts(info.SkillCounts, skillCounts)
 			event := SessionEvent{
-				SessionID:          info.SessionID,
-				Source:             droidSource,
-				Project:            info.Project,
-				Skills:             skills,
-				Timestamp:          ts,
-				Role:               "assistant",
-				EventID:            obj.ID,
-				AutonomousActivity: true,
+				SessionID: info.SessionID,
+				Source:    droidSource,
+				Project:   info.Project,
+				Skills:    skills,
+				Timestamp: ts,
+				Role:      "assistant",
+				EventID:   obj.ID,
 			}
 			if emitEvent != nil {
 				emitErr = emitEvent(event)
@@ -413,8 +336,8 @@ func droidSessionSnapshotFromSettings(settings droidSessionSettings, settingsInf
 	}
 }
 
-func reconcileDroidUsageSnapshots(ctx context.Context, snapshots []droidSessionSnapshot) ([]TokenEntry, error) {
-	ledger, err := openDroidUsageLedger(ctx)
+func reconcileDroidUsageSnapshots(ctx context.Context, stateDir string, snapshots []droidSessionSnapshot) ([]TokenEntry, error) {
+	ledger, err := openDroidUsageLedger(ctx, stateDir)
 	if err != nil {
 		return nil, err
 	}

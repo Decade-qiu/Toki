@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -26,25 +25,6 @@ func ParseOhMyClaudeCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 	dirEntries, err := os.ReadDir(sessionsDir)
 	if err != nil {
 		return &ParseResult{}, err
-	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		files := make([]scanFile, 0, len(dirEntries))
-		for _, dirEntry := range dirEntries {
-			if dirEntry.IsDir() || filepath.Ext(dirEntry.Name()) != ".json" {
-				continue
-			}
-			filePath := filepath.Join(sessionsDir, dirEntry.Name())
-			files = append(files, scanFile{
-				Path: filePath,
-				Parse: func() (*ParseResult, error) {
-					return parseOhMyClaudeCodeFile(filePath)
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseOhMyClaudeCodeFileToSink(filePath, sink)
-				},
-			})
-		}
-		return parseSourceFilesToFullReportStore(ohMyClaudeCodeSource, files, opts)
 	}
 
 	for _, dirEntry := range dirEntries {
@@ -87,37 +67,6 @@ func parseOhMyClaudeCodeFile(path string) (*ParseResult, error) {
 		return &ParseResult{}, err
 	}
 	return ohMyClaudeCodeSessionResult(session)
-}
-
-func parseOhMyClaudeCodeFileToSink(path string, sink fullReportFileSink) error {
-	f, err := openFullReportLegacyJSONFile(path, ohMyClaudeCodeSource)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	var session ohMyClaudeCodeSession
-	decoder := json.NewDecoder(f)
-	if err := decodeJSONObjectFieldsStrict(decoder, map[string]func(*json.Decoder) error{
-		"session_id": func(dec *json.Decoder) error { return dec.Decode(&session.SessionID) },
-		"ended_at":   func(dec *json.Decoder) error { return dec.Decode(&session.EndedAt) },
-		"reason":     func(dec *json.Decoder) error { return dec.Decode(&session.Reason) },
-		"agents_spawned": func(dec *json.Decoder) error {
-			return dec.Decode(&session.AgentsSpawned)
-		},
-		"agents_completed": func(dec *json.Decoder) error {
-			return dec.Decode(&session.AgentsCompleted)
-		},
-		"modes_used": func(dec *json.Decoder) error { return dec.Decode(&session.ModesUsed) },
-	}); err != nil {
-		return err
-	}
-
-	result, err := ohMyClaudeCodeSessionResult(session)
-	if err != nil {
-		return err
-	}
-	return stageParseResultToFullReportStore(sink, result, ohMyClaudeCodeSource)
 }
 
 func ohMyClaudeCodeSessionResult(session ohMyClaudeCodeSession) (*ParseResult, error) {

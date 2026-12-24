@@ -16,10 +16,7 @@ import (
 // per-key merging, deduplication, and the skill/MCP counters that ride
 // along with a bucket.
 
-var (
-	errJSONLRecordTooLarge          = errors.New("JSONL record exceeds maximum byte limit")
-	errFullReportOversizedJSONLLine = errJSONLRecordTooLarge
-)
+var errJSONLRecordTooLarge = errors.New("JSONL record exceeds maximum byte limit")
 
 const defaultJSONLMaxLineBytes int64 = 128 * 1024 * 1024
 
@@ -76,15 +73,6 @@ type SessionEvent struct {
 	// empty when the parser has no stable per-event id; such events skip
 	// dedup and behave like before.
 	EventID string
-	// Kind classifies events for local autonomy metrics. Empty means "message".
-	Kind string
-	// HandoffEligible marks observable agent execution, such as tool calls,
-	// commands, file edits, or browser actions. Autonomy tracking starts at the
-	// first such event after the user's task handoff.
-	HandoffEligible bool
-	// AutonomousActivity marks events that can contribute to observed agent
-	// driving time after handoff.
-	AutonomousActivity bool
 }
 
 type ParseResult struct {
@@ -96,23 +84,14 @@ type ParseResult struct {
 	// fresh enough to be trusted for destructive full-sync replacement.
 	Degraded       bool
 	DegradedReason string
-	// EditLines holds applied, deduped AI-authored edit deltas (code_metric_version=2)
-	// for parsers that extract real edit lines from tool logs (Claude family today).
-	// Empty for parsers without edit telemetry — those buckets get no codeline data.
-	EditLines  []EditLineEntry
-	CacheState json.RawMessage
-	// fullReportStored marks a source whose raw rows were written to the
-	// resumable full-report store instead of being retained in these slices.
-	fullReportStored  bool
-	fullReportSource  string
-	fullReportSources []string
+	CacheState     json.RawMessage
 }
 
 // releaseParseResult nils out the large slice/byte fields of a ParseResult so
 // the GC can reclaim the underlying arrays once the caller has finished
 // aggregating them. Called after AggregateToBuckets / sessionsFromResult to
 // avoid holding every parser's raw TokenEntry/SessionEvent rows in memory for
-// the duration of gatherAllUsageData + Ingest.
+// the duration of gatherAllUsageData.
 func releaseParseResult(r *ParseResult) {
 	if r == nil {
 		return
@@ -121,7 +100,6 @@ func releaseParseResult(r *ParseResult) {
 	r.Buckets = nil
 	r.Events = nil
 	r.Sessions = nil
-	r.EditLines = nil
 	r.CacheState = nil
 }
 
@@ -227,12 +205,6 @@ func mergeBucketsByKey(buckets []BucketPayload) []BucketPayload {
 			out[idx].CacheCreation1hInputTokens += min(b.CacheCreation1hInputTokens, b.CacheCreationInputTokens)
 			out[idx].ReasoningOutputTokens += b.ReasoningOutputTokens
 			out[idx].TotalTokens += b.TotalTokens
-			out[idx].LinesAdded += b.LinesAdded
-			out[idx].LinesDeleted += b.LinesDeleted
-			out[idx].LinesNet += b.LinesNet
-			if b.CodeMetricVersion > out[idx].CodeMetricVersion {
-				out[idx].CodeMetricVersion = b.CodeMetricVersion
-			}
 			out[idx].Skills = mergeSkills(out[idx].Skills, b.Skills)
 			out[idx].SkillCounts = mergeSkillCounts(out[idx].SkillCounts, b.SkillCounts)
 			if len(b.SkillTokens) > 0 {

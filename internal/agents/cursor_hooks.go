@@ -3,7 +3,6 @@ package agents
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -52,24 +51,6 @@ func ParseCursorHooksLogsWithOptions(opts scanOptions) (*ParseResult, error) {
 		return &ParseResult{}, nil
 	}
 
-	if opts.FullReportStore != nil && opts.FullScan {
-		seenGenerations := make(map[string]bool)
-		files := make([]scanFile, 0, len(hookFiles))
-		for _, fp := range hookFiles {
-			path := fp
-			files = append(files, scanFile{
-				Path: path,
-				Parse: func() (*ParseResult, error) {
-					return parseHookLogFileResult(path, seenGenerations)
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseHookLogFileToSink(path, seenGenerations, sink)
-				},
-			})
-		}
-		return parseSourceFilesToFullReportStore("cursor-hooks", files, opts)
-	}
-
 	var entries []TokenEntry
 	var events []SessionEvent
 	seenGenerations := make(map[string]bool)
@@ -104,19 +85,6 @@ func parseHookLogFileResult(path string, seenGenerations map[string]bool) (*Pars
 		return nil
 	})
 	return &ParseResult{Entries: entries, Events: events}, err
-}
-
-func parseHookLogFileToSink(path string, seenGenerations map[string]bool, sink fullReportFileSink) error {
-	return parseHookLogFileWithVisitor(path, func(ev parsedHookEvent) error {
-		entry, event, ok := cursorHookUsageRows(ev, seenGenerations)
-		if !ok {
-			return nil
-		}
-		if err := sink.AddEntry(entry); err != nil {
-			return err
-		}
-		return sink.AddEvent(event)
-	})
 }
 
 func cursorHookUsageRows(ev parsedHookEvent, seenGenerations map[string]bool) (TokenEntry, SessionEvent, bool) {

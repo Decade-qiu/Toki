@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/decade-app/decade/internal/security"
 )
 
 // grokAuthEntry is one account blob under ~/.grok/auth.json. The file is a map
@@ -174,6 +176,10 @@ func LoadGrokPlanWithCred(now time.Time, liveFetch bool, cred ProviderCredential
 }
 
 func LoadGrokPlanWithContext(parentCtx context.Context, now time.Time, liveFetch bool, cred ProviderCredential, fetcher func(ctx context.Context, accessToken string) (*grokUsageBundle, error)) PlanProviderResult {
+	return loadGrokPlanWithClient(parentCtx, now, liveFetch, cred, nil, fetcher)
+}
+
+func loadGrokPlanWithClient(parentCtx context.Context, now time.Time, liveFetch bool, cred ProviderCredential, client *http.Client, fetcher func(ctx context.Context, accessToken string) (*grokUsageBundle, error)) PlanProviderResult {
 	card := MenubarPlanCard{
 		Provider:    PlanProviderGrok,
 		DisplayName: "Grok",
@@ -222,7 +228,7 @@ func LoadGrokPlanWithContext(parentCtx context.Context, now time.Time, liveFetch
 
 	if fetcher == nil {
 		fetcher = func(ctx context.Context, accessToken string) (*grokUsageBundle, error) {
-			return fetchGrokUsageHTTPWithHeaders(ctx, accessToken, cred.Headers)
+			return fetchGrokUsageHTTPWithClient(ctx, client, accessToken, cred.Headers)
 		}
 	}
 
@@ -354,31 +360,40 @@ func grokQuotaFromAmounts(key, label string, used, limit *grokMoneyVal, resetsAt
 const grokBillingURL = "https://cli-chat-proxy.grok.com/v1/billing"
 const grokSettingsURL = "https://cli-chat-proxy.grok.com/v1/settings"
 
-var grokHTTPClient = mustAllowlistClient(8*time.Second, "cli-chat-proxy.grok.com")
-
 func fetchGrokUsageHTTP(ctx context.Context, accessToken string) (*grokUsageBundle, error) {
-	return fetchGrokUsageHTTPWithHeaders(ctx, accessToken, nil)
+	return fetchGrokUsageHTTPWithClient(ctx, nil, accessToken, nil)
 }
 
 func fetchGrokUsageHTTPWithHeaders(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokUsageBundle, error) {
+	return fetchGrokUsageHTTPWithClient(ctx, nil, accessToken, customHeaders)
+}
+
+func fetchGrokUsageHTTPWithClient(ctx context.Context, client *http.Client, accessToken string, customHeaders map[string]string) (*grokUsageBundle, error) {
 	if strings.TrimSpace(accessToken) == "" && (customHeaders == nil || len(customHeaders) == 0) {
 		return nil, errors.New("missing access token")
 	}
-	billing, err := grokDoGETBilling(ctx, accessToken, customHeaders)
+	if client == nil {
+		var err error
+		client, err = security.NewAllowlistClient(8*time.Second, "cli-chat-proxy.grok.com")
+		if err != nil {
+			return nil, err
+		}
+	}
+	billing, err := grokDoGETBilling(ctx, client, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
 	bundle := &grokUsageBundle{Billing: billing}
 	// Settings is best-effort: tier label only. A settings failure must not
 	// hide a successful billing response.
-	if settings, err := grokDoGETSettings(ctx, accessToken, customHeaders); err == nil {
+	if settings, err := grokDoGETSettings(ctx, client, accessToken, customHeaders); err == nil {
 		bundle.Settings = settings
 	}
 	return bundle, nil
 }
 
-func grokDoGETBilling(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokBillingResponse, error) {
-	body, err := grokDoGET(ctx, grokBillingURL, accessToken, customHeaders)
+func grokDoGETBilling(ctx context.Context, client *http.Client, accessToken string, customHeaders map[string]string) (*grokBillingResponse, error) {
+	body, err := grokDoGET(ctx, client, grokBillingURL, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -389,8 +404,8 @@ func grokDoGETBilling(ctx context.Context, accessToken string, customHeaders map
 	return &out, nil
 }
 
-func grokDoGETSettings(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokSettingsResponse, error) {
-	body, err := grokDoGET(ctx, grokSettingsURL, accessToken, customHeaders)
+func grokDoGETSettings(ctx context.Context, client *http.Client, accessToken string, customHeaders map[string]string) (*grokSettingsResponse, error) {
+	body, err := grokDoGET(ctx, client, grokSettingsURL, accessToken, customHeaders)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +416,7 @@ func grokDoGETSettings(ctx context.Context, accessToken string, customHeaders ma
 	return &out, nil
 }
 
-func grokDoGET(ctx context.Context, endpoint, accessToken string, customHeaders map[string]string) ([]byte, error) {
+func grokDoGET(ctx context.Context, client *http.Client, endpoint, accessToken string, customHeaders map[string]string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -413,7 +428,7 @@ func grokDoGET(ctx context.Context, endpoint, accessToken string, customHeaders 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Decade/0.1")
 	applyCustomHeaders(req, customHeaders)
-	resp, err := grokHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

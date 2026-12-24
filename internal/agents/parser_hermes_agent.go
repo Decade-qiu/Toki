@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"math"
@@ -80,9 +79,6 @@ func ParseHermesAgentWithOptions(opts scanOptions) (*ParseResult, error) {
 				}
 				return res, nil
 			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseHermesAgentDBToSink(dbPath, sink)
-			},
 		})
 	}
 	return parseSourceFilesWithAggregatedCache("hermes-agent", files, opts, dedupeTokenEntriesByKey)
@@ -108,18 +104,6 @@ func parseHermesAgentDB(dbPath string) (*ParseResult, error) {
 	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
 }
 
-func parseHermesAgentDBToSink(dbPath string, sink fullReportFileSink) error {
-	db, err := sql.Open(sqliteDriver, dbPath+"?mode=ro")
-	if err != nil {
-		return nil
-	}
-	defer db.Close()
-	if err := readHermesAgentUsageToSink(db, sink); err != nil {
-		return err
-	}
-	return readHermesAgentSessionsToSink(db, sink)
-}
-
 func readHermesAgentUsage(db *sql.DB) ([]TokenEntry, error) {
 	var entries []TokenEntry
 	err := readHermesAgentUsageWithEmit(db, func(entry TokenEntry) error {
@@ -127,10 +111,6 @@ func readHermesAgentUsage(db *sql.DB) ([]TokenEntry, error) {
 		return nil
 	})
 	return entries, err
-}
-
-func readHermesAgentUsageToSink(db *sql.DB, sink fullReportFileSink) error {
-	return readHermesAgentUsageWithEmit(db, sink.AddEntry)
 }
 
 func readHermesAgentUsageWithEmit(db *sql.DB, emit func(TokenEntry) error) error {
@@ -216,10 +196,6 @@ func readHermesAgentSessions(db *sql.DB) ([]SessionEvent, error) {
 		return nil
 	})
 	return events, err
-}
-
-func readHermesAgentSessionsToSink(db *sql.DB, sink fullReportFileSink) error {
-	return readHermesAgentSessionsWithEmit(db, sink.AddEvent)
 }
 
 func readHermesAgentSessionsWithEmit(db *sql.DB, emit func(SessionEvent) error) error {

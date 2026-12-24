@@ -13,13 +13,14 @@
 		100000000000000000000007 = {isa = PBXBuildFile; productRef = 800000000000000000000004; };
 		100000000000000000000008 = {isa = PBXBuildFile; productRef = 800000000000000000000005; };
 		100000000000000000000009 = {isa = PBXBuildFile; productRef = 800000000000000000000007; };
+		100000000000000000000010 = {isa = PBXBuildFile; productRef = 800000000000000000000008; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		200000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = image.icns; path = packaging/Toki.icns; sourceTree = SOURCE_ROOT; };
 		200000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Preview.xcconfig; sourceTree = SOURCE_ROOT; };
 		200000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Toki.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		200000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Packages/TokiKit/Tests/TokiKitTests/DashboardTests.swift; sourceTree = SOURCE_ROOT; };
+		200000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/TokiTests/AppModelTests.swift; sourceTree = SOURCE_ROOT; };
 		200000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TokiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = SOURCE_ROOT; };
         200000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Toki.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -59,16 +60,29 @@
 		400000000000000000000003 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 
 		400000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000006,); runOnlyForDeploymentPostprocessing = 0; };
-		400000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000007, 100000000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000005 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000007, 100000000000000000000008, 100000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
+
+		500000000000000000000004 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 500000000000000000000002;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000001;
+			remoteInfo = Toki;
+		};
+		500000000000000000000005 = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000001;
+			targetProxy = 500000000000000000000004;
+		};
 
 		500000000000000000000003 /* TokiTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 700000000000000000000003;
 			buildPhases = (400000000000000000000004, 400000000000000000000005,);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (500000000000000000000005,);
 			name = TokiTests;
-			packageProductDependencies = (800000000000000000000004, 800000000000000000000005,);
+			packageProductDependencies = (800000000000000000000004, 800000000000000000000005, 800000000000000000000008,);
 			productName = TokiTests;
 			productReference = 200000000000000000000007;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -128,15 +142,16 @@
 		};
 		600000000000000000000003 = {isa = XCBuildConfiguration; baseConfigurationReference = 200000000000000000000004; buildSettings = {}; name = Debug; };
 		600000000000000000000004 = {isa = XCBuildConfiguration; baseConfigurationReference = 200000000000000000000009; buildSettings = {}; name = Release; };
-		600000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_NAME = TokiTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-"; }; name = Debug; };
-		600000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 14.0; PRODUCT_NAME = TokiTests; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; SWIFT_VERSION = 6.0; CODE_SIGN_IDENTITY = "-"; }; name = Release; };
+		600000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_IDENTITY = "-"; GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 13.0; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; PRODUCT_NAME = TokiTests; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Toki Preview.app/Contents/MacOS/Toki Preview"; }; name = Debug; };
+		600000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_IDENTITY = "-"; GENERATE_INFOPLIST_FILE = YES; MACOSX_DEPLOYMENT_TARGET = 13.0; PRODUCT_BUNDLE_IDENTIFIER = io.github.decade-app.decade.preview.tests; PRODUCT_NAME = TokiTests; SWIFT_VERSION = 6.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Toki.app/Contents/MacOS/Toki"; }; name = Release; };
 		700000000000000000000003 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000005, 600000000000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		800000000000000000000004 = {isa = XCSwiftPackageProductDependency; productName = TokiCore; };
 		800000000000000000000005 = {isa = XCSwiftPackageProductDependency; productName = TokiData; };
 		700000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000001, 600000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		700000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (600000000000000000000003, 600000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		800000000000000000000006 = {isa = XCLocalSwiftPackageReference; relativePath = proxy; };
+		800000000000000000000006 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/TokiProxy; };
 		800000000000000000000007 = {isa = XCSwiftPackageProductDependency; productName = TokiProxy; };
+		800000000000000000000008 = {isa = XCSwiftPackageProductDependency; productName = TokiProxy; };
 		800000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/TokiKit; };
 		800000000000000000000002 = {isa = XCSwiftPackageProductDependency; productName = TokiCore; };
 		800000000000000000000003 = {isa = XCSwiftPackageProductDependency; productName = TokiData; };

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 )
 
 var cursorGroupedScanJobs = [...]string{
@@ -41,38 +40,27 @@ var canonicalUsageScanAggregationOrder = [...]string{
 }
 
 type usageScanOutput struct {
-	buckets          []BucketPayload
-	sessions         []SessionPayload
-	autonomySessions []AutonomySessionPayload
-	autonomyStatuses []AutonomySourceStatusPayload
-	summaries        []parserSummary
-	logs             []string
-	gatherErr        error
+	buckets   []BucketPayload
+	sessions  []SessionPayload
+	logs      []string
+	gatherErr error
 }
 
 type usageScanAggregation struct {
-	buckets          []BucketPayload
-	sessions         []SessionPayload
-	autonomySessions []AutonomySessionPayload
-	autonomyStatuses []AutonomySourceStatusPayload
-	summaries        []parserSummary
-	gatherErr        error
+	buckets   []BucketPayload
+	sessions  []SessionPayload
+	gatherErr error
 }
 
 type usageScanAggregator struct {
-	jobNames            []string
-	outputs             []usageScanOutput
-	outputIndexes       []int
-	jobErrors           map[string]error
-	cursorResults       map[string]scanJobResult
-	cursorOutputIndex   int
-	autonomyWindowStart time.Time
-	autonomyWindowEnd   time.Time
-	skipAutonomy        bool
-	skipEditLines       bool
+	jobNames          []string
+	outputs           []usageScanOutput
+	outputIndexes     []int
+	cursorResults     map[string]scanJobResult
+	cursorOutputIndex int
 }
 
-func newUsageScanAggregator(jobs []scanJob, autonomyWindowStart, autonomyWindowEnd time.Time) *usageScanAggregator {
+func newUsageScanAggregator(jobs []scanJob) *usageScanAggregator {
 	jobNames := make([]string, len(jobs))
 	jobIndexes := make(map[string]int, len(jobs))
 	cursorOutputIndex := -1
@@ -90,14 +78,11 @@ func newUsageScanAggregator(jobs []scanJob, autonomyWindowStart, autonomyWindowE
 		}
 	}
 	return &usageScanAggregator{
-		jobNames:            jobNames,
-		outputs:             make([]usageScanOutput, len(jobs)),
-		outputIndexes:       outputIndexes,
-		jobErrors:           make(map[string]error, len(jobs)),
-		cursorResults:       make(map[string]scanJobResult, len(cursorGroupedScanJobs)),
-		cursorOutputIndex:   cursorOutputIndex,
-		autonomyWindowStart: autonomyWindowStart,
-		autonomyWindowEnd:   autonomyWindowEnd,
+		jobNames:          jobNames,
+		outputs:           make([]usageScanOutput, len(jobs)),
+		outputIndexes:     outputIndexes,
+		cursorResults:     make(map[string]scanJobResult, len(cursorGroupedScanJobs)),
+		cursorOutputIndex: cursorOutputIndex,
 	}
 }
 
@@ -120,7 +105,6 @@ func (a *usageScanAggregator) consume(completion scanJobCompletion) error {
 			completion.result.name,
 		)
 	}
-	a.jobErrors[jobName] = completion.result.err
 
 	if isCursorGroupedScanJob(jobName) {
 		if _, exists := a.cursorResults[jobName]; exists {
@@ -144,16 +128,6 @@ func (a *usageScanAggregator) consume(completion scanJobCompletion) error {
 	}
 	a.outputs[completion.index] = output
 	return nil
-}
-
-func (a *usageScanAggregator) lightweightJobResults() map[string]scanJobResult {
-	results := make(map[string]scanJobResult, len(a.jobErrors))
-	for _, jobName := range a.jobNames {
-		if err, ok := a.jobErrors[jobName]; ok {
-			results[jobName] = scanJobResult{name: jobName, err: err}
-		}
-	}
-	return results
 }
 
 func (a *usageScanAggregator) finish() (usageScanAggregation, error) {
@@ -185,15 +159,6 @@ func (a *usageScanAggregator) finish() (usageScanAggregation, error) {
 		}
 		aggregate.buckets = append(aggregate.buckets, output.buckets...)
 		aggregate.sessions = append(aggregate.sessions, output.sessions...)
-		aggregate.autonomySessions = append(aggregate.autonomySessions, output.autonomySessions...)
-		for _, status := range output.autonomyStatuses {
-			if status.Status == "ok" {
-				aggregate.autonomyStatuses = appendAutonomyOKStatus(aggregate.autonomyStatuses, status.Source)
-			} else {
-				aggregate.autonomyStatuses = append(aggregate.autonomyStatuses, status)
-			}
-		}
-		aggregate.summaries = append(aggregate.summaries, output.summaries...)
 		if aggregate.gatherErr == nil && output.gatherErr != nil {
 			aggregate.gatherErr = output.gatherErr
 		}
@@ -201,7 +166,6 @@ func (a *usageScanAggregator) finish() (usageScanAggregation, error) {
 
 	aggregate.buckets = mergeBucketsByKey(aggregate.buckets)
 	aggregate.sessions = dedupeSessionsBySourceHash(aggregate.sessions)
-	aggregate.autonomySessions = dedupeAutonomySessionsBySourceHash(aggregate.autonomySessions)
 	sortUsageScanAggregation(&aggregate)
 	return aggregate, nil
 }
@@ -230,39 +194,13 @@ func (a *usageScanAggregator) validateOutputCoverage() error {
 func (a *usageScanAggregator) aggregateIndependentResult(jobName string, result scanJobResult) (usageScanOutput, error) {
 	switch jobName {
 	case "claude-code", coworkSource, "codex", "zed":
-		return aggregateEditLineScanResult(
-			jobName,
-			result,
-			a.autonomyWindowStart,
-			a.autonomyWindowEnd,
-			a.skipAutonomy,
-			a.skipEditLines,
-		), nil
+		return aggregateStandardScanResult(jobName, result, true), nil
 	case ohMyClaudeCodeSource, grokBuildSource, "gemini-cli", "amp", "copilot",
 		kimiCodeSource, "openclaw", "claude-app",
-		"hermes-agent", "antigravity-cli", "omp", piSource, droidSource, dshSource:
-		return aggregateUnsupportedScanResult(
-			jobName,
-			result,
-			a.autonomyWindowStart,
-			a.autonomyWindowEnd,
-			a.skipAutonomy,
-		), nil
-	case "opencode":
-		return aggregateMultiSourceScanResult(
-			jobName,
-			result,
-			a.autonomyWindowStart,
-			a.autonomyWindowEnd,
-			a.skipAutonomy,
-		), nil
+		"hermes-agent", "antigravity-cli", "omp", piSource, droidSource, dshSource, "opencode":
+		return aggregateStandardScanResult(jobName, result, false), nil
 	case "antigravity":
-		return aggregateAntigravityScanResult(
-			result,
-			a.autonomyWindowStart,
-			a.autonomyWindowEnd,
-			a.skipAutonomy,
-		), nil
+		return aggregateAntigravityScanResult(result), nil
 	default:
 		releaseScanJobResult(&result)
 		return usageScanOutput{}, fmt.Errorf("aggregate scan completion: unsupported job %q", jobName)
@@ -279,128 +217,34 @@ func bucketsFromResult(r *ParseResult) []BucketPayload {
 	return AggregateToBuckets(r.Entries)
 }
 
-func aggregateEditLineScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy, skipEditLines bool) usageScanOutput {
+func aggregateStandardScanResult(source string, job scanJobResult, propagateRebuildErr bool) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		output := usageScanOutput{
 			logs: []string{fmt.Sprintf("  %s: %v", source, job.err)},
-			autonomyStatuses: []AutonomySourceStatusPayload{{
-				Source: source,
-				Status: "failed",
-				Error:  job.err.Error(),
-			}},
 		}
-		if errors.Is(job.err, errScanCacheBackgroundRebuildIncomplete) {
+		if propagateRebuildErr && errors.Is(job.err, errScanCacheBackgroundRebuildIncomplete) {
 			output.gatherErr = job.err
 		}
 		return output
 	}
 
-	output := usageScanOutput{
-		autonomyStatuses: []AutonomySourceStatusPayload{{Source: source, Status: "ok"}},
-	}
-	if !hasParseResultData(job.result) {
-		return output
-	}
-	buckets := bucketsFromResult(job.result)
-	if !skipEditLines && len(job.result.EditLines) > 0 {
-		buckets = applyEditLinesToBuckets(buckets, job.result.EditLines)
-	}
-	output.buckets = buckets
-	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	if !skipAutonomy {
-		output.autonomySessions = append(
-			output.autonomySessions,
-			autonomySessionsFromResult(job.result, source, windowStart, windowEnd)...,
-		)
-	}
-	output.summaries = append(output.summaries, parserSummary{
-		source:   source,
-		buckets:  len(output.buckets),
-		sessions: len(output.sessions),
-		autonomy: len(output.autonomySessions),
-	})
-	return output
-}
-
-func aggregateUnsupportedScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
-	defer releaseScanJobResult(&job)
-	if job.err != nil {
-		return usageScanOutput{logs: []string{fmt.Sprintf("  %s: %v", source, job.err)}}
-	}
-
-	output := usageScanOutput{
-		autonomyStatuses: []AutonomySourceStatusPayload{{Source: source, Status: "ok"}},
-	}
+	var output usageScanOutput
 	if !hasParseResultData(job.result) {
 		return output
 	}
 	output.buckets = bucketsFromResult(job.result)
 	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	if !skipAutonomy {
-		output.autonomySessions = append(
-			output.autonomySessions,
-			unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
-		)
-	}
-	output.summaries = append(output.summaries, parserSummary{
-		source:   source,
-		buckets:  len(output.buckets),
-		sessions: len(output.sessions),
-		autonomy: len(output.autonomySessions),
-	})
 	return output
 }
 
-func aggregateMultiSourceScanResult(source string, job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
-	defer releaseScanJobResult(&job)
-	if job.err != nil {
-		return usageScanOutput{logs: []string{fmt.Sprintf("  %s: %v", source, job.err)}}
-	}
-
-	output := usageScanOutput{
-		autonomyStatuses: []AutonomySourceStatusPayload{{Source: source, Status: "ok"}},
-	}
-	if !hasParseResultData(job.result) {
-		return output
-	}
-	output.buckets = bucketsFromResult(job.result)
-	output.sessions = append(output.sessions, sessionsFromResult(job.result, source)...)
-	if !skipAutonomy {
-		output.autonomySessions = append(
-			output.autonomySessions,
-			unsupportedAutonomySessionsFromSessions(output.sessions, source, windowStart, windowEnd)...,
-		)
-	}
-	output.autonomyStatuses = appendAutonomyOKStatusesBySource(
-		output.autonomyStatuses,
-		source,
-		output.buckets,
-		output.sessions,
-		output.autonomySessions,
-	)
-	output.summaries = appendParserSummariesBySource(
-		output.summaries,
-		source,
-		output.buckets,
-		output.sessions,
-		output.autonomySessions,
-	)
-	return output
-}
-
-func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd time.Time, skipAutonomy bool) usageScanOutput {
+func aggregateAntigravityScanResult(job scanJobResult) usageScanOutput {
 	defer releaseScanJobResult(&job)
 	if job.err != nil {
 		return usageScanOutput{logs: []string{fmt.Sprintf("  antigravity: %v", job.err)}}
 	}
 
-	output := usageScanOutput{
-		autonomyStatuses: []AutonomySourceStatusPayload{
-			{Source: "antigravity-ide", Status: "ok"},
-			{Source: "antigravity", Status: "ok"},
-		},
-	}
+	var output usageScanOutput
 	for _, result := range job.results {
 		if !hasParseResultData(result) {
 			continue
@@ -413,21 +257,8 @@ func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd ti
 		} else if len(result.Events) > 0 {
 			source = result.Events[0].Source
 		}
-		buckets := bucketsFromResult(result)
-		sessions := sessionsFromResult(result, source)
-		var autonomySessions []AutonomySessionPayload
-		if !skipAutonomy {
-			autonomySessions = unsupportedAutonomySessionsFromSessions(sessions, source, windowStart, windowEnd)
-		}
-		output.buckets = append(output.buckets, buckets...)
-		output.sessions = append(output.sessions, sessions...)
-		output.autonomySessions = append(output.autonomySessions, autonomySessions...)
-		output.summaries = append(output.summaries, parserSummary{
-			source:   source,
-			buckets:  len(buckets),
-			sessions: len(sessions),
-			autonomy: len(autonomySessions),
-		})
+		output.buckets = append(output.buckets, bucketsFromResult(result)...)
+		output.sessions = append(output.sessions, sessionsFromResult(result, source)...)
 	}
 	return output
 }
@@ -462,8 +293,6 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 		cursorHooksResult = &ParseResult{}
 	}
 
-	cursorAutonomyOK := cursorWSJob.err == nil && cursorHooksJob.err == nil
-
 	wsForMerge := &ParseResult{}
 	if cursorWSJob.err == nil {
 		wsForMerge = cursorWSResult
@@ -477,40 +306,9 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 	defer releaseParseResult(cursorResult)
 
 	output := usageScanOutput{logs: logs}
-	cursorHasData := hasParseResultData(cursorResult)
-	if cursorAutonomyOK {
-		output.autonomyStatuses = append(output.autonomyStatuses, AutonomySourceStatusPayload{Source: "cursor", Status: "ok"})
-	} else if cursorHasData ||
-		cursorParserFailed(cursorWSJob.err) ||
-		cursorParserFailed(cursorHooksJob.err) {
-		output.autonomyStatuses = append(output.autonomyStatuses, AutonomySourceStatusPayload{
-			Source: "cursor",
-			Status: "failed",
-			Error:  "one or more cursor parsers failed",
-		})
-	}
-
 	if hasParseResultData(cursorResult) {
-		buckets := bucketsFromResult(cursorResult)
-		sessions := sessionsFromResult(cursorResult, "cursor")
-		var autonomySessions []AutonomySessionPayload
-		if cursorAutonomyOK && !a.skipAutonomy {
-			autonomySessions = unsupportedAutonomySessionsFromSessions(
-				sessions,
-				"cursor",
-				a.autonomyWindowStart,
-				a.autonomyWindowEnd,
-			)
-		}
-		output.buckets = append(output.buckets, buckets...)
-		output.sessions = append(output.sessions, sessions...)
-		output.autonomySessions = append(output.autonomySessions, autonomySessions...)
-		output.summaries = append(output.summaries, parserSummary{
-			source:   "cursor",
-			buckets:  len(buckets),
-			sessions: len(sessions),
-			autonomy: len(autonomySessions),
-		})
+		output.buckets = append(output.buckets, bucketsFromResult(cursorResult)...)
+		output.sessions = append(output.sessions, sessionsFromResult(cursorResult, "cursor")...)
 	}
 	return output
 }
@@ -565,47 +363,5 @@ func sortUsageScanAggregation(aggregate *usageScanAggregation) {
 			return left.Project < right.Project
 		}
 		return left.FirstMessageAt < right.FirstMessageAt
-	})
-	sort.SliceStable(aggregate.autonomySessions, func(i, j int) bool {
-		left := aggregate.autonomySessions[i]
-		right := aggregate.autonomySessions[j]
-		if left.Hostname != right.Hostname {
-			return left.Hostname < right.Hostname
-		}
-		if left.Source != right.Source {
-			return left.Source < right.Source
-		}
-		if left.SessionHash != right.SessionHash {
-			return left.SessionHash < right.SessionHash
-		}
-		if left.Project != right.Project {
-			return left.Project < right.Project
-		}
-		return left.FirstEventAt < right.FirstEventAt
-	})
-	sort.SliceStable(aggregate.autonomyStatuses, func(i, j int) bool {
-		left := aggregate.autonomyStatuses[i]
-		right := aggregate.autonomyStatuses[j]
-		if left.Source != right.Source {
-			return left.Source < right.Source
-		}
-		if left.Status != right.Status {
-			return left.Status < right.Status
-		}
-		return left.Error < right.Error
-	})
-	sort.SliceStable(aggregate.summaries, func(i, j int) bool {
-		left := aggregate.summaries[i]
-		right := aggregate.summaries[j]
-		if left.source != right.source {
-			return left.source < right.source
-		}
-		if left.buckets != right.buckets {
-			return left.buckets < right.buckets
-		}
-		if left.sessions != right.sessions {
-			return left.sessions < right.sessions
-		}
-		return left.autonomy < right.autonomy
 	})
 }

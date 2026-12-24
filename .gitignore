@@ -3,8 +3,8 @@
 *.log
 .DS_Store
 __pycache__/
-/proxy/.build/
-/proxy/.swiftpm/
+/Packages/TokiProxy/.build/
+/Packages/TokiProxy/.swiftpm/
 .env
 .env.*
 *.db

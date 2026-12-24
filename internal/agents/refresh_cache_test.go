@@ -95,8 +95,6 @@ func TestAggregatedScanCacheSkipsUnusedColumnsAndTracksMutations(t *testing.T) {
 	cacheDB := filepath.Join(root, "cache.db")
 	opts := scanOptions{
 		scanCachePathOverride:     cacheDB,
-		SkipAutonomyEvents:        true,
-		SkipEditLines:             true,
 		AllowPreAggregatedBuckets: true,
 	}
 	dir := filepath.Join(root, "sessions")
@@ -118,9 +116,9 @@ func TestAggregatedScanCacheSkipsUnusedColumnsAndTracksMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Entries) != 0 || len(first.Events) != 0 || len(first.EditLines) != 0 || len(first.Buckets) != 1 {
-		t.Fatalf("unexpected first aggregated result: entries=%d events=%d editLines=%d buckets=%d",
-			len(first.Entries), len(first.Events), len(first.EditLines), len(first.Buckets))
+	if len(first.Entries) != 0 || len(first.Events) != 0 || len(first.Buckets) != 1 {
+		t.Fatalf("unexpected first aggregated result: entries=%d events=%d buckets=%d",
+			len(first.Entries), len(first.Events), len(first.Buckets))
 	}
 
 	// Corrupt events_json in scan_files to prove aggregated cache hit never reads it.

@@ -95,10 +95,14 @@ type AntigravityPlanOptions struct {
 // LoadAntigravityPlan probes the local language server. fetcher is injected
 // for tests; production callers pass nil.
 func LoadAntigravityPlan(now time.Time, localDiscovery bool, fetcher func(ctx context.Context) (*antigravityUserStatusResponse, error)) PlanProviderResult {
-	return LoadAntigravityPlanWithOptions(now, AntigravityPlanOptions{LocalDiscovery: localDiscovery}, fetcher)
+	return LoadAntigravityPlanWithContext(context.Background(), now, AntigravityPlanOptions{LocalDiscovery: localDiscovery}, fetcher)
 }
 
 func LoadAntigravityPlanWithOptions(now time.Time, opts AntigravityPlanOptions, fetcher func(ctx context.Context) (*antigravityUserStatusResponse, error)) PlanProviderResult {
+	return LoadAntigravityPlanWithContext(context.Background(), now, opts, fetcher)
+}
+
+func LoadAntigravityPlanWithContext(parentCtx context.Context, now time.Time, opts AntigravityPlanOptions, fetcher func(ctx context.Context) (*antigravityUserStatusResponse, error)) PlanProviderResult {
 	opts.ManualBaseURL = strings.TrimSpace(opts.ManualBaseURL)
 	opts.ManualCSRFToken = strings.TrimSpace(opts.ManualCSRFToken)
 	card := MenubarPlanCard{
@@ -113,7 +117,10 @@ func LoadAntigravityPlanWithOptions(now time.Time, opts AntigravityPlanOptions, 
 		source = "antigravity-manual"
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 4*time.Second)
 	defer cancel()
 
 	var resp *antigravityUserStatusResponse

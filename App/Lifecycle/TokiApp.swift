@@ -40,6 +40,9 @@ final class TokiApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return
+        }
         status = StatusItemController(model: model)
         model.reload()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),

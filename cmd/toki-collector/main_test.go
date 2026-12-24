@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/decade-app/decade/internal/application"
 	"github.com/decade-app/decade/internal/collector"
 	"github.com/decade-app/decade/internal/config"
+	"github.com/decade-app/decade/internal/diagnostics"
 	"github.com/decade-app/decade/internal/domain"
 	"github.com/decade-app/decade/internal/engine"
 	"github.com/decade-app/decade/internal/store/localfiles"
@@ -173,5 +175,43 @@ func TestRebuildPreservesForeignHostHistory(t *testing.T) {
 	}
 	if len(byID) != 2 || byID["foreign:1"].InputTokens != 5000 || byID["local:fresh"].InputTokens != 1234 {
 		t.Fatalf("unexpected events after rebuild: %#v", byID)
+	}
+}
+
+func TestPartialLogsSanitizedDiagnosticAndReportNeverWritesLogs(t *testing.T) {
+	p := fixture(t)
+	source := &fakeSource{err: errors.New("open /Users/private/token-sk-123: permission denied")}
+	scanner, err := collector.NewScanner(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := localfiles.New(p.UsageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := application.NewService(scanner, store, nil, p.SnapshotFile)
+	if got := collectWithDiagnostics("refresh", svc, p); got != partial {
+		t.Fatalf("partial exit = %d, want %d", got, partial)
+	}
+	raw, err := os.ReadFile(filepath.Join(p.LogDir, diagnostics.LogFileName))
+	if err != nil {
+		t.Fatalf("expected diagnostics log: %v", err)
+	}
+	line := string(raw)
+	if !strings.Contains(line, "cmd=refresh exit=partial") || !strings.Contains(line, "codex:permission_denied") {
+		t.Fatalf("unexpected diagnostic log line: %s", line)
+	}
+	if strings.Contains(line, "/Users/private") || strings.Contains(line, "sk-123") {
+		t.Fatalf("diagnostic log leaked sensitive text: %s", line)
+	}
+
+	// Read-only report failure must never create or touch logs/.
+	roDir := t.TempDir()
+	t.Setenv(config.DataDirEnv, roDir)
+	if got := report("not-json"); got != failed {
+		t.Fatalf("bad report exit = %d, want %d", got, failed)
+	}
+	if _, err := os.Stat(filepath.Join(roDir, "logs")); !os.IsNotExist(err) {
+		t.Fatalf("report must not create logs directory, stat err = %v", err)
 	}
 }

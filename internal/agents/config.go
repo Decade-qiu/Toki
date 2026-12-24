@@ -18,7 +18,7 @@ type Config struct {
 	CanonicalHost    string // user-chosen stable hostname, persisted locally
 }
 
-func loadConfig() *Config {
+func loadConfig(stateDir string) *Config {
 	cfg := &Config{
 		Interval: parseDuration(envOr("DECADE_COLLECTOR_INTERVAL", "30m"), 30*time.Minute),
 	}
@@ -38,7 +38,7 @@ func loadConfig() *Config {
 	if envHost := os.Getenv("DECADE_COLLECTOR_HOSTNAME"); envHost != "" {
 		cfg.Hostname = envHost
 		cfg.CanonicalHost = envHost
-	} else if canonical := loadCanonicalHostname(); canonical != "" {
+	} else if canonical := loadCanonicalHostname(stateDir); canonical != "" {
 		cfg.Hostname = canonical
 		cfg.CanonicalHost = canonical
 	} else {
@@ -196,12 +196,12 @@ func parseDuration(s string, fallback time.Duration) time.Duration {
 	return d
 }
 
-func canonicalHostnamePath() string {
-	return statePath("canonical-hostname")
+func canonicalHostnamePath(stateDir string) string {
+	return statePathIn(stateDir, "canonical-hostname")
 }
 
-func loadCanonicalHostname() string {
-	data, err := os.ReadFile(canonicalHostnamePath())
+func loadCanonicalHostname(stateDir string) string {
+	data, err := os.ReadFile(canonicalHostnamePath(stateDir))
 	if err != nil {
 		return ""
 	}

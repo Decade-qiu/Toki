@@ -42,9 +42,6 @@ func ParseDSHWithOptions(dshDirs []string, opts scanOptions) (*ParseResult, erro
 					Parse: func() (*ParseResult, error) {
 						return parseDSHSessionFile(path, sessionID, project)
 					},
-					ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-						return nil, parseDSHSessionFileToSinkContext(ctx, path, sessionID, project, sink)
-					},
 				})
 			}
 		}
@@ -69,13 +66,6 @@ func ParseDSHWithOptions(dshDirs []string, opts scanOptions) (*ParseResult, erro
 						Path: path,
 						Parse: func() (*ParseResult, error) {
 							return parseDSHProjCacheFile(path, sid)
-						},
-						ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-							res, err := parseDSHProjCacheFile(path, sid)
-							if err != nil {
-								return nil, err
-							}
-							return nil, stageParseResultToFullReportStore(sink, res, dshSource)
 						},
 					})
 				}
@@ -145,40 +135,20 @@ func dshProjectFromSessionPath(path, sessionsDir string) string {
 }
 
 func parseDSHSessionFile(path, sessionID, project string) (*ParseResult, error) {
-	return parseDSHSessionFileContext(context.Background(), path, sessionID, project, nil)
+	return parseDSHSessionFileContext(context.Background(), path, sessionID, project)
 }
 
-func parseDSHSessionFileToSinkContext(ctx context.Context, path, sessionID, project string, sink fullReportFileSink) error {
-	_, err := parseDSHSessionFileContext(ctx, path, sessionID, project, sink)
-	return err
-}
-
-func parseDSHSessionFileContext(ctx context.Context, path, sessionID, project string, sink fullReportFileSink) (*ParseResult, error) {
+func parseDSHSessionFileContext(ctx context.Context, path, sessionID, project string) (*ParseResult, error) {
 	if strings.TrimSpace(project) == "" {
 		project = "unknown"
 	}
 	var entries []TokenEntry
 	var events []SessionEvent
-	var emitErr error
 
 	emitEntry := func(entry TokenEntry) {
-		if emitErr != nil {
-			return
-		}
-		if sink != nil {
-			emitErr = sink.AddEntry(entry)
-			return
-		}
 		entries = append(entries, entry)
 	}
 	emitEvent := func(ev SessionEvent) {
-		if emitErr != nil {
-			return
-		}
-		if sink != nil {
-			emitErr = sink.AddEvent(ev)
-			return
-		}
 		events = append(events, ev)
 	}
 
@@ -187,9 +157,6 @@ func parseDSHSessionFileContext(ctx context.Context, path, sessionID, project st
 	lineNo := 0
 
 	err := forEachJSONLLineContext(ctx, path, func(line []byte) {
-		if emitErr != nil {
-			return
-		}
 		lineNo++
 		var obj map[string]interface{}
 		if json.Unmarshal(line, &obj) != nil {
@@ -286,13 +253,12 @@ func parseDSHSessionFileContext(ctx context.Context, path, sessionID, project st
 				eventID = dshSource + ":" + sessionID + ":seq:" + strconv.FormatInt(seq, 10)
 			}
 			emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             dshSource,
-				Project:            project,
-				Timestamp:          ts,
-				Role:               role,
-				EventID:            eventID,
-				AutonomousActivity: role == "assistant",
+				SessionID: sessionID,
+				Source:    dshSource,
+				Project:   project,
+				Timestamp: ts,
+				Role:      role,
+				EventID:   eventID,
 			})
 		}
 
@@ -336,12 +302,6 @@ func parseDSHSessionFileContext(ctx context.Context, path, sessionID, project st
 	})
 	if err != nil {
 		return nil, err
-	}
-	if emitErr != nil {
-		return nil, emitErr
-	}
-	if sink != nil {
-		return &ParseResult{fullReportStored: true, fullReportSource: dshSource}, nil
 	}
 	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
 }

@@ -73,8 +73,23 @@ public struct Collector: Sendable {
                   directory: SnapshotFileSource.local.directory)
     }
 
+    public var logsDirectory: URL {
+        directory.appending(path: "logs", directoryHint: .isDirectory)
+    }
+
     public func refresh() async throws -> CollectionResult {
-        try await run(["refresh"], output: nil)
+        do {
+            let result = try await run(["refresh"], output: nil)
+            if result == .timeout {
+                Self.recordSanitizedDiagnostic(logsDirectory: logsDirectory, exit: "timeout", stage: "runner")
+            }
+            return result
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.recordSanitizedDiagnostic(logsDirectory: logsDirectory, exit: "failed", stage: "launch")
+            throw error
+        }
     }
 
     public func report(_ window: ReportWindow) async throws -> Report {
@@ -178,6 +193,36 @@ public struct Collector: Sendable {
             defer { group.cancelAll() }
             return try await group.next() ?? false
         }) ?? false
+    }
+
+    private static let maxDiagnosticLogBytes: UInt64 = 256 * 1024
+
+    // Writes a single strictly sanitized line (timestamp, verb, exit, stage) on
+    // runner-side failures that TokiCollector itself cannot record (launch/timeout).
+    private static func recordSanitizedDiagnostic(logsDirectory: URL, exit: String, stage: String) {
+        let fm = FileManager.default
+        let dataDir = logsDirectory.deletingLastPathComponent()
+        guard fm.fileExists(atPath: dataDir.path) else { return }
+        try? fm.createDirectory(at: logsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let logURL = logsDirectory.appending(path: "collector.log")
+        let timestamp = Date.ISO8601FormatStyle().format(Date())
+        let line = "\(timestamp) cmd=refresh exit=\(exit) stage=\(stage)\n"
+        guard let payload = line.data(using: .utf8) else { return }
+        if let attrs = try? fm.attributesOfItem(atPath: logURL.path),
+           let size = attrs[.size] as? UInt64,
+           size + UInt64(payload.count) > maxDiagnosticLogBytes {
+            let backupURL = logsDirectory.appending(path: "collector.log.1")
+            try? fm.removeItem(at: backupURL)
+            try? fm.moveItem(at: logURL, to: backupURL)
+        }
+        if fm.fileExists(atPath: logURL.path),
+           let handle = try? FileHandle(forWritingTo: logURL) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: payload)
+        } else {
+            fm.createFile(atPath: logURL.path, contents: payload, attributes: [.posixPermissions: 0o600])
+        }
     }
 }
 

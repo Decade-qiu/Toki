@@ -54,9 +54,6 @@ func parseClaudeTranscriptDirsWithOptions(configDirs []string, source string, op
 			if len(skills) > 0 || fileExists(filepath.Join(trimJSONLSuffix(path), "subagents")) {
 				file.CanReuse = func(json.RawMessage) bool { return false }
 			}
-			file.ParseStream = func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseClaudeTranscriptFileToSinkContext(ctx, path, project, sessionID, skills, source, sink)
-			}
 			files = append(files, file)
 		}
 	}
@@ -64,39 +61,26 @@ func parseClaudeTranscriptDirsWithOptions(configDirs []string, source string, op
 	return parseSourceFilesWithAggregatedCache(source, files, opts, dedupeTokenEntriesByKey)
 }
 
-func claudeCodeEventShape(msgType string, obj map[string]interface{}) (role, kind string, handoffEligible, autonomousActivity, synthetic bool) {
+func claudeCodeEventShape(msgType string, obj map[string]interface{}) (role string, synthetic bool) {
 	role = "assistant"
-	kind = "message"
 	if msgType == "user" {
 		role = "user"
 	}
-	autonomousActivity = role == "assistant"
 
 	contentKind := claudeCodeContentKind(obj)
 	if contentKind != "" {
-		kind = contentKind
-		handoffEligible = true
-		autonomousActivity = true
-		if kind == "execution" {
+		if contentKind == "execution" {
 			role = "assistant"
 			synthetic = true
 		}
-		return role, kind, handoffEligible, autonomousActivity, synthetic
+		return role, synthetic
 	}
 
-	switch msgType {
-	case "tool_use":
-		kind = "tool_call"
-		handoffEligible = true
-		autonomousActivity = true
-	case "tool_result":
-		kind = "execution"
-		handoffEligible = true
-		autonomousActivity = true
+	if msgType == "tool_result" {
 		role = "assistant"
 		synthetic = true
 	}
-	return role, kind, handoffEligible, autonomousActivity, synthetic
+	return role, synthetic
 }
 
 // countSkillToolUses walks a Claude Code record's message.content[] and returns
@@ -293,19 +277,11 @@ func isAnthropicModel(modelName string) bool {
 }
 
 func parseClaudeTranscriptFile(path, project, sessionID string, sessionSkills []string, source string) (*ParseResult, error) {
-	return parseClaudeTranscriptFileWithSink(context.Background(), path, project, sessionID, sessionSkills, source, nil)
+	return parseClaudeTranscriptFileContext(context.Background(), path, project, sessionID, sessionSkills, source)
 }
 
-func parseClaudeTranscriptFileToSinkContext(ctx context.Context, path, project, sessionID string, sessionSkills []string, source string, sink fullReportFileSink) error {
-	_, err := parseClaudeTranscriptFileWithSink(ctx, path, project, sessionID, sessionSkills, source, sink)
-	return err
-}
-
-func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessionID string, sessionSkills []string, source string, sink fullReportFileSink) (*ParseResult, error) {
-	var entries []TokenEntry
+func parseClaudeTranscriptFileContext(ctx context.Context, path, project, sessionID string, sessionSkills []string, source string) (*ParseResult, error) {
 	var events []SessionEvent
-	var editLines []EditLineEntry
-	var sinkErr error
 	// pendingEntries buffers token entries so the per-turn thinking-split can
 	// be applied after the single file scan completes. The split needs the
 	// full turn's character ratio (thinking vs other output), which is only
@@ -318,37 +294,12 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 	var pendingEntries []TokenEntry
 	var pendingStableIDs []string
 	emitEntry := func(entry TokenEntry) {
-		if sinkErr != nil {
-			return
-		}
 		pendingEntries = append(pendingEntries, entry)
 		pendingStableIDs = append(pendingStableIDs, "")
 	}
 	emitEvent := func(event SessionEvent) {
-		if sinkErr != nil {
-			return
-		}
-		if sink != nil {
-			sinkErr = sink.AddEvent(event)
-			return
-		}
 		events = append(events, event)
 	}
-	emitEditLines := func(edits []EditLineEntry) {
-		if sinkErr != nil || len(edits) == 0 {
-			return
-		}
-		if sink == nil {
-			editLines = append(editLines, edits...)
-			return
-		}
-		for _, edit := range edits {
-			if sinkErr = sink.AddEditLine(edit); sinkErr != nil {
-				return
-			}
-		}
-	}
-	editAcc := newClaudeEditAccumulator(source, project)
 	sessionSkills = normalizeSkills(sessionSkills)
 	// turnChars accumulates per-turn thinking vs other-output character
 	// counts, collected inline during the single scan below (previously a
@@ -362,9 +313,6 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 	// keys by stable msg id and keeps the largest-total entry.
 
 	err := forEachJSONLLineContext(ctx, path, func(line []byte) {
-		if sinkErr != nil {
-			return
-		}
 		var obj map[string]interface{}
 		if json.Unmarshal(line, &obj) != nil {
 			return
@@ -394,26 +342,18 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		msgType, _ := obj["type"].(string)
 		localUUID, _ := obj["uuid"].(string)
 		if msgType == "user" || msgType == "assistant" || msgType == "tool_use" || msgType == "tool_result" {
-			role, kind, handoffEligible, autonomousActivity, synthetic := claudeCodeEventShape(msgType, obj)
+			role, synthetic := claudeCodeEventShape(msgType, obj)
 			emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             source,
-				Project:            project,
-				Skills:             sessionSkills,
-				Timestamp:          ts,
-				Role:               role,
-				Synthetic:          synthetic,
-				EventID:            localUUID,
-				Kind:               kind,
-				HandoffEligible:    handoffEligible,
-				AutonomousActivity: autonomousActivity,
+				SessionID: sessionID,
+				Source:    source,
+				Project:   project,
+				Skills:    sessionSkills,
+				Timestamp: ts,
+				Role:      role,
+				Synthetic: synthetic,
+				EventID:   localUUID,
 			})
 		}
-
-		// Edit-line extraction (v2 codelines): observe applied tool_use/tool_result
-		// for every message type — tool_result lives in user messages, so this must
-		// run before the assistant-only early return below.
-		editAcc.observe(obj, ts)
 
 		if msgType != "assistant" {
 			return
@@ -577,11 +517,7 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 			ReasoningOutputTokens:      reasoning,
 			DedupKey:                   dedupKey,
 		})
-		// Only set stableID when emitEntry actually buffered the entry.
-		// If sinkErr was set (e.g. sink.AddEvent failed earlier in this
-		// callback), emitEntry returns early without appending, so
-		// pendingStableIDs may be empty — accessing index -1 would panic.
-		if sinkErr == nil && len(pendingStableIDs) > 0 {
+		if len(pendingStableIDs) > 0 {
 			pendingStableIDs[len(pendingStableIDs)-1] = stableID
 		}
 	})
@@ -614,29 +550,11 @@ func parseClaudeTranscriptFileWithSink(ctx context.Context, path, project, sessi
 		}
 	}
 
-	// Flush all buffered entries (main + sub-agent) to the sink, or assign
-	// as the result for the non-sink path.
-	if sink != nil {
-		for _, e := range pendingEntries {
-			if sinkErr != nil {
-				break
-			}
-			sinkErr = sink.AddEntry(e)
-		}
-	} else {
-		entries = pendingEntries
-	}
-
-	finalEditLines := editAcc.finalize()
-	emitEditLines(finalEditLines)
-	if sinkErr != nil {
-		return &ParseResult{Entries: entries, Events: events, EditLines: editLines}, sinkErr
-	}
 	if err != nil {
-		return &ParseResult{Entries: entries, Events: events, EditLines: finalEditLines}, err
+		return &ParseResult{Entries: pendingEntries, Events: events}, err
 	}
 
-	return &ParseResult{Entries: entries, Events: events, EditLines: finalEditLines}, nil
+	return &ParseResult{Entries: pendingEntries, Events: events}, nil
 }
 
 // skillCountsFingerprint produces a stable, order-independent fingerprint of a

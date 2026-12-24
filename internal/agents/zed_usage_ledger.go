@@ -28,15 +28,15 @@ type zedRequestAnchorKey struct {
 	ReqID    string
 }
 
-func zedRequestLedgerPath() string {
-	return statePath("zed-usage.db")
+func zedRequestLedgerPath(stateDir string) string {
+	return statePathIn(stateDir, "zed-usage.db")
 }
 
-func openZedRequestLedger(ctx context.Context) (*zedRequestLedger, error) {
+func openZedRequestLedger(ctx context.Context, stateDir string) (*zedRequestLedger, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	path := zedRequestLedgerPath()
+	path := zedRequestLedgerPath(stateDir)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("zed: create usage ledger directory: %w", err)
 	}

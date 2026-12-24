@@ -73,9 +73,6 @@ func runScanJobsStreamingWithContext(ctx context.Context, jobs []scanJob, concur
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	restoreScanContext := activateScanContext(runCtx)
-	defer restoreScanContext()
-
 	if concurrency < 1 {
 		concurrency = 1
 	}
@@ -146,17 +143,4 @@ func releaseScanJobResult(result *scanJobResult) {
 	}
 	result.result = nil
 	result.results = nil
-}
-
-func insertScanJob(jobs []scanJob, index int, job scanJob) []scanJob {
-	if index < 0 {
-		index = 0
-	}
-	if index > len(jobs) {
-		index = len(jobs)
-	}
-	jobs = append(jobs, scanJob{})
-	copy(jobs[index+1:], jobs[index:])
-	jobs[index] = job
-	return jobs
 }

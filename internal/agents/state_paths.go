@@ -4,35 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
+	"strings"
 )
 
-// The collector used to be a separate binary and learned where to put its
-// files from a dozen environment variables the parent process set before
-// spawning it. In-process there is no environment to hand over, so the caller
-// passes the paths in Options and they land here.
-//
-// These are process-wide because the parsers reach for them from deep inside
-// the scan rather than threading a config value through every call. Collect
-// serializes on collectMu so a second caller cannot swap the paths mid-scan.
-var (
-	collectMu sync.Mutex
-
-	statePaths struct {
-		root string
-	}
-)
-
-func applyOptions(opts Options) {
-	statePaths.root = opts.StateDir
-}
-
-// statePath resolves a collector-owned file inside the directory the caller
-// nominated. The fallback only matters for a test that calls a parser without
-// going through Collect.
-func statePath(name string) string {
-	if statePaths.root != "" {
-		return filepath.Join(statePaths.root, name)
+// statePathIn resolves a collector-owned file inside stateDir. When stateDir is
+// empty (for example, in unit tests that call an individual parser directly
+// without going through Collect), it falls back to the default collector data
+// directory.
+func statePathIn(stateDir, name string) string {
+	if root := strings.TrimSpace(stateDir); root != "" {
+		return filepath.Join(root, name)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {

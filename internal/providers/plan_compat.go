@@ -194,42 +194,47 @@ func parseRFC3339(raw string) *time.Time {
 	return &value
 }
 
-func mustAllowlistClient(timeout time.Duration, hosts ...string) *http.Client {
-	client, err := security.NewAllowlistClient(timeout, hosts...)
-	if err != nil {
-		panic(err)
-	}
-	return client
-}
-
 type Grok struct {
-	creds *CredentialStore
+	client *http.Client
+	creds  *CredentialStore
 }
 
-func NewGrok(creds ...*CredentialStore) *Grok {
+func NewGrok(creds ...*CredentialStore) (*Grok, error) {
 	var store *CredentialStore
 	if len(creds) > 0 {
 		store = creds[0]
 	}
-	return &Grok{creds: store}
+	client, err := security.NewAllowlistClient(8*time.Second, "cli-chat-proxy.grok.com")
+	if err != nil {
+		return nil, err
+	}
+	return &Grok{client: client, creds: store}, nil
 }
 func (g *Grok) ID() string { return PlanProviderGrok }
 func (g *Grok) Fetch(ctx context.Context, now time.Time) (domain.QuotaCard, error) {
-	return domainCard(LoadGrokPlanWithContext(ctx, now, true, g.creds.Get(PlanProviderGrok), nil))
+	return domainCard(loadGrokPlanWithClient(ctx, now, true, g.creds.Get(PlanProviderGrok), g.client, nil))
 }
 
-type KimiCode struct{}
+type KimiCode struct {
+	client *http.Client
+}
 
-func NewKimiCode() *KimiCode   { return &KimiCode{} }
+func NewKimiCode() (*KimiCode, error) {
+	client, err := security.NewAllowlistClient(8*time.Second, "api.kimi.com", "auth.kimi.com")
+	if err != nil {
+		return nil, err
+	}
+	return &KimiCode{client: client}, nil
+}
 func (k *KimiCode) ID() string { return PlanProviderKimiCode }
-func (k *KimiCode) Fetch(_ context.Context, now time.Time) (domain.QuotaCard, error) {
-	return domainCard(LoadKimiCodePlan(now, true, nil))
+func (k *KimiCode) Fetch(ctx context.Context, now time.Time) (domain.QuotaCard, error) {
+	return domainCard(loadKimiCodePlanWithClient(ctx, now, true, k.client, nil))
 }
 
 type AntiGravity struct{}
 
 func NewAntiGravity() *AntiGravity { return &AntiGravity{} }
 func (a *AntiGravity) ID() string  { return PlanProviderAntiGravity }
-func (a *AntiGravity) Fetch(_ context.Context, now time.Time) (domain.QuotaCard, error) {
-	return domainCard(LoadAntigravityPlan(now, true, nil))
+func (a *AntiGravity) Fetch(ctx context.Context, now time.Time) (domain.QuotaCard, error) {
+	return domainCard(LoadAntigravityPlanWithContext(ctx, now, AntigravityPlanOptions{LocalDiscovery: true}, nil))
 }

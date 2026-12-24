@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -24,7 +23,6 @@ func ParseCursorWorkspacesWithOptions(stateDBPath string, opts scanOptions) (*Pa
 		resolvedStorageBase = resolved
 	}
 
-	var files []scanFile
 	var allEntries []TokenEntry
 	var allEvents []SessionEvent
 
@@ -37,21 +35,6 @@ func ParseCursorWorkspacesWithOptions(stateDBPath string, opts scanOptions) (*Pa
 		if err != nil || !pathIsWithin(resolved, resolvedStorageBase) {
 			continue
 		}
-		if opts.FullReportStore != nil && opts.FullScan {
-			path := dbPath
-			projectPath := ws.Path
-			files = append(files, scanFile{
-				Path: path,
-				Parse: func() (*ParseResult, error) {
-					entries, events, err := parseWorkspaceDB(path, projectPath)
-					return &ParseResult{Entries: entries, Events: events}, err
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseWorkspaceDBToSink(path, projectPath, sink)
-				},
-			})
-			continue
-		}
 
 		entries, events, err := parseWorkspaceDB(dbPath, ws.Path)
 		if err != nil {
@@ -61,22 +44,6 @@ func ParseCursorWorkspacesWithOptions(stateDBPath string, opts scanOptions) (*Pa
 		allEvents = append(allEvents, events...)
 	}
 
-	if opts.FullReportStore != nil && opts.FullScan {
-		if fileExists(stateDBPath) {
-			path := stateDBPath
-			files = append(files, scanFile{
-				Path: path,
-				Parse: func() (*ParseResult, error) {
-					entries, events, err := parseCursorGlobalDiskKV(path)
-					return &ParseResult{Entries: entries, Events: events}, err
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseCursorGlobalDiskKVToSink(path, sink)
-				},
-			})
-		}
-		return parseSourceFilesToFullReportStore("cursor-workspaces", files, opts)
-	}
 	if fileExists(stateDBPath) {
 		if kvEntries, kvEvents, err := parseCursorGlobalDiskKV(stateDBPath); err == nil {
 			allEntries = append(allEntries, kvEntries...)
@@ -103,23 +70,6 @@ func parseWorkspaceDB(dbPath, workspacePath string) ([]TokenEntry, []SessionEven
 		events = append(events, event)
 	})
 	return entries, events, err
-}
-
-func parseWorkspaceDBToSink(dbPath, workspacePath string, sink fullReportFileSink) error {
-	var sinkErr error
-	err := parseWorkspaceDBWithVisitors(dbPath, workspacePath, func(entry TokenEntry) {
-		if sinkErr == nil {
-			sinkErr = sink.AddEntry(entry)
-		}
-	}, func(event SessionEvent) {
-		if sinkErr == nil {
-			sinkErr = sink.AddEvent(event)
-		}
-	})
-	if err != nil {
-		return err
-	}
-	return sinkErr
 }
 
 func parseWorkspaceDBWithVisitors(dbPath, workspacePath string, visitEntry func(TokenEntry), visitEvent func(SessionEvent)) error {
@@ -315,23 +265,6 @@ func parseCursorGlobalDiskKV(dbPath string) ([]TokenEntry, []SessionEvent, error
 		events = append(events, event)
 	})
 	return entries, events, err
-}
-
-func parseCursorGlobalDiskKVToSink(dbPath string, sink fullReportFileSink) error {
-	var sinkErr error
-	err := parseCursorGlobalDiskKVWithVisitors(dbPath, func(entry TokenEntry) {
-		if sinkErr == nil {
-			sinkErr = sink.AddEntry(entry)
-		}
-	}, func(event SessionEvent) {
-		if sinkErr == nil {
-			sinkErr = sink.AddEvent(event)
-		}
-	})
-	if err != nil {
-		return err
-	}
-	return sinkErr
 }
 
 // parseCursorGlobalDiskKVWithVisitors reads modern Cursor Agent/Composer bubble

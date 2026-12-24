@@ -2,24 +2,26 @@ import SwiftUI
 import ServiceManagement
 import AppKit
 import TokiCore
+import TokiData
 import TokiProxy
 
 struct SettingsPage: View {
     @ObservedObject var model: AppModel
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.tokiAccent) private var accent
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.tokiAccent) var accent
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var shortcut = ""
     @State private var saved = false
     @State private var noticeTask: Task<Void, Never>?
-    @State private var expandedCredentialID: String?
-    @State private var credentialsDoc = ProviderCredentialsDocument()
-    private var settings: Preferences { model.settings }
-    private func t(_ en: String, _ zh: String) -> String { model.t(en, zh) }
-    private var mode: String { settings.titleMode ?? "token" }
-    private var long: Bool { settings.widthMode == "long" && mode != "combined" }
+    @State var expandedCredentialID: String?
+    @State var credentialsDoc = ProviderCredentialsDocument()
 
-    private func binding<T>(_ key: WritableKeyPath<Preferences, T?>, _ fallback: T) -> Binding<T> {
+    var settings: Preferences { model.settings }
+    func t(_ en: String, _ zh: String) -> String { model.t(en, zh) }
+    var mode: String { settings.titleMode ?? "token" }
+    var long: Bool { settings.widthMode == "long" && mode != "combined" }
+
+    func binding<T>(_ key: WritableKeyPath<Preferences, T?>, _ fallback: T) -> Binding<T> {
         Binding(get: { settings[keyPath: key] ?? fallback },
                 set: { value in model.change { $0[keyPath: key] = value } })
     }
@@ -93,7 +95,7 @@ struct SettingsPage: View {
         .onDisappear { noticeTask?.cancel() }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).captionStyle()
             VStack(alignment: .leading, spacing: 10, content: content)
@@ -103,14 +105,14 @@ struct SettingsPage: View {
         }
     }
 
-    private var divider: some View { Color.line.frame(height: 1) }
+    var divider: some View { Color.line.frame(height: 1) }
 
-    private func help(_ value: String) -> some View {
+    func help(_ value: String) -> some View {
         Text(value).font(.system(size: 10.5, weight: .regular)).foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func segments(_ selection: Binding<String>, _ items: [(String, String)]) -> some View {
+    func segments(_ selection: Binding<String>, _ items: [(String, String)]) -> some View {
         HStack(spacing: 0) {
             ForEach(items, id: \.0) { item in
                 let selected = item.0 == selection.wrappedValue
@@ -128,7 +130,7 @@ struct SettingsPage: View {
         }.padding(3).background(Color.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
     }
 
-    private func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
+    func toggle(_ title: String, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(title)
             Spacer(minLength: 5)
@@ -278,235 +280,7 @@ struct SettingsPage: View {
         }
     }
 
-    private var statusBar: some View {
-        let preview = StatusBarPresentation.resolve(dashboard: model.dashboard, settings: settings)
-        let previewTitle = preview.title.isEmpty && mode != "icon_only" ? StatusBarPresentation.placeholder : preview.title
-        return section(t("STATUS BAR", "菜单栏")) {
-            HStack {
-                help(t("Preview", "预览"))
-                Spacer()
-                if preview.showsIcon, let glyph = NSImage(named: "toki-template") {
-                    Image(nsImage: glyph).renderingMode(.template).resizable().frame(width: 18, height: 18)
-                        .foregroundStyle(preview.iconSeverity.alertColor ?? Color.ink)
-                }
-                if !previewTitle.isEmpty { Text(previewTitle).lineLimit(1).minimumScaleFactor(0.65) }
-            }.padding(.horizontal, 8).frame(height: 29).background(Color.ink.opacity(0.045), in: Capsule())
-            segments(binding(\.titleMode, "token"), [
-                ("token","Token"), ("plan",t("Plan","额度")), ("combined",t("Both","组合")),
-                ("alerts",t("Alerts","预警")), ("icon_only",t("Icon","图标"))
-            ])
-            toggle(t("Show toucan icon", "显示大嘴鸟图标"), isOn: binding(\.statusBarShowIcon, true))
-            if settings.showsStatusBarIcon {
-                help(t("The toucan shows the highest alert across visible quotas.", "大嘴鸟颜色反映可见额度中最高的预警级别。"))
-            }
-            if mode == "token" || mode == "plan" {
-                HStack {
-                    Text(t("Width", "宽度"))
-                    Spacer()
-                    segments(binding(\.widthMode, "short"), [("short",t("Short","短")), ("long",t("Long","长"))])
-                        .frame(width: 128)
-                }
-            }
-            if mode == "token" || mode == "combined" {
-                divider
-                tokenOptions
-            }
-            if mode == "plan" || mode == "combined" {
-                divider
-                quotaOptions
-                toggle(t("Show provider name", "显示服务商名称"), isOn: binding(\.planTitleShowProvider, false))
-            }
-            if mode == "alerts" { help(t("Counts visible quotas with a warning or critical alert.", "统计可见额度中达到预警阈值的项目。")) }
-            if mode == "icon_only" {
-                help(settings.showsStatusBarIcon
-                     ? t("Show only the Toki icon.", "仅显示 Toki 图标。")
-                     : t("Toucan icon is hidden. Showing quota or usage text while keeping Icon mode selected.",
-                         "已隐藏大嘴鸟图标，当前改显示用量份额（仍保留“图标”模式设置）。"))
-            }
-        }
-    }
-
-    private var tokenOptions: some View {
-        let options = [("today_tokens",t("Today’s tokens","今日 Token")), ("seven_day_tokens",t("7-day tokens","近 7 天 Token")),
-                       ("all_time_tokens",t("All-time tokens","全部 Token")), ("today_cost",t("Today’s cost","今日费用")),
-                       ("seven_day_cost",t("7-day cost","近 7 天费用"))]
-        let selected = settings.statusMetrics
-        return VStack(alignment: .leading, spacing: 8) {
-            help(long ? t("Token metrics · up to 3", "用量指标 · 最多 3 项") : t("Token metric", "用量指标"))
-            ForEach(options, id: \.0) { option in
-                choice(option.1, value: option.0, selected: selected) { values in
-                    model.change {
-                        if settings.widthMode == "long" { $0.tokenLongMetrics = values }
-                        else { $0.tokenShortMetric = values.first }
-                    }
-                }
-            }
-        }
-    }
-
-    private var quotaOptions: some View {
-        typealias Selection = Preferences.Selection
-        let standard = Selection(provider: "auto", quota: "auto")
-        let selected = settings.statusQuotas
-        let defaults = [(standard, t("Most used", "已用比例最高")),
-                        (Selection(provider: "auto", quota: "seven_day"), t("Weekly", "周额度")),
-                        (Selection(provider: "auto", quota: "five_hour"), t("5 hours", "5 小时"))]
-        var options = long && !selected.contains(standard) ? Array(defaults.dropFirst()) : defaults
-        for provider in model.dashboard?.providers ?? [] {
-            for meter in provider.meters {
-                options.append((Selection(provider: provider.id, quota: meter.canonicalKey), provider.displayName + " · " + meter.name))
-            }
-        }
-        for existing in selected where !options.contains(where: { $0.0 == existing }) {
-            options.append((existing, existing.provider + " · " + existing.quota))
-        }
-        return VStack(alignment: .leading, spacing: 8) {
-            help(long ? t("Quota windows · up to 3", "额度窗口 · 最多 3 项") : t("Quota window", "额度窗口"))
-            ForEach(options.indices, id: \.self) { i in
-                choice(options[i].1, value: options[i].0, selected: selected) { values in
-                    model.change {
-                        if settings.widthMode == "long" && values != [standard] {
-                            $0.planLongSelections = values.filter { $0.quota != "auto" }
-                        } else {
-                            if settings.widthMode == "long" { $0.planLongSelections = [] }
-                            $0.planShortSelection = values.first
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func choice<T: Hashable>(_ name: String, value: T, selected: [T], save: @escaping ([T]) -> Void) -> some View {
-        let checked = selected.contains(value)
-        return Button {
-            if !long { save([value]) }
-            else if checked && selected.count > 1 { save(selected.filter { $0 != value }) }
-            else if !checked && selected.count < 3 { save(selected + [value]) }
-        } label: {
-            HStack {
-                Image(systemName: long ? (checked ? "checkmark.square.fill" : "square") :
-                        (checked ? "largecircle.fill.circle" : "circle"))
-                    .foregroundStyle(checked ? accent : Color.muted)
-                Text(name)
-                Spacer()
-                if long, let i = selected.firstIndex(of: value) { Text("\(i + 1)").foregroundStyle(Color.muted) }
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(long && !checked && selected.count >= 3)
-    }
-}
-
-private extension SettingsPage {
-    var providerIDs: [String] {
-        let candidates = (settings.providerOrder ?? []) + (model.dashboard?.snapshot.quotas ?? []).map(\.id)
-        var seen = Set<String>()
-        return candidates.filter { knownProviders[$0] != nil && seen.insert($0).inserted } +
-            knownProviders.keys.sorted().filter { !seen.contains($0) }
-    }
-
-    var knownProviders: [String: String] {
-        ["codex": "Codex", "antigravity": "AntiGravity", "claude_code": "Claude Code",
-         "cursor": "Cursor", "kimi_code": "Kimi Code", "grok": "Grok",
-         "copilot": "GitHub Copilot", "windsurf": "Windsurf", "zed": "Zed",
-         "openrouter": "OpenRouter", "zai": "Z.ai", "trae": "Trae", "workbuddy": "WorkBuddy"]
-    }
-
-    private func thresholdBinding(_ display: KeyPath<QuotaThresholds, Int>,
-                                  _ stored: WritableKeyPath<Preferences, Int?>) -> Binding<Int> {
-        Binding(get: { settings.quotaThresholds[keyPath: display] }, set: { value in
-            let used = settings.quotaThresholds.usedPercent(forDisplay: value)
-            model.change { $0[keyPath: stored] = used }
-        })
-    }
-
-    var providers: some View {
-        let ids = providerIDs
-        let visible = settings.visibleProviders ?? model.dashboard?.providers.map(\.id) ?? []
-        return section(t("PROVIDER QUOTA", "服务额度")) {
-            HStack {
-                Text(t("Display", "显示方式"))
-                Spacer()
-                segments(binding(\.planValueSemantics, "remaining"),
-                         [("remaining",t("Remaining","剩余")), ("used",t("Used","已用"))])
-                    .frame(width: 162)
-            }
-            divider
-            HStack {
-                let thresholds = settings.quotaThresholds
-                let comparison = settings.used ? "≥" : "≤"
-                Stepper(t("Warn", "预警") + " \(comparison) \(thresholds.warning)%",
-                        value: thresholdBinding(\.warning, \.warningPercent), in: thresholds.warningRange)
-                    .foregroundStyle(Color.fresh)
-                Spacer(minLength: 8)
-                Stepper(t("Critical", "严重") + " \(comparison) \(thresholds.critical)%",
-                        value: thresholdBinding(\.critical, \.criticalPercent), in: thresholds.criticalRange)
-                    .foregroundStyle(Color.dangerInk)
-            }
-            divider
-            help(t("Providers · Drag to reorder · Click key to configure credentials", "服务商 · 拖动排序 · 点击钥匙图标配置密钥/认证头"))
-            ForEach(ids, id: \.self) { id in
-                let index = ids.firstIndex(of: id) ?? 0
-                let spec = ProviderCredentialSpec.catalog[id]
-                let configured = credentialsDoc.providers[id]?.hasSecret == true
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "line.3.horizontal").foregroundStyle(Color.muted)
-                        Text(knownProviders[id] ?? id)
-                        if spec != nil && configured {
-                            Circle().fill(accent).frame(width: 5, height: 5)
-                                .help(t("Custom credentials saved", "已配置自定义凭据"))
-                        }
-                        Spacer()
-                        if spec != nil {
-                            Button {
-                                expandedCredentialID = expandedCredentialID == id ? nil : id
-                            } label: {
-                                Image(systemName: configured ? "key.fill" : "key")
-                                    .foregroundStyle(expandedCredentialID == id || configured ? accent : Color.muted)
-                            }
-                            .accessibilityLabel(t("Credentials", "密钥与认证"))
-                            .help(t("Configure API key / token / headers", "配置 API Key / Token / 认证头"))
-                        }
-                        Button { move(id, to: index - 1) } label: { Image(systemName: "chevron.up") }
-                            .disabled(index == 0).accessibilityLabel(t("Move up", "上移"))
-                        Button { move(id, to: index + 1) } label: { Image(systemName: "chevron.down") }
-                            .disabled(index == ids.count - 1).accessibilityLabel(t("Move down", "下移"))
-                        Toggle(knownProviders[id] ?? id, isOn: Binding(get: { visible.contains(id) }, set: { flag in
-                            model.change { $0.visibleProviders = flag ? visible + [id] : visible.filter { $0 != id } }
-                        })).labelsHidden()
-                    }
-                    .buttonStyle(.plain)
-                    .contentShape(Rectangle())
-                    .draggable(id)
-                    .dropDestination(for: String.self) { values, _ in
-                        guard let value = values.first, ids.contains(value) else { return false }
-                        move(value, to: index)
-                        return true
-                    }
-                    if let spec, expandedCredentialID == id {
-                        ProviderCredentialEditor(
-                            model: model,
-                            spec: spec,
-                            existing: credentialsDoc.providers[id] ?? ProviderCredentialEntry()
-                        ) { updated in
-                            if let updated { credentialsDoc.providers[id] = updated }
-                            else { credentialsDoc.providers.removeValue(forKey: id) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    func move(_ item: String, to index: Int) {
-        var ids = providerIDs
-        guard ids.indices.contains(index), let start = ids.firstIndex(of: item) else { return }
-        ids.remove(at: start)
-        ids.insert(item, at: index)
-        model.change { $0.providerOrder = ids }
-    }
-
-    var window: some View {
+    private var window: some View {
         section(t("WINDOW & SYNC", "窗口与同步")) {
             toggle(t("Keep on top", "窗口置顶"), isOn: Binding(
                 get: { model.pinned }, set: { model.setPinned($0) }))
@@ -540,7 +314,7 @@ private extension SettingsPage {
         }
     }
 
-    func saveShortcut() {
+    private func saveShortcut() {
         let key = shortcut.replacingOccurrences(of: " ", with: "")
         model.change { $0.popoverHotkey = key; $0.popoverHotkeyEnabled = true }
     }
@@ -588,10 +362,32 @@ private extension SettingsPage {
             if model.sample {
                 help(t("Demo changes are temporary. Proxy controls are disabled.", "示例设置仅本次有效，代理控制已禁用。"))
             }
+            if !model.sample {
+                Button(t("Open diagnostics log folder", "打开诊断日志目录")) {
+                    openDiagnosticsLogsFolder()
+                }
+                .buttonStyle(.plain).foregroundStyle(accent)
+            }
             Button(t("Reset display and window settings", "还原显示和窗口设置")) {
                 model.change { $0 = Preferences() }
             }
             .buttonStyle(.plain).foregroundStyle(accent)
+        }
+    }
+
+    private func openDiagnosticsLogsFolder() {
+        let source = SnapshotFileSource.local
+        let logsDir = source.logsDirectory
+        if model.live {
+            try? FileManager.default.createDirectory(
+                at: logsDir,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        }
+        let target = FileManager.default.fileExists(atPath: logsDir.path) ? logsDir : source.directory
+        if !NSWorkspace.shared.open(target) {
+            NSWorkspace.shared.activateFileViewerSelecting([target.deletingLastPathComponent()])
         }
     }
 }

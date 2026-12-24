@@ -33,7 +33,7 @@ test: native-test
 	go test ./...
 
 native-test:
-	cd proxy && swift test --scratch-path ../bin/swift-tests
+	swift test --package-path Packages/TokiProxy --scratch-path "$(CURDIR)/bin/swift-tests"
 	swift test --package-path Packages/TokiKit --scratch-path "$(CURDIR)/bin/TokiPackage"
 
 xcode-test:

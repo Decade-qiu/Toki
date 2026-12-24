@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -35,15 +34,12 @@ func ParseClaudeAppWithOptions(opts scanOptions) (*ParseResult, error) {
 	if err := checkContext(ctx); err != nil {
 		return nil, err
 	}
-	if opts.FullReportStore != nil && opts.FullScan {
-		return parseClaudeAppToFullReportStore(root, opts)
-	}
 
 	var entries []TokenEntry
 	var events []SessionEvent
 
 	// 1. Conversation list from Local Storage (chat sessions, no tokens yet)
-	_, convEvents, err := parseClaudeAppConversationsWithContext(ctx, filepath.Join(root, "Local Storage", "leveldb"), nil)
+	_, convEvents, err := parseClaudeAppConversationsWithContext(ctx, filepath.Join(root, "Local Storage", "leveldb"))
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +52,7 @@ func ParseClaudeAppWithOptions(opts scanOptions) (*ParseResult, error) {
 	// dropped to avoid double-counting against the claude-code source.
 	covered := claudeCodeKnownSessions()
 	idbDir := filepath.Join(root, "IndexedDB", "https_claude.ai_0.indexeddb.blob")
-	if e, ev, err := parseClaudeAppIDBBlobsWithContext(ctx, idbDir, covered, nil); err != nil {
+	if e, ev, err := parseClaudeAppIDBBlobsWithContext(ctx, idbDir, covered); err != nil {
 		return nil, err
 	} else if len(e) > 0 || len(ev) > 0 {
 		entries = append(entries, e...)
@@ -69,53 +65,6 @@ func ParseClaudeAppWithOptions(opts scanOptions) (*ParseResult, error) {
 	entries = dedupeTokenEntriesByKey(entries)
 
 	return &ParseResult{Entries: entries, Events: events}, nil
-}
-
-func parseClaudeAppToFullReportStore(root string, opts scanOptions) (*ParseResult, error) {
-	store := opts.FullReportStore
-	if store == nil {
-		return nil, errors.New("full report store is unavailable")
-	}
-	ctx := contextForScan(opts)
-
-	convSink, err := store.beginSyntheticResultWithContext(ctx, "claude-app", "@local-storage/react-query-cache-ls")
-	if err != nil {
-		return nil, err
-	}
-	if err := parseClaudeAppConversationsToSink(ctx, filepath.Join(root, "Local Storage", "leveldb"), convSink); err != nil {
-		if abortErr := convSink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("%w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, err
-	}
-	if err := convSink.finish(nil); err != nil {
-		if abortErr := convSink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("%w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, err
-	}
-
-	covered := claudeCodeKnownSessions()
-	idbSink, err := store.beginSyntheticResultWithContext(ctx, "claude-app", "@indexeddb/https_claude.ai_0.indexeddb.blob")
-	if err != nil {
-		return nil, err
-	}
-	if err := parseClaudeAppIDBBlobsToSink(ctx, filepath.Join(root, "IndexedDB", "https_claude.ai_0.indexeddb.blob"), covered, idbSink); err != nil {
-		if abortErr := idbSink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("%w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, err
-	}
-	if err := idbSink.finish(nil); err != nil {
-		if abortErr := idbSink.abort(); abortErr != nil {
-			return nil, fmt.Errorf("%w; additionally failed to delete partial staged rows: %v", err, abortErr)
-		}
-		return nil, err
-	}
-	if err := store.finishSource("claude-app"); err != nil {
-		return nil, err
-	}
-	return &ParseResult{fullReportStored: true, fullReportSource: "claude-app"}, nil
 }
 
 type claudeAppConv struct {
@@ -165,12 +114,7 @@ func claudeCodeKnownSessions() map[string]bool {
 
 // --- Local Storage: chat conversation list ---------------------------------
 
-func parseClaudeAppConversationsToSink(ctx context.Context, ldbDir string, sink fullReportFileSink) error {
-	_, _, err := parseClaudeAppConversationsWithContext(ctx, ldbDir, sink)
-	return err
-}
-
-func parseClaudeAppConversationsWithContext(ctx context.Context, ldbDir string, sink fullReportFileSink) ([]claudeAppConv, []SessionEvent, error) {
+func parseClaudeAppConversationsWithContext(ctx context.Context, ldbDir string) ([]claudeAppConv, []SessionEvent, error) {
 	if err := checkContext(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -253,12 +197,7 @@ func parseClaudeAppConversationsWithContext(ctx context.Context, ldbDir string, 
 			})
 			startEvent := SessionEvent{SessionID: c.UUID, Source: "claude-app", Project: project, Timestamp: start, Role: "user", Synthetic: true}
 			endEvent := SessionEvent{SessionID: c.UUID, Source: "claude-app", Project: project, Timestamp: end, Role: "assistant"}
-			if err := emitClaudeAppEvent(sink, &events, startEvent); err != nil {
-				return nil, nil, err
-			}
-			if err := emitClaudeAppEvent(sink, &events, endEvent); err != nil {
-				return nil, nil, err
-			}
+			events = append(events, startEvent, endEvent)
 		}
 	}
 	return convs, events, nil
@@ -375,12 +314,7 @@ type claudeAppUsageRecord struct {
 	cacheWrite int64
 }
 
-func parseClaudeAppIDBBlobsToSink(ctx context.Context, blobRoot string, covered map[string]bool, sink fullReportFileSink) error {
-	_, _, err := parseClaudeAppIDBBlobsWithContext(ctx, blobRoot, covered, sink)
-	return err
-}
-
-func parseClaudeAppIDBBlobsWithContext(ctx context.Context, blobRoot string, covered map[string]bool, sink fullReportFileSink) ([]TokenEntry, []SessionEvent, error) {
+func parseClaudeAppIDBBlobsWithContext(ctx context.Context, blobRoot string, covered map[string]bool) ([]TokenEntry, []SessionEvent, error) {
 	if err := checkContext(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -438,22 +372,17 @@ func parseClaudeAppIDBBlobsWithContext(ctx context.Context, blobRoot string, cov
 				CacheCreationInputTokens: max(0, r.cacheWrite),
 				DedupKey:                 "claude-app:req:" + r.requestID,
 			}
-			if err := emitClaudeAppEntry(sink, &entries, entry); err != nil {
-				return err
-			}
+			entries = append(entries, entry)
 
 			if r.sessionID != "" && !seenSession[r.sessionID+"|"+r.timestamp.String()] {
 				seenSession[r.sessionID+"|"+r.timestamp.String()] = true
-				event := SessionEvent{
+				events = append(events, SessionEvent{
 					SessionID: r.sessionID,
 					Source:    "claude-app",
 					Project:   project,
 					Timestamp: r.timestamp,
 					Role:      r.role,
-				}
-				if err := emitClaudeAppEvent(sink, &events, event); err != nil {
-					return err
-				}
+				})
 			}
 			return nil
 		})
@@ -529,9 +458,9 @@ func readClaudeAppIDBDecodedBlob(ctx context.Context, path string, info os.FileI
 }
 
 func claudeAppIDBBlobLimits() (int64, int64, int64) {
-	return fullReportIntEnv("DECADE_COLLECTOR_CLAUDE_APP_IDB_COMPRESSED_MAX_BYTES", defaultClaudeAppIDBCompressedMaxBytes, 1, 1<<50),
-		fullReportIntEnv("DECADE_COLLECTOR_CLAUDE_APP_IDB_DECODED_MAX_BYTES", defaultClaudeAppIDBDecodedMaxBytes, 1, 1<<50),
-		fullReportIntEnv("DECADE_COLLECTOR_CLAUDE_APP_IDB_COMBINED_MAX_BYTES", defaultClaudeAppIDBCombinedMaxBytes, 1, 1<<50)
+	return intEnvClamped("DECADE_COLLECTOR_CLAUDE_APP_IDB_COMPRESSED_MAX_BYTES", defaultClaudeAppIDBCompressedMaxBytes, 1, 1<<50),
+		intEnvClamped("DECADE_COLLECTOR_CLAUDE_APP_IDB_DECODED_MAX_BYTES", defaultClaudeAppIDBDecodedMaxBytes, 1, 1<<50),
+		intEnvClamped("DECADE_COLLECTOR_CLAUDE_APP_IDB_COMBINED_MAX_BYTES", defaultClaudeAppIDBCombinedMaxBytes, 1, 1<<50)
 }
 
 func claudeAppIDBDecodedLenAllowed(decodedLen, compressedSize, decodedMax, combinedMax int64) bool {
@@ -567,22 +496,6 @@ func minInt64(a, b int64) int64 {
 		return a
 	}
 	return b
-}
-
-func emitClaudeAppEntry(sink fullReportFileSink, entries *[]TokenEntry, entry TokenEntry) error {
-	if sink != nil {
-		return sink.AddEntry(entry)
-	}
-	*entries = append(*entries, entry)
-	return nil
-}
-
-func emitClaudeAppEvent(sink fullReportFileSink, events *[]SessionEvent, event SessionEvent) error {
-	if sink != nil {
-		return sink.AddEvent(event)
-	}
-	*events = append(*events, event)
-	return nil
 }
 
 type claudeAppUsageRecordCallback func(claudeAppUsageRecord) error

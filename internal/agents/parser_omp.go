@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -27,9 +26,6 @@ func ParseOMPWithOptions(opts scanOptions) (*ParseResult, error) {
 			Path: path,
 			Parse: func() (*ParseResult, error) {
 				return parseOMPJSONLFile(path, sessionsDir)
-			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseOMPJSONLFileToSink(path, sessionsDir, sink)
 			},
 		})
 	}
@@ -70,10 +66,6 @@ func parseOMPJSONLFile(path, sessionsDir string) (*ParseResult, error) {
 		return nil
 	})
 	return &ParseResult{Entries: entries, Events: events}, err
-}
-
-func parseOMPJSONLFileToSink(path, sessionsDir string, sink fullReportFileSink) error {
-	return parseOMPJSONLFileWithEmit(path, sessionsDir, sink.AddEntry, sink.AddEvent)
 }
 
 func parseOMPJSONLFileWithEmit(path, sessionsDir string, emitEntry func(TokenEntry) error, emitEvent func(SessionEvent) error) error {
@@ -121,13 +113,12 @@ func parseOMPJSONLFileWithEmit(path, sessionsDir string, emitEntry func(TokenEnt
 			})
 		case "assistant":
 			if err := emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             "omp",
-				Project:            project,
-				Timestamp:          ts,
-				Role:               "assistant",
-				EventID:            obj.ID,
-				AutonomousActivity: true,
+				SessionID: sessionID,
+				Source:    "omp",
+				Project:   project,
+				Timestamp: ts,
+				Role:      "assistant",
+				EventID:   obj.ID,
 			}); err != nil {
 				emitErr = err
 				return

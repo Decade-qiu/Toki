@@ -68,9 +68,6 @@ type kimiTokenUsage struct {
 func ParseKimiCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
 	shareDirs := kimiShareDirs(home)
-	if opts.FullReportStore != nil && opts.FullScan {
-		return parseKimiCodeToFullReportStore(shareDirs, opts)
-	}
 
 	var files []scanFile
 	for _, shareDir := range shareDirs {
@@ -81,22 +78,6 @@ func ParseKimiCodeWithOptions(opts scanOptions) (*ParseResult, error) {
 	}
 
 	return parseSourceFilesWithAggregatedCache(kimiCodeSource, files, opts, dedupeTokenEntriesByKey)
-}
-
-func parseKimiCodeToFullReportStore(shareDirs []string, opts scanOptions) (*ParseResult, error) {
-	var files []scanFile
-	for _, shareDir := range shareDirs {
-		files = append(files, kimiCodeShareDirScanFiles(shareDir)...)
-	}
-	if len(files) == 0 {
-		if opts.FullReportStore != nil {
-			if err := opts.FullReportStore.finishSource(kimiCodeSource); err != nil {
-				return nil, err
-			}
-		}
-		return &ParseResult{fullReportStored: true, fullReportSource: kimiCodeSource}, nil
-	}
-	return parseSourceFilesToFullReportStore(kimiCodeSource, files, opts)
 }
 
 func kimiShareDirs(home string) []string {
@@ -119,27 +100,6 @@ func kimiShareDirs(home string) []string {
 	return dirs
 }
 
-func parseKimiCodeShareDir(shareDir string) ([]TokenEntry, []SessionEvent) {
-	sessionsRoot := filepath.Join(shareDir, "sessions")
-	if !fileExists(sessionsRoot) {
-		return nil, nil
-	}
-
-	projectLookup := kimiProjectLookup(shareDir)
-	wireFiles, _ := filepath.Glob(filepath.Join(sessionsRoot, "*", "*", "wire.jsonl"))
-	nestedWireFiles, _ := filepath.Glob(filepath.Join(sessionsRoot, "*", "*", "agents", "*", "wire.jsonl"))
-	wireFiles = append(wireFiles, nestedWireFiles...)
-	var entries []TokenEntry
-	var events []SessionEvent
-	for _, wirePath := range wireFiles {
-		project := kimiProjectForWire(wirePath, projectLookup)
-		e, ev := parseKimiWireFile(wirePath, project)
-		entries = append(entries, e...)
-		events = append(events, ev...)
-	}
-	return entries, events
-}
-
 func kimiCodeShareDirScanFiles(shareDir string) []scanFile {
 	sessionsRoot := filepath.Join(shareDir, "sessions")
 	if !fileExists(sessionsRoot) {
@@ -158,9 +118,6 @@ func kimiCodeShareDirScanFiles(shareDir string) []scanFile {
 			Parse: func() (*ParseResult, error) {
 				e, ev := parseKimiWireFile(path, project)
 				return &ParseResult{Entries: e, Events: ev}, nil
-			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseKimiWireFileToSinkContext(ctx, path, project, sink)
 			},
 		})
 	}
@@ -249,23 +206,14 @@ func kimiSessionDirForWire(wirePath string) string {
 }
 
 func parseKimiWireFile(wirePath, project string) ([]TokenEntry, []SessionEvent) {
-	entries, events, err := parseKimiWireFileWithSink(wirePath, project, nil)
+	entries, events, err := parseKimiWireFileContext(context.Background(), wirePath, project)
 	if err != nil {
 		return nil, nil
 	}
 	return entries, events
 }
 
-func parseKimiWireFileToSinkContext(ctx context.Context, wirePath, project string, sink fullReportFileSink) error {
-	_, _, err := parseKimiWireFileWithSinkContext(ctx, wirePath, project, sink)
-	return err
-}
-
-func parseKimiWireFileWithSink(wirePath, project string, sink fullReportFileSink) ([]TokenEntry, []SessionEvent, error) {
-	return parseKimiWireFileWithSinkContext(context.Background(), wirePath, project, sink)
-}
-
-func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project string, sink fullReportFileSink) ([]TokenEntry, []SessionEvent, error) {
+func parseKimiWireFileContext(ctx context.Context, wirePath, project string) ([]TokenEntry, []SessionEvent, error) {
 	sessionID := filepath.Base(kimiSessionDirForWire(wirePath))
 	model := kimiCodeDefaultModel
 	var entries []TokenEntry
@@ -293,28 +241,21 @@ func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project str
 			}
 			entry, ok := kimiCamelTokenEntry(*rec.Usage, model, project, ts, wirePath, rec.Type)
 			if ok {
-				if err := emitKimiEntry(sink, &entries, entry); err != nil {
-					return err
-				}
-				event := SessionEvent{
-					SessionID:          sessionID,
-					Source:             kimiCodeSource,
-					Project:            project,
-					Timestamp:          ts,
-					Role:               "assistant",
-					EventID:            entry.DedupKey,
-					AutonomousActivity: true,
-					HandoffEligible:    true,
-				}
-				if err := emitKimiEvent(sink, &events, event); err != nil {
-					return err
-				}
+				entries = append(entries, entry)
+				events = append(events, SessionEvent{
+					SessionID: sessionID,
+					Source:    kimiCodeSource,
+					Project:   project,
+					Timestamp: ts,
+					Role:      "assistant",
+					EventID:   entry.DedupKey,
+				})
 			}
 			return nil
 		}
 		if rec.Type == "context.append_message" && rec.Event != nil && rec.Event.Role == "user" {
 			turnIndex++
-			return emitKimiEvent(sink, &events, SessionEvent{
+			events = append(events, SessionEvent{
 				SessionID: sessionID,
 				Source:    kimiCodeSource,
 				Project:   project,
@@ -322,6 +263,7 @@ func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project str
 				Role:      "user",
 				EventID:   kimiCodeSource + ":" + sessionID + ":user:" + formatInt(int64(turnIndex)),
 			})
+			return nil
 		}
 		if rec.Type == "context.append_loop_event" && rec.Event != nil && rec.Event.Type == "step.end" && rec.Event.Usage != nil {
 			if hasUsageRecord {
@@ -329,63 +271,48 @@ func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project str
 			}
 			entry, ok := kimiCamelTokenEntry(*rec.Event.Usage, model, project, ts, wirePath, rec.Event.Type)
 			if ok {
-				if err := emitKimiEntry(sink, &entries, entry); err != nil {
-					return err
-				}
-				event := SessionEvent{
-					SessionID:          sessionID,
-					Source:             kimiCodeSource,
-					Project:            project,
-					Timestamp:          ts,
-					Role:               "assistant",
-					EventID:            entry.DedupKey,
-					AutonomousActivity: true,
-					HandoffEligible:    true,
-				}
-				if err := emitKimiEvent(sink, &events, event); err != nil {
-					return err
-				}
+				entries = append(entries, entry)
+				events = append(events, SessionEvent{
+					SessionID: sessionID,
+					Source:    kimiCodeSource,
+					Project:   project,
+					Timestamp: ts,
+					Role:      "assistant",
+					EventID:   entry.DedupKey,
+				})
 			}
 			return nil
 		}
 		switch rec.Message.Type {
 		case "TurnBegin", "SteerInput":
 			turnIndex++
-			if err := emitKimiEvent(sink, &events, SessionEvent{
+			events = append(events, SessionEvent{
 				SessionID: sessionID,
 				Source:    kimiCodeSource,
 				Project:   project,
 				Timestamp: ts,
 				Role:      "user",
 				EventID:   kimiCodeSource + ":" + sessionID + ":user:" + formatInt(int64(turnIndex)),
-			}); err != nil {
-				return err
-			}
+			})
 		case "StatusUpdate":
 			if m := kimiWireStringPayload(rec.Message.Payload, "model", "model_name", "modelName"); m != "" {
 				model = m
 			}
 			entry, ok := kimiTokenEntry(rec.Message.Payload, model, project, ts, wirePath)
 			if ok {
-				if err := emitKimiEntry(sink, &entries, entry); err != nil {
-					return err
-				}
+				entries = append(entries, entry)
 				eventID := entry.DedupKey
 				if eventID == "" {
 					eventID = contentDedupKey(kimiCodeSource, ts, model, entry.InputTokens, entry.OutputTokens, entry.CachedInputTokens, 0, sessionID)
 				}
-				if err := emitKimiEvent(sink, &events, SessionEvent{
-					SessionID:          sessionID,
-					Source:             kimiCodeSource,
-					Project:            project,
-					Timestamp:          ts,
-					Role:               "assistant",
-					EventID:            eventID,
-					AutonomousActivity: true,
-					HandoffEligible:    true,
-				}); err != nil {
-					return err
-				}
+				events = append(events, SessionEvent{
+					SessionID: sessionID,
+					Source:    kimiCodeSource,
+					Project:   project,
+					Timestamp: ts,
+					Role:      "assistant",
+					EventID:   eventID,
+				})
 			}
 		}
 		return nil
@@ -394,22 +321,6 @@ func parseKimiWireFileWithSinkContext(ctx context.Context, wirePath, project str
 		return nil, nil, err
 	}
 	return entries, events, nil
-}
-
-func emitKimiEntry(sink fullReportFileSink, entries *[]TokenEntry, entry TokenEntry) error {
-	if sink != nil {
-		return sink.AddEntry(entry)
-	}
-	*entries = append(*entries, entry)
-	return nil
-}
-
-func emitKimiEvent(sink fullReportFileSink, events *[]SessionEvent, event SessionEvent) error {
-	if sink != nil {
-		return sink.AddEvent(event)
-	}
-	*events = append(*events, event)
-	return nil
 }
 
 func kimiWireFileContainsUsageRecordContext(ctx context.Context, wirePath string) (bool, error) {

@@ -150,6 +150,39 @@ public struct Provider: Decodable, Sendable {
         }
     }
 
+    /// Fallback display names for known providers before a snapshot arrives.
+    public static let knownDisplayNames: [String: String] = [
+        "codex": "Codex",
+        "antigravity": "AntiGravity",
+        "claude_code": "Claude Code",
+        "cursor": "Cursor",
+        "kimi_code": "Kimi Code",
+        "grok": "Grok",
+        "copilot": "GitHub Copilot",
+        "windsurf": "Windsurf",
+        "zed": "Zed",
+        "openrouter": "OpenRouter",
+        "zai": "Z.ai",
+        "trae": "Trae",
+        "workbuddy": "WorkBuddy"
+    ]
+
+    public static func resolvedDisplayName(for id: String, in providers: [Provider] = []) -> String {
+        if let live = providers.first(where: { $0.id == id })?.displayName, !live.isEmpty {
+            return live
+        }
+        return knownDisplayNames[id] ?? id
+    }
+
+    public static func orderedIDs(preferredOrder: [String]?, snapshotProviders: [Provider]?) -> [String] {
+        let snapshotIDs = (snapshotProviders ?? []).map(\.id)
+        let valid = Set(knownDisplayNames.keys).union(snapshotIDs)
+        let candidates = (preferredOrder ?? []) + snapshotIDs
+        var seen = Set<String>()
+        return candidates.filter { valid.contains($0) && seen.insert($0).inserted } +
+            valid.sorted().filter { !seen.contains($0) }
+    }
+
     // Keep each model's weekly and 5h windows together, in first-seen model order.
     public var meters: [Meter] {
         var groups: [String] = []

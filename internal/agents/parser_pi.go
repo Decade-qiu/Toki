@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -48,9 +47,6 @@ func ParsePiWithOptions(opts scanOptions) (*ParseResult, error) {
 				Parse: func() (*ParseResult, error) {
 					return parsePiJSONLFile(path, dir)
 				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parsePiJSONLFileToSink(path, dir, sink)
-				},
 			})
 		}
 	}
@@ -72,10 +68,6 @@ func parsePiJSONLFile(path, sessionsDir string) (*ParseResult, error) {
 		return nil
 	})
 	return &ParseResult{Entries: entries, Events: events}, err
-}
-
-func parsePiJSONLFileToSink(path, sessionsDir string, sink fullReportFileSink) error {
-	return parsePiJSONLFileWithEmit(path, sessionsDir, sink.AddEntry, sink.AddEvent)
 }
 
 func parsePiJSONLFileWithEmit(path, sessionsDir string, emitEntry func(TokenEntry) error, emitEvent func(SessionEvent) error) error {
@@ -123,13 +115,12 @@ func parsePiJSONLFileWithEmit(path, sessionsDir string, emitEntry func(TokenEntr
 			})
 		case "assistant":
 			if err := emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             piSource,
-				Project:            project,
-				Timestamp:          ts,
-				Role:               "assistant",
-				EventID:            obj.ID,
-				AutonomousActivity: true,
+				SessionID: sessionID,
+				Source:    piSource,
+				Project:   project,
+				Timestamp: ts,
+				Role:      "assistant",
+				EventID:   obj.ID,
 			}); err != nil {
 				emitErr = err
 				return

@@ -14,6 +14,10 @@ public struct SnapshotFileSource: DashboardSource {
 
     public init(directory: URL) { self.directory = directory }
 
+    public var logsDirectory: URL {
+        directory.appending(path: "logs", directoryHint: .isDirectory)
+    }
+
     public static var local: Self {
         if let path = ProcessInfo.processInfo.environment["DECADE_DATA_DIR"]?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
             return Self(directory: URL(fileURLWithPath: path, isDirectory: true))

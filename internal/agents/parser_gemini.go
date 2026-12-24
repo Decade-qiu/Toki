@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -53,9 +52,6 @@ func ParseGeminiCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 				Path: path,
 				Parse: func() (*ParseResult, error) {
 					return parseGeminiCLIFileWithProject(path, project)
-				},
-				ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-					return nil, parseGeminiCLIFileToSinkWithProject(path, project, sink)
 				},
 			})
 		}
@@ -182,14 +178,6 @@ func parseGeminiCLIFileWithProject(path, project string) (*ParseResult, error) {
 		return nil
 	}, backfillModel)
 	return &ParseResult{Entries: entries, Events: events}, err
-}
-
-func parseGeminiCLIFileToSink(path string, sink fullReportFileSink) error {
-	return parseGeminiCLIFileToSinkWithProject(path, "unknown", sink)
-}
-
-func parseGeminiCLIFileToSinkWithProject(path, project string, sink fullReportFileSink) error {
-	return parseGeminiCLIFileWithEmit(path, project, sink.AddEntry, sink.AddEvent, sink.BackfillUnknownModel)
 }
 
 type geminiCLIMessage struct {

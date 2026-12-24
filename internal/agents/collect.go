@@ -46,11 +46,7 @@ func Collect(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
-	collectMu.Lock()
-	defer collectMu.Unlock()
-	applyOptions(opts)
-
-	config := loadConfig()
+	config := loadConfig(opts.StateDir)
 	if host := strings.TrimSpace(opts.Hostname); host != "" {
 		config.Hostname = host
 		config.CanonicalHost = host
@@ -59,11 +55,10 @@ func Collect(ctx context.Context, opts Options) (Result, error) {
 	scan := scanOptions{
 		FullScan:                  opts.ForceReparse,
 		Context:                   ctx,
-		SkipAutonomyEvents:        true,
-		SkipEditLines:             true,
+		StateDir:                  opts.StateDir,
 		AllowPreAggregatedBuckets: true,
 	}
-	buckets, sessions, _, _, _, _, _, err := gatherAllUsageData(config, scan)
+	buckets, sessions, err := gatherAllUsageData(config, scan)
 	if err != nil {
 		return Result{}, fmt.Errorf("agents: scan failed: %w", err)
 	}

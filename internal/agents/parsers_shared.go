@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -113,81 +112,6 @@ func forEachJSONLLineUntilFromContext(ctx context.Context, path string, offset i
 	}
 }
 
-type byteCountingReader struct {
-	reader    io.Reader
-	bytesRead int64
-}
-
-func (r *byteCountingReader) Read(p []byte) (int, error) {
-	n, err := r.reader.Read(p)
-	r.bytesRead += int64(n)
-	return n, err
-}
-
-func forEachPlainJSONLLineRange(path string, start, end int64, skipLeadingPartial bool, fn func([]byte) bool) (int64, error) {
-	if isCompressedJSONLPath(path) {
-		return 0, fmt.Errorf("compressed JSONL range reads are unsupported: %s", path)
-	}
-	if start < 0 || end < start {
-		return 0, fmt.Errorf("invalid JSONL range for %s: start=%d end=%d", path, start, end)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return 0, err
-	}
-	if start >= info.Size() || start == end {
-		return 0, nil
-	}
-	if end > info.Size() {
-		end = info.Size()
-	}
-	skipPartial := false
-	if skipLeadingPartial && start > 0 {
-		var previous [1]byte
-		if _, err := f.ReadAt(previous[:], start-1); err != nil {
-			return 0, err
-		}
-		skipPartial = previous[0] != '\n'
-	}
-	counter := &byteCountingReader{reader: io.NewSectionReader(f, start, end-start)}
-	br := bufio.NewReaderSize(counter, 64*1024)
-	maxLineBytes := jsonlMaxLineBytes()
-	if skipPartial {
-		if _, skipped, err := readBoundedLine(br, maxLineBytes); err != nil && err != io.EOF {
-			return counter.bytesRead, err
-		} else if skipped {
-			return counter.bytesRead, fmt.Errorf("read JSONL %s partial line: %w (limit=%s)", path, errJSONLRecordTooLarge, formatBytes(maxLineBytes))
-		}
-	}
-	var lineNumber int64
-	for {
-		line, skipped, readErr := readBoundedLine(br, maxLineBytes)
-		if len(line) > 0 || skipped {
-			lineNumber++
-		}
-		if skipped {
-			return counter.bytesRead, fmt.Errorf("read JSONL %s line %d: %w (limit=%s)", path, lineNumber, errJSONLRecordTooLarge, formatBytes(maxLineBytes))
-		}
-		if len(line) > 0 {
-			line = bytes.TrimSpace(line)
-			if len(line) > 0 && !fn(line) {
-				return counter.bytesRead, nil
-			}
-		}
-		if readErr != nil {
-			if readErr == io.EOF {
-				return counter.bytesRead, nil
-			}
-			return counter.bytesRead, readErr
-		}
-	}
-}
-
 func jsonlMaxLineBytes() int64 {
 	return byteLimitFromEnv("DECADE_COLLECTOR_JSONL_MAX_LINE_BYTES", defaultJSONLMaxLineBytes)
 }
@@ -232,30 +156,8 @@ func findJsonlFiles(dir string) []string {
 	return results
 }
 
-func findJsonlFilesForScanOptions(dir string, opts scanOptions) []string {
-	if opts.FullScan || opts.TokenWindowStart.IsZero() {
-		return findJsonlFiles(dir)
-	}
-	var results []string
-	slack := time.Hour
-	if opts.FastMenubarReport {
-		slack = 5 * time.Minute
-	}
-	since := opts.TokenWindowStart.Add(-slack)
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() || !isJSONLPath(path) {
-			return nil
-		}
-		if info.ModTime().Before(since) {
-			return nil
-		}
-		results = append(results, path)
-		return nil
-	})
-	return results
+func findJsonlFilesForScanOptions(dir string, _ scanOptions) []string {
+	return findJsonlFiles(dir)
 }
 
 func isJSONLPath(path string) bool {

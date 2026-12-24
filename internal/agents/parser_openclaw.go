@@ -24,8 +24,6 @@ func ParseOpenClawWithOptions(opts scanOptions) (*ParseResult, error) {
 		session := sf
 		files = append(files, scanFile{Path: session.path, Parse: func() (*ParseResult, error) {
 			return parseOpenClawFile(session.path, session.sessionID, session.agentID)
-		}, ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-			return nil, parseOpenClawFileToSinkContext(ctx, session.path, session.sessionID, session.agentID, sink)
 		}})
 	}
 
@@ -203,10 +201,6 @@ func parseOpenClawFile(path, sessionID, project string) (*ParseResult, error) {
 		return nil
 	})
 	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, err
-}
-
-func parseOpenClawFileToSinkContext(ctx context.Context, path, sessionID, project string, sink fullReportFileSink) error {
-	return parseOpenClawFileWithEmitContext(ctx, path, sessionID, project, sink.AddEntry, sink.AddEvent)
 }
 
 func parseOpenClawFileWithEmit(path, sessionID, project string, emitEntry func(TokenEntry) error, emitEvent func(SessionEvent) error) error {

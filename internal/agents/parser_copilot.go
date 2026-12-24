@@ -1,17 +1,13 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
-
-const defaultCopilotMaxFileKeys int64 = 100_000
 
 func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, _ := os.UserHomeDir()
@@ -48,9 +44,6 @@ func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 			Parse: func() (*ParseResult, error) {
 				return parseCopilotCLISessionFile(path)
 			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseCopilotCLISessionFileToSinkContext(ctx, path, sink)
-			},
 		})
 	}
 	for _, fp := range otelFiles {
@@ -60,9 +53,6 @@ func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 			Parse: func() (*ParseResult, error) {
 				return parseCopilotFile(path)
 			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseCopilotFileToSinkContext(ctx, path, sink)
-			},
 		})
 	}
 	for _, fp := range vscodeDebugFiles {
@@ -71,9 +61,6 @@ func ParseCopilotWithOptions(opts scanOptions) (*ParseResult, error) {
 			Path: path,
 			Parse: func() (*ParseResult, error) {
 				return parseCopilotVSCodeDebugLogFile(path)
-			},
-			ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseCopilotVSCodeDebugLogFileToSinkContext(ctx, path, sink)
 			},
 		})
 	}
@@ -122,87 +109,6 @@ func parseCopilotFile(path string) (*ParseResult, error) {
 	return &ParseResult{Entries: entries, Events: events}, err
 }
 
-func parseCopilotFileToSinkContext(ctx context.Context, path string, sink fullReportFileSink) error {
-	fallbackTS := copilotFallbackTimestamp(path)
-	traceContexts := make(map[string]copilotTraceContext)
-	bounds := newCopilotFullReportBounds(path)
-
-	// Single read: collect trace contexts AND candidate keys in one pass.
-	// Previously this was two separate reads (Pass 1: trace contexts, Pass 2:
-	// candidate keys). Merging them is safe because a record's trace context
-	// is merged before its candidate keys are computed, and trace contexts are
-	// typically defined before they're referenced by usage records.
-	chatTraces := make(map[string]bool)
-	inferenceTraces := make(map[string]bool)
-	agentTurnTraces := make(map[string]bool)
-	chatResponses := make(map[string]bool)
-	inferenceResponses := make(map[string]bool)
-	agentTurnResponses := make(map[string]bool)
-	if err := forEachCopilotRecordContext(ctx, path, func(record map[string]interface{}, index int) error {
-		if err := bounds.allowTraceContext(traceContexts, record); err != nil {
-			return err
-		}
-		mergeCopilotTraceContext(traceContexts, record)
-		candidate, ok := copilotCandidateFromRecord(record, index, fallbackTS, traceContexts)
-		if !ok {
-			return nil
-		}
-		switch candidate.source {
-		case copilotSourceChatSpan:
-			return addCopilotCandidateKeysBounded(bounds, candidate, chatTraces, chatResponses)
-		case copilotSourceInferenceLog:
-			return addCopilotCandidateKeysBounded(bounds, candidate, inferenceTraces, inferenceResponses)
-		case copilotSourceAgentTurnLog:
-			return addCopilotCandidateKeysBounded(bounds, candidate, agentTurnTraces, agentTurnResponses)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	// Second read: emit entries using the collected trace contexts and keys.
-	return forEachCopilotRecordContext(ctx, path, func(record map[string]interface{}, index int) error {
-		candidate, ok := copilotCandidateFromRecord(record, index, fallbackTS, traceContexts)
-		if !ok || !shouldEmitCopilotCandidate(
-			candidate,
-			chatTraces,
-			inferenceTraces,
-			agentTurnTraces,
-			chatResponses,
-			inferenceResponses,
-			agentTurnResponses,
-		) {
-			return nil
-		}
-		entry, event := candidate.toDecade()
-		if err := sink.AddEntry(entry); err != nil {
-			return err
-		}
-		return sink.AddEvent(event)
-	})
-}
-
-func forEachCopilotRecordContext(ctx context.Context, path string, visit func(map[string]interface{}, int) error) error {
-	index := 0
-	var visitErr error
-	err := forEachJSONLLineContext(ctx, path, func(line []byte) {
-		if visitErr != nil {
-			return
-		}
-		var record map[string]interface{}
-		if json.Unmarshal(line, &record) != nil {
-			index++
-			return
-		}
-		visitErr = visit(record, index)
-		index++
-	})
-	if err != nil {
-		return err
-	}
-	return visitErr
-}
-
 func mergeCopilotTraceContext(contexts map[string]copilotTraceContext, record map[string]interface{}) {
 	traceID := copilotTraceID(record)
 	if traceID == "" {
@@ -221,80 +127,6 @@ func mergeCopilotTraceContext(contexts map[string]copilotTraceContext, record ma
 		ctx.sessionIDPriority = priority
 	}
 	contexts[traceID] = ctx
-}
-
-func addCopilotCandidateKeysBounded(bounds *copilotFullReportBounds, candidate copilotUsageCandidate, traces, responses map[string]bool) error {
-	if candidate.traceID != "" {
-		if err := bounds.addSetKey(traces, candidate.traceID, "candidate trace"); err != nil {
-			return err
-		}
-	}
-	if candidate.responseID != "" {
-		if err := bounds.addSetKey(responses, candidate.responseID, "candidate response"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-type copilotFullReportBounds struct {
-	path string
-	max  int64
-	used int64
-}
-
-func newCopilotFullReportBounds(path string) *copilotFullReportBounds {
-	return &copilotFullReportBounds{
-		path: path,
-		max:  copilotMaxFileKeys(),
-	}
-}
-
-func (b *copilotFullReportBounds) allowTraceContext(contexts map[string]copilotTraceContext, record map[string]interface{}) error {
-	traceID := copilotTraceID(record)
-	if traceID == "" || contexts == nil {
-		return nil
-	}
-	if copilotAttrs(record) == nil {
-		return nil
-	}
-	if _, exists := contexts[traceID]; exists {
-		return nil
-	}
-	return b.addKey("trace context")
-}
-
-func (b *copilotFullReportBounds) addSetKey(values map[string]bool, key, label string) error {
-	if key == "" || values[key] {
-		return nil
-	}
-	values[key] = true
-	return b.addKey(label)
-}
-
-func (b *copilotFullReportBounds) addKey(label string) error {
-	if b.max <= 0 {
-		return nil
-	}
-	b.used++
-	if b.used <= b.max {
-		return nil
-	}
-	return fmt.Errorf("%w: copilot full-report file %s exceeded %s metadata key cap (%d); split the OTel file or rerun with DECADE_COLLECTOR_COPILOT_MAX_FILE_KEYS=<count>",
-		errFullReportCapacity, b.path, label, b.max)
-}
-
-func copilotMaxFileKeys() int64 {
-	raw := strings.TrimSpace(os.Getenv("DECADE_COLLECTOR_COPILOT_MAX_FILE_KEYS"))
-	if raw == "" {
-		return defaultCopilotMaxFileKeys
-	}
-	value, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || value <= 0 {
-		logf("invalid count limit env=DECADE_COLLECTOR_COPILOT_MAX_FILE_KEYS value=%q default=%d", raw, defaultCopilotMaxFileKeys)
-		return defaultCopilotMaxFileKeys
-	}
-	return value
 }
 
 type copilotUsageSource int

@@ -10,12 +10,12 @@ import (
 const DataDirEnv = "DECADE_DATA_DIR"
 
 type Paths struct {
-	DataDir               string
-	UsageDir              string
-	SettingsFile          string
-	SnapshotFile          string
-	QuotaFile             string
-	ScanIndexFile         string
+	DataDir                 string
+	UsageDir                string
+	SettingsFile            string
+	SnapshotFile            string
+	QuotaFile               string
+	ScanIndexFile           string
 	LogDir                  string
 	CursorCredentialsFile   string
 	ProviderCredentialsFile string

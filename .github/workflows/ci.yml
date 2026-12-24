@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go Vet, Lint & Race Tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check gofmt
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Go vet & race tests
+        run: |
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          go vet ./...
+          CGO_ENABLED=1 go test -race ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.1
+          args: --config .golangci.yml
+
+  swift-packages:
+    name: Swift Packages (TokiProxy + TokiKit)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run SwiftPM unit tests
+        run: make native-test
+
+  macos-app:
+    name: macOS App Tests & Universal Package
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Xcode App unit tests (TokiTests)
+        run: make xcode-test
+
+      - name: Build & verify universal Release app
+        run: make app
+
+  smoke:
+    name: Native Preview Smoke (GUI Session)
+    runs-on: macos-15
+    # PreviewSmoke clicks NSStatusItem and asserts window.isKeyWindow, which
+    # depends on an active Aqua WindowServer session on the runner.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run native preview smoke
+        run: make smoke

@@ -26,10 +26,11 @@ type quotaCacheFile struct {
 }
 
 type Manager struct {
-	providers []Provider
-	cachePath string
-	mu        sync.RWMutex
-	cards     []domain.QuotaCard
+	providers   []Provider
+	cachePath   string
+	mu          sync.RWMutex
+	cards       []domain.QuotaCard
+	lastSaveErr error
 }
 
 func NewManager(cachePath string, providerList ...Provider) (*Manager, error) {
@@ -57,6 +58,13 @@ func (m *Manager) Cards() []domain.QuotaCard {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return append([]domain.QuotaCard(nil), m.cards...)
+}
+
+// LastSaveError returns the persistence error from the most recent Refresh call, if any.
+func (m *Manager) LastSaveError() error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.lastSaveErr
 }
 
 func (m *Manager) Refresh(ctx context.Context) []domain.QuotaCard {
@@ -106,14 +114,21 @@ func (m *Manager) Refresh(ctx context.Context) []domain.QuotaCard {
 		return cards[i].Provider < cards[j].Provider
 	})
 
+	var saveErr error
+	if strings.TrimSpace(m.cachePath) != "" {
+		saveErr = m.save(now, cards)
+	}
 	m.mu.Lock()
 	m.cards = cards
+	m.lastSaveErr = saveErr
 	m.mu.Unlock()
-	_ = m.save(now, cards)
 	return cards
 }
 
 func (m *Manager) load() error {
+	if strings.TrimSpace(m.cachePath) == "" {
+		return os.ErrNotExist
+	}
 	file, err := os.Open(m.cachePath)
 	if err != nil {
 		return err

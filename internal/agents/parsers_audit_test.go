@@ -67,9 +67,6 @@ func TestGeminiCLIFixes(t *testing.T) {
 func TestZedPlainJSONCacheCreationAndResumeAnchoring(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DECADE_COLLECTOR_SCAN_CACHE_BACKEND", "sqlite")
-	prevStateRoot := statePaths.root
-	statePaths.root = dir
-	t.Cleanup(func() { statePaths.root = prevStateRoot })
 
 	dbPath := filepath.Join(dir, "threads.db")
 	t.Setenv("DECADE_COLLECTOR_ZED_THREADS_DB", dbPath)
@@ -97,7 +94,7 @@ func TestZedPlainJSONCacheCreationAndResumeAnchoring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opts := scanOptions{scanCachePathOverride: filepath.Join(dir, "cache.db")}
+	opts := scanOptions{StateDir: dir, scanCachePathOverride: filepath.Join(dir, "cache.db")}
 	res1, err := ParseZedWithOptions(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +113,7 @@ func TestZedPlainJSONCacheCreationAndResumeAnchoring(t *testing.T) {
 	}
 	_ = db.Close()
 
-	res2, err := ParseZedWithOptions(scanOptions{FullScan: true, scanCachePathOverride: filepath.Join(dir, "cache.db")})
+	res2, err := ParseZedWithOptions(scanOptions{FullScan: true, StateDir: dir, scanCachePathOverride: filepath.Join(dir, "cache.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +226,7 @@ func TestCursorMergePrefersHooksOverWorkspaces(t *testing.T) {
 	agg := newUsageScanAggregator([]scanJob{
 		{name: "cursor-workspaces"},
 		{name: "cursor-hooks"},
-	}, time.Now().Add(-time.Hour), time.Now())
+	})
 	_ = agg.consume(scanJobCompletion{index: 0, result: scanJobResult{name: "cursor-workspaces", result: wsRes}})
 	_ = agg.consume(scanJobCompletion{index: 1, result: scanJobResult{name: "cursor-hooks", result: hooksRes}})
 	out, err := agg.finish()

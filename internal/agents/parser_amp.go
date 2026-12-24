@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -52,8 +51,6 @@ func ParseAmpWithOptions(opts scanOptions) (*ParseResult, error) {
 			path := fp
 			files = append(files, scanFile{Path: path, Parse: func() (*ParseResult, error) {
 				return parseAmpFile(path, sessionID, project)
-			}, ParseStream: func(ctx context.Context, sink fullReportFileSink) (json.RawMessage, error) {
-				return nil, parseAmpFileToSink(path, sessionID, project, sink)
 			}})
 		}
 	}
@@ -95,10 +92,6 @@ func parseAmpFile(path, sessionID, project string) (*ParseResult, error) {
 		return nil
 	})
 	return &ParseResult{Entries: entries, Events: events}, err
-}
-
-func parseAmpFileToSink(path, sessionID, project string, sink fullReportFileSink) error {
-	return parseAmpFileWithEmit(path, sessionID, project, sink.AddEntry, sink.AddEvent)
 }
 
 func parseAmpFileWithEmit(path, sessionID, project string, emitEntry func(TokenEntry) error, emitEvent func(SessionEvent) error) error {

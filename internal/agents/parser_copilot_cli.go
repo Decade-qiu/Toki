@@ -144,15 +144,10 @@ func copilotCLISessionIDFromPath(path string) string {
 }
 
 func parseCopilotCLISessionFile(path string) (*ParseResult, error) {
-	return parseCopilotCLISessionFileContext(context.Background(), path, nil)
+	return parseCopilotCLISessionFileContext(context.Background(), path)
 }
 
-func parseCopilotCLISessionFileToSinkContext(ctx context.Context, path string, sink fullReportFileSink) error {
-	_, err := parseCopilotCLISessionFileContext(ctx, path, sink)
-	return err
-}
-
-func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fullReportFileSink) (*ParseResult, error) {
+func parseCopilotCLISessionFileContext(ctx context.Context, path string) (*ParseResult, error) {
 	sessionID := copilotCLISessionIDFromPath(path)
 	project := copilotProjectFromWorkspaceYAML(path)
 	if project == "" {
@@ -164,23 +159,12 @@ func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fu
 	var entries []TokenEntry
 	var shutdownFallback []TokenEntry
 	var events []SessionEvent
-	var emitErr error
 
 	emitEvent := func(ev SessionEvent) {
-		if emitErr != nil {
-			return
-		}
-		if sink != nil {
-			emitErr = sink.AddEvent(ev)
-			return
-		}
 		events = append(events, ev)
 	}
 
 	err := forEachJSONLLineContext(ctx, path, func(line []byte) {
-		if emitErr != nil {
-			return
-		}
 		var rec copilotCLIEvent
 		if json.Unmarshal(line, &rec) != nil || rec.Type == "" {
 			return
@@ -229,13 +213,12 @@ func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fu
 		case "assistant.message":
 			if !ts.IsZero() {
 				emitEvent(SessionEvent{
-					SessionID:          sessionID,
-					Source:             "copilot",
-					Project:            project,
-					Timestamp:          ts,
-					Role:               "assistant",
-					EventID:            rec.ID,
-					AutonomousActivity: true,
+					SessionID: sessionID,
+					Source:    "copilot",
+					Project:   project,
+					Timestamp: ts,
+					Role:      "assistant",
+					EventID:   rec.ID,
 				})
 			}
 
@@ -256,13 +239,12 @@ func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fu
 			}
 			entries = append(entries, entry)
 			emitEvent(SessionEvent{
-				SessionID:          sessionID,
-				Source:             "copilot",
-				Project:            project,
-				Timestamp:          ts,
-				Role:               "assistant",
-				EventID:            entry.DedupKey,
-				AutonomousActivity: true,
+				SessionID: sessionID,
+				Source:    "copilot",
+				Project:   project,
+				Timestamp: ts,
+				Role:      "assistant",
+				EventID:   entry.DedupKey,
 			})
 
 		case "session.shutdown":
@@ -274,9 +256,6 @@ func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fu
 	})
 	if err != nil {
 		return nil, err
-	}
-	if emitErr != nil {
-		return nil, emitErr
 	}
 
 	// Prefer per-call assistant.usage entries; fall back to session.shutdown
@@ -294,14 +273,6 @@ func parseCopilotCLISessionFileContext(ctx context.Context, path string, sink fu
 	}
 	finalEntries = dedupeTokenEntriesByKey(finalEntries)
 
-	if sink != nil {
-		for _, entry := range finalEntries {
-			if err := sink.AddEntry(entry); err != nil {
-				return nil, err
-			}
-		}
-		return &ParseResult{fullReportStored: true, fullReportSource: "copilot"}, nil
-	}
 	return &ParseResult{Entries: finalEntries, Events: events}, nil
 }
 
@@ -404,15 +375,10 @@ func copilotCLITimestamp(raw string, fallback time.Time) time.Time {
 // parseCopilotVSCodeDebugLogFile parses opt-in VS Code GitHub Copilot Chat
 // agent debug logs (debug-logs/<sessionId>/main.jsonl).
 func parseCopilotVSCodeDebugLogFile(path string) (*ParseResult, error) {
-	return parseCopilotVSCodeDebugLogFileContext(context.Background(), path, nil)
+	return parseCopilotVSCodeDebugLogFileContext(context.Background(), path)
 }
 
-func parseCopilotVSCodeDebugLogFileToSinkContext(ctx context.Context, path string, sink fullReportFileSink) error {
-	_, err := parseCopilotVSCodeDebugLogFileContext(ctx, path, sink)
-	return err
-}
-
-func parseCopilotVSCodeDebugLogFileContext(ctx context.Context, path string, sink fullReportFileSink) (*ParseResult, error) {
+func parseCopilotVSCodeDebugLogFileContext(ctx context.Context, path string) (*ParseResult, error) {
 	sessionID := filepath.Base(filepath.Dir(path))
 	fallbackTS := copilotFallbackTimestamp(path)
 	project := copilotProjectFromVSCodeWorkspace(path)
@@ -422,12 +388,8 @@ func parseCopilotVSCodeDebugLogFileContext(ctx context.Context, path string, sin
 
 	var entries []TokenEntry
 	var events []SessionEvent
-	var emitErr error
 
 	err := forEachJSONLLineContext(ctx, path, func(line []byte) {
-		if emitErr != nil {
-			return
-		}
 		var obj map[string]interface{}
 		if json.Unmarshal(line, &obj) != nil {
 			return
@@ -500,36 +462,18 @@ func parseCopilotVSCodeDebugLogFileContext(ctx context.Context, path string, sin
 			DedupKey:                 dedupKey,
 		}
 		ev := SessionEvent{
-			SessionID:          sessionID,
-			Source:             "copilot",
-			Project:            project,
-			Timestamp:          ts,
-			Role:               "assistant",
-			EventID:            dedupKey,
-			AutonomousActivity: true,
+			SessionID: sessionID,
+			Source:    "copilot",
+			Project:   project,
+			Timestamp: ts,
+			Role:      "assistant",
+			EventID:   dedupKey,
 		}
-		if sink != nil {
-			if err := sink.AddEntry(entry); err != nil {
-				emitErr = err
-				return
-			}
-			if err := sink.AddEvent(ev); err != nil {
-				emitErr = err
-				return
-			}
-		} else {
-			entries = append(entries, entry)
-			events = append(events, ev)
-		}
+		entries = append(entries, entry)
+		events = append(events, ev)
 	})
 	if err != nil {
 		return nil, err
-	}
-	if emitErr != nil {
-		return nil, emitErr
-	}
-	if sink != nil {
-		return &ParseResult{fullReportStored: true, fullReportSource: "copilot"}, nil
 	}
 	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
 }
