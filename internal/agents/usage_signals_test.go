@@ -119,7 +119,7 @@ func TestV45ReparsesOnlyAffectedSources(t *testing.T) {
 	if !scanCacheCompatibleVersionNeedsSourceInvalidation("44", "codex") || scanCacheCompatibleVersionNeedsSourceInvalidation("45", "codex") {
 		t.Fatal("codex")
 	}
-	if scanCacheCompatibleVersionNeedsSourceInvalidation("44", grokBuildSource) || !scanCacheCompatibleVersionNeedsSourceInvalidation("43", grokBuildSource) || scanCacheCompatibleVersionNeedsSourceInvalidation("44", "opencode") {
+	if scanCacheCompatibleVersionNeedsSourceInvalidation("48", grokBuildSource) || !scanCacheCompatibleVersionNeedsSourceInvalidation("47", grokBuildSource) || scanCacheCompatibleVersionNeedsSourceInvalidation("44", "opencode") {
 		t.Fatal("unexpected invalidation")
 	}
 }
