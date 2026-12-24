@@ -1,6 +1,6 @@
-import SwiftUI
-import ServiceManagement
 import AppKit
+import ServiceManagement
+import SwiftUI
 import TokiCore
 import TokiData
 import TokiProxy
@@ -22,8 +22,9 @@ struct SettingsPage: View {
     var long: Bool { settings.widthMode == "long" && mode != "combined" }
 
     func binding<T>(_ key: WritableKeyPath<Preferences, T?>, _ fallback: T) -> Binding<T> {
-        Binding(get: { settings[keyPath: key] ?? fallback },
-                set: { value in model.change { $0[keyPath: key] = value } })
+        Binding(
+            get: { settings[keyPath: key] ?? fallback },
+            set: { value in model.change { $0[keyPath: key] = value } })
     }
 
     var body: some View {
@@ -116,13 +117,17 @@ struct SettingsPage: View {
         HStack(spacing: 0) {
             ForEach(items, id: \.0) { item in
                 let selected = item.0 == selection.wrappedValue
-                Button { selection.wrappedValue = item.0 } label: {
+                Button {
+                    selection.wrappedValue = item.0
+                } label: {
                     Text(item.1).font(.system(size: 10.8, weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? Color.ink : .muted)
                         .frame(maxWidth: .infinity).frame(height: 22)
-                        .background(selected ? (scheme == .dark ? Color.white.opacity(0.14) : (model.glassBackground ? Color.white.opacity(0.78) : .white)) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 5))
+                        .background(
+                            selected ? (scheme == .dark ? Color.white.opacity(0.14) : (model.glassBackground ? Color.white.opacity(0.78) : .white)) : .clear,
+                            in: RoundedRectangle(cornerRadius: 5)
+                        )
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
@@ -144,12 +149,15 @@ struct SettingsPage: View {
                 Text(t("Appearance", "外观模式"))
                     .lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 8)
-                segments(binding(\.theme, "system"), [
-                    ("system", t("System","系统")),
-                    ("light", t("Light","浅色")),
-                    ("dark", t("Dark","深色")),
-                    ("gray", t("Gray","灰色"))
-                ])
+                segments(
+                    binding(\.theme, "system"),
+                    [
+                        ("system", t("System", "系统")),
+                        ("light", t("Light", "浅色")),
+                        ("dark", t("Dark", "深色")),
+                        ("gray", t("Gray", "灰色")),
+                    ]
+                )
                 .frame(width: 224)
             }
             divider
@@ -161,7 +169,9 @@ struct SettingsPage: View {
             HStack(spacing: 0) {
                 ForEach(ProxyVisualTheme.allCases, id: \.rawValue) { theme in
                     let palette = theme.palette(dark: scheme == .dark)
-                    Button { model.change { $0.visualTheme = theme.rawValue } } label: {
+                    Button {
+                        model.change { $0.visualTheme = theme.rawValue }
+                    } label: {
                         Circle().fill(palette.accent).frame(width: 21, height: 21)
                             .overlay {
                                 if theme == model.theme {
@@ -202,9 +212,14 @@ struct SettingsPage: View {
             HStack {
                 Text(t("Language", "语言"))
                 Spacer()
-                Picker("", selection: Binding(get: { model.language }, set: { language in
-                    model.change { $0.language = language }
-                })) {
+                Picker(
+                    "",
+                    selection: Binding(
+                        get: { model.language },
+                        set: { language in
+                            model.change { $0.language = language }
+                        })
+                ) {
                     ForEach(AppModel.languages, id: \.0) { item in Text(item.1).tag(item.0) }
                 }.labelsHidden().frame(width: 125)
             }
@@ -240,14 +255,19 @@ struct SettingsPage: View {
                 HStack {
                     Text(model.insightTitle(object)).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 4)
-                    segments(Binding(
-                        get: { settings[styleFor: object].rawValue },
-                        set: { value in
-                            guard let style = InsightStyle(rawValue: value) else { return }
-                            model.change { $0[styleFor: object] = style }
-                        }
-                    ), [(InsightStyle.list.rawValue, t("List", "纯列表")),
-                        (InsightStyle.pie.rawValue, t("Pie chart", "饼状图"))])
+                    segments(
+                        Binding(
+                            get: { settings[styleFor: object].rawValue },
+                            set: { value in
+                                guard let style = InsightStyle(rawValue: value) else { return }
+                                model.change { $0[styleFor: object] = style }
+                            }
+                        ),
+                        [
+                            (InsightStyle.list.rawValue, t("List", "纯列表")),
+                            (InsightStyle.pie.rawValue, t("Pie chart", "饼状图")),
+                        ]
+                    )
                     .frame(width: 152)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(model.insightTitle(object))
@@ -282,17 +302,21 @@ struct SettingsPage: View {
 
     private var window: some View {
         section(t("WINDOW & SYNC", "窗口与同步")) {
-            toggle(t("Keep on top", "窗口置顶"), isOn: Binding(
-                get: { model.pinned }, set: { model.setPinned($0) }))
+            toggle(
+                t("Keep on top", "窗口置顶"),
+                isOn: Binding(
+                    get: { model.pinned }, set: { model.setPinned($0) }))
             divider
-            toggle(t("Open with shortcut", "全局快捷键"), isOn: Binding(
-                get: { settings.popoverHotkeyEnabled == true },
-                set: { enabled in
-                    model.change {
-                        $0.popoverHotkey = shortcut
-                        $0.popoverHotkeyEnabled = enabled
-                    }
-                }))
+            toggle(
+                t("Open with shortcut", "全局快捷键"),
+                isOn: Binding(
+                    get: { settings.popoverHotkeyEnabled == true },
+                    set: { enabled in
+                        model.change {
+                            $0.popoverHotkey = shortcut
+                            $0.popoverHotkeyEnabled = enabled
+                        }
+                    }))
             HStack {
                 TextField("Cmd+Shift+K", text: $shortcut).onSubmit { saveShortcut() }
                 Button(t("Apply", "应用"), action: saveShortcut).disabled(shortcut.isEmpty)
@@ -302,11 +326,14 @@ struct SettingsPage: View {
             HStack {
                 Text(t("Refresh interval", "刷新间隔"))
                 Spacer()
-                let intervals = Set([30,60,300,600,900,1800,3600,settings.refreshSeconds ?? 300]).sorted()
+                let intervals = Set([30, 60, 300, 600, 900, 1800, 3600, settings.refreshSeconds ?? 300]).sorted()
                 Picker("", selection: binding(\.refreshSeconds, 300)) {
                     ForEach(intervals, id: \.self) { seconds in
-                        Text(seconds % 60 == 0 ? t("\(seconds / 60) min", "\(seconds / 60) 分钟")
-                             : t("\(seconds) sec", "\(seconds) 秒")).tag(seconds)
+                        Text(
+                            seconds % 60 == 0
+                                ? t("\(seconds / 60) min", "\(seconds / 60) 分钟")
+                                : t("\(seconds) sec", "\(seconds) 秒")
+                        ).tag(seconds)
                     }
                 }.labelsHidden().frame(width: 112)
             }
@@ -316,7 +343,10 @@ struct SettingsPage: View {
 
     private func saveShortcut() {
         let key = shortcut.replacingOccurrences(of: " ", with: "")
-        model.change { $0.popoverHotkey = key; $0.popoverHotkeyEnabled = true }
+        model.change {
+            $0.popoverHotkey = key
+            $0.popoverHotkeyEnabled = true
+        }
     }
 
     private func sectionTitle(_ section: SettingsSection) -> String {
@@ -329,7 +359,9 @@ struct SettingsPage: View {
     }
 
     private func link(_ section: SettingsSection, _ icon: String) -> some View {
-        Button { model.settingsSection = section } label: {
+        Button {
+            model.settingsSection = section
+        } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon).foregroundStyle(accent).frame(width: 18)
                 Text(sectionTitle(section))
@@ -342,23 +374,28 @@ struct SettingsPage: View {
     private var general: some View {
         section("Toki " + AppModel.version) {
             if model.live {
-                toggle(t("Launch at login", "登录时启动"), isOn: Binding(
-                    get: { model.loginStatus == .enabled }, set: { model.setLogin($0) }))
-                    .onAppear { model.updateLoginStatus() }
-                    .onChange(of: model.isPanelVisible) { visible in
-                        if visible { model.updateLoginStatus() }
-                    }
-                    .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
-                        if model.isPanelVisible { model.updateLoginStatus() }
-                    }
+                toggle(
+                    t("Launch at login", "登录时启动"),
+                    isOn: Binding(
+                        get: { model.loginStatus == .enabled }, set: { model.setLogin($0) })
+                )
+                .onAppear { model.updateLoginStatus() }
+                .onChange(of: model.isPanelVisible) { visible in
+                    if visible { model.updateLoginStatus() }
+                }
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in
+                    if model.isPanelVisible { model.updateLoginStatus() }
+                }
                 if model.loginStatus == .requiresApproval {
                     Button(t("Approve in System Settings", "前往系统设置允许启动")) {
                         SMAppService.openSystemSettingsLoginItems()
                     }.buttonStyle(.plain).foregroundStyle(accent)
                 }
             }
-            toggle(t("Use sample data", "使用示例数据"), isOn: Binding(
-                get: { model.sample }, set: { model.reload(useSample: $0) }))
+            toggle(
+                t("Use sample data", "使用示例数据"),
+                isOn: Binding(
+                    get: { model.sample }, set: { model.reload(useSample: $0) }))
             if model.sample {
                 help(t("Demo changes are temporary. Proxy controls are disabled.", "示例设置仅本次有效，代理控制已禁用。"))
             }

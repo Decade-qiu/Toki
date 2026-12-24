@@ -21,7 +21,8 @@ final class TokiApp: NSObject, NSApplicationDelegate {
                 } else {
                     let alert = NSAlert()
                     alert.messageText = NSLocalizedString("Toki is already running", tableName: "Native", comment: "")
-                    alert.informativeText = NSLocalizedString("Quit the other copy before opening Toki.", tableName: "Native", comment: "")
+                    alert.informativeText =
+                        NSLocalizedString("Quit the other copy before opening Toki.", tableName: "Native", comment: "")
                         + "\n" + (other.bundleURL?.path ?? "Toki")
                     alert.runModal()
                 }
@@ -29,7 +30,8 @@ final class TokiApp: NSObject, NSApplicationDelegate {
             }
             if env["TOKI_SAMPLE"] != "1", env["TOKI_READ_ONLY"] != "1" {
                 let defaults = UserDefaults.standard
-                NativePreferences.migrate(defaults: defaults,
+                NativePreferences.migrate(
+                    defaults: defaults,
                     preview: defaults.persistentDomain(forName: "io.github.decade-app.decade.preview") ?? [:])
             }
         }
@@ -45,13 +47,15 @@ final class TokiApp: NSObject, NSApplicationDelegate {
         }
         status = StatusItemController(model: model)
         model.reload()
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(wake),
             name: NSWorkspace.didWakeNotification, object: nil)
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(dayChanged), name: name, object: nil)
         }
         if model.live {
-            DistributedNotificationCenter.default().addObserver(self, selector: #selector(reopen),
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: #selector(reopen),
                 name: .init("Toki.showPanel"), object: nil)
         }
         #if DEBUG

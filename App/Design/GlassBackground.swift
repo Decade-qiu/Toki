@@ -70,7 +70,7 @@ struct WindowCanvasBackground: View {
                 LinearGradient(
                     colors: [
                         Color.white.opacity(dark ? 0.22 : 0.65),
-                        Color.white.opacity(dark ? 0.06 : 0.22)
+                        Color.white.opacity(dark ? 0.06 : 0.22),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing

@@ -1,9 +1,13 @@
-import Network
 import Foundation
+import Network
 
 enum ProbeResult: Equatable, Sendable {
-    case success(Int), timeout, refused, auth, invalid, unavailable
-    var ok: Bool { if case .success = self { return true }; return false }
+    case success(Int)
+    case timeout, refused, auth, invalid, unavailable
+    var ok: Bool {
+        if case .success = self { return true }
+        return false
+    }
     var message: ProxyIssue {
         switch self {
         case .success(let ms): return ProxyIssue("\(ms) ms", "\(ms) ms")
@@ -52,8 +56,7 @@ final class EndpointProbe: @unchecked Sendable {
             case .failed(let error):
                 finish(error == .posix(.ECONNREFUSED) ? .refused : .unavailable)
             case .ready:
-                if node.kind == .http { http() }
-                else { socks() }
+                if node.kind == .http { http() } else { socks() }
             default: break
             }
         }
@@ -71,22 +74,36 @@ final class EndpointProbe: @unchecked Sendable {
     }
 
     private func send(_ data: Data, then: @escaping @Sendable () -> Void) {
-        connection.send(content: data, completion: .contentProcessed { [self] error in
-            if error != nil { finish(.unavailable) } else { then() }
-        })
+        connection.send(
+            content: data,
+            completion: .contentProcessed { [self] error in
+                if error != nil { finish(.unavailable) } else { then() }
+            })
     }
     private func pair(_ body: @escaping @Sendable (Data) -> Void) {
         connection.receive(minimumIncompleteLength: 2, maximumLength: 2) { [self] data, _, _, _ in
-            guard let data, data.count == 2 else { finish(.invalid); return }
+            guard let data, data.count == 2 else {
+                finish(.invalid)
+                return
+            }
             body(data)
         }
     }
     private func socks() {
         send(Data([5, 1, node.username == nil ? 0 : 2])) { [self] in
             pair { [self] response in
-                guard response.first == 5 else { finish(.invalid); return }
-                if response.last == 0 && node.username == nil { finish(); return }
-                guard response.last == 2, let user = node.username, let secret else { finish(.auth); return }
+                guard response.first == 5 else {
+                    finish(.invalid)
+                    return
+                }
+                if response.last == 0 && node.username == nil {
+                    finish()
+                    return
+                }
+                guard response.last == 2, let user = node.username, let secret else {
+                    finish(.auth)
+                    return
+                }
                 var auth = Data([1, UInt8(user.utf8.count)])
                 auth.append(contentsOf: user.utf8)
                 auth.append(UInt8(secret.utf8.count))
@@ -104,7 +121,10 @@ final class EndpointProbe: @unchecked Sendable {
             connection.receive(minimumIncompleteLength: 12, maximumLength: 512) { [self] data, _, _, _ in
                 let status = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ")
                 guard status.count >= 2, status[0].hasPrefix("HTTP/1."), let code = Int(status[1].prefix(3))
-                else { finish(.invalid); return }
+                else {
+                    finish(.invalid)
+                    return
+                }
                 finish([401, 407].contains(code) ? .auth : nil)
             }
         }

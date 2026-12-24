@@ -41,7 +41,9 @@ final class ActivityNavigation {
         if let grid, grid.window != nil { horizontal = grid.contentView.bounds.minX }
         if let input = input as? GridInput.Input, input.window?.firstResponder === input {
             focusIndex = input.grid?.current
-        } else { focusIndex = nil }
+        } else {
+            focusIndex = nil
+        }
     }
 
     func attachPage(_ view: NSView, page: Page) {
@@ -110,15 +112,15 @@ struct GridInput: NSViewRepresentable {
     }
     let layout: Layout
     var span: Int {
-        if case let .calendar(_, span, _) = layout { return span }
+        if case .calendar(_, let span, _) = layout { return span }
         return 0
     }
     var offset: Int {
-        if case let .calendar(_, _, offset) = layout { return offset }
+        if case .calendar(_, _, let offset) = layout { return offset }
         return 0
     }
     var initialIndex: Int {
-        if case let .rhythm(start) = layout { return start }
+        if case .rhythm(let start) = layout { return start }
         return count - 1
     }
     let count: Int
@@ -155,7 +157,7 @@ struct GridInput: NSViewRepresentable {
         func attachAfterLayout() {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if case let .calendar(navigation, _, _) = grid?.layout { navigation.attach(self) }
+                if case .calendar(let navigation, _, _) = grid?.layout { navigation.attach(self) }
             }
         }
 
@@ -184,8 +186,12 @@ struct GridInput: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             if let tracking { removeTrackingArea(tracking) }
-            let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved,
-                                                           .mouseEnteredAndExited], owner: self)
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [
+                    .activeAlways, .inVisibleRect, .mouseMoved,
+                    .mouseEnteredAndExited,
+                ], owner: self)
             addTrackingArea(area)
             tracking = area
         }
@@ -195,11 +201,14 @@ struct GridInput: NSViewRepresentable {
             let point = convert(event.locationInWindow, from: nil)
             if case .rhythm = grid.layout {
                 guard bounds.contains(point), bounds.width > 0, bounds.height > 0 else { return nil }
-                let width = bounds.width / 24, height = bounds.height / 7
-                let x = Int(point.x / width), y = Int(point.y / height)
+                let width = bounds.width / 24
+                let height = bounds.height / 7
+                let x = Int(point.x / width)
+                let y = Int(point.y / height)
                 guard (0..<24).contains(x), (0..<7).contains(y),
-                      CGRect(x: CGFloat(x) * width, y: CGFloat(y) * height, width: width, height: height)
-                        .insetBy(dx: 1.2, dy: 1.2).contains(point) else { return nil }
+                    CGRect(x: CGFloat(x) * width, y: CGFloat(y) * height, width: width, height: height)
+                        .insetBy(dx: 1.2, dy: 1.2).contains(point)
+                else { return nil }
                 return y * 24 + x
             }
             return ActivityGrid.index(at: point, offset: grid.offset, count: grid.count)
@@ -222,8 +231,7 @@ struct GridInput: NSViewRepresentable {
             if let index = index(for: event) { grid?.choose(index) }
         }
         override func mouseDragged(with event: NSEvent) {
-            if case .rhythm = grid?.layout { mouseMoved(with: event) }
-            else { super.mouseDragged(with: event) }
+            if case .rhythm = grid?.layout { mouseMoved(with: event) } else { super.mouseDragged(with: event) }
         }
 
         private func move(_ change: Int) {
@@ -235,8 +243,14 @@ struct GridInput: NSViewRepresentable {
             scrollToVisible(ActivityGrid.cell(slot: slot).insetBy(dx: -1, dy: -1))
         }
 
-        override func accessibilityPerformIncrement() -> Bool { move(1); return true }
-        override func accessibilityPerformDecrement() -> Bool { move(-1); return true }
+        override func accessibilityPerformIncrement() -> Bool {
+            move(1)
+            return true
+        }
+        override func accessibilityPerformDecrement() -> Bool {
+            move(-1)
+            return true
+        }
         override func accessibilityPerformPress() -> Bool {
             guard let grid, let i = grid.current else { return false }
             grid.choose(i)
@@ -251,10 +265,18 @@ struct GridInput: NSViewRepresentable {
             if case .rhythm = grid.layout {
                 let index = grid.current ?? grid.initialIndex
                 switch event.keyCode {
-                case 123: if index % 24 > 0 { move(-1) }; return
-                case 124: if index % 24 < 23 { move(1) }; return
-                case 125: if index < 144 { move(24) }; return
-                case 126: if index >= 24 { move(-24) }; return
+                case 123:
+                    if index % 24 > 0 { move(-1) }
+                    return
+                case 124:
+                    if index % 24 < 23 { move(1) }
+                    return
+                case 125:
+                    if index < 144 { move(24) }
+                    return
+                case 126:
+                    if index >= 24 { move(-24) }
+                    return
                 default: break
                 }
             }
@@ -267,8 +289,7 @@ struct GridInput: NSViewRepresentable {
                 if let index = grid.current { grid.choose(index) }
             case 53: window?.cancelOperation(nil)
             case 48:
-                if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(self) }
-                else { window?.selectNextKeyView(self) }
+                if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(self) } else { window?.selectNextKeyView(self) }
             default: super.keyDown(with: event)
             }
         }

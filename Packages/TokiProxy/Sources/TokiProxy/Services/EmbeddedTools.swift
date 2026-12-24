@@ -4,8 +4,8 @@ import Foundation
 /// Never construct a process wildcard from user input.
 enum EmbeddedTools {
     static func safePattern(_ path: String) -> Bool {
-        !path.isEmpty && path.rangeOfCharacter(from: CharacterSet(charactersIn: "*;,?\\").union(.controlCharacters)) == nil &&
-            !path.components(separatedBy: "/").contains("..")
+        !path.isEmpty && path.rangeOfCharacter(from: CharacterSet(charactersIn: "*;,?\\").union(.controlCharacters)) == nil
+            && !path.components(separatedBy: "/").contains("..")
     }
 
     static func candidates(in path: String) -> [String] {
@@ -17,14 +17,17 @@ enum EmbeddedTools {
         func record(_ executable: URL) {
             let real = executable.resolvingSymlinksInPath().path
             guard real.hasPrefix(root.path + "/Contents/"), safePattern(real),
-                  fm.isExecutableFile(atPath: real),
-                  (try? executable.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return }
+                fm.isExecutableFile(atPath: real),
+                (try? executable.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            else { return }
             result.insert(String(real.dropFirst(root.path.count + 1)))
         }
 
         func scanDirectory(_ directory: URL, allowRawExecutables: Bool) {
-            let items = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
-                                                     options: .skipsHiddenFiles)) ?? []
+            let items =
+                (try? fm.contentsOfDirectory(
+                    at: directory, includingPropertiesForKeys: nil,
+                    options: .skipsHiddenFiles)) ?? []
             for item in items {
                 let ext = item.pathExtension.lowercased()
                 if ext == "app" || ext == "xpc" {
@@ -46,7 +49,8 @@ enum EmbeddedTools {
             } else {
                 let versionsDir = framework.appending(path: "Versions")
                 if let versions = try? fm.contentsOfDirectory(at: versionsDir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles),
-                   versions.count == 1 {
+                    versions.count == 1
+                {
                     bases.append(versions[0])
                 }
             }
@@ -57,8 +61,9 @@ enum EmbeddedTools {
                     let subDir = base.appending(path: sub)
                     let realSub = subDir.resolvingSymlinksInPath().path
                     guard realSub.hasPrefix(root.path + "/Contents/"),
-                          visitedDirs.insert(realSub).inserted,
-                          fm.fileExists(atPath: realSub) else { continue }
+                        visitedDirs.insert(realSub).inserted,
+                        fm.fileExists(atPath: realSub)
+                    else { continue }
                     scanDirectory(subDir, allowRawExecutables: sub == "Helpers")
                 }
             }

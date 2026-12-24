@@ -1,5 +1,5 @@
-import SwiftUI
 import Darwin
+import SwiftUI
 import TokiCore
 import TokiData
 
@@ -73,7 +73,10 @@ struct ProviderCredentialSpec: Sendable {
             showCookie: false, cookieLabel: nil,
             regions: [],
             showOrgProject: false, showLoopback: false,
-            hint: ("Auto-reads $CLAUDE_CONFIG_DIR / ~/.claude/.credentials.json or falls back to local statusline snapshot.", "自动读取 $CLAUDE_CONFIG_DIR / ~/.claude/.credentials.json，并保留本地 statusline 回退（不读取钥匙串）。")
+            hint: (
+                "Auto-reads $CLAUDE_CONFIG_DIR / ~/.claude/.credentials.json or falls back to local statusline snapshot.",
+                "自动读取 $CLAUDE_CONFIG_DIR / ~/.claude/.credentials.json，并保留本地 statusline 回退（不读取钥匙串）。"
+            )
         ),
         "cursor": ProviderCredentialSpec(
             id: "cursor",
@@ -82,7 +85,10 @@ struct ProviderCredentialSpec: Sendable {
             showCookie: true, cookieLabel: ("Cookie header (optional)", "Cookie 头（可选）"),
             regions: [],
             showOrgProject: false, showLoopback: false,
-            hint: ("Auto-reads plaintext Cursor Desktop state.vscdb or ~/.config/cursor/auth.json. Cursor 3.x encrypted tokens require manual input.", "自动读取明文 Cursor Desktop state.vscdb 或 ~/.config/cursor/auth.json；Cursor 3.x 加密态请手动填入 Token。")
+            hint: (
+                "Auto-reads plaintext Cursor Desktop state.vscdb or ~/.config/cursor/auth.json. Cursor 3.x encrypted tokens require manual input.",
+                "自动读取明文 Cursor Desktop state.vscdb 或 ~/.config/cursor/auth.json；Cursor 3.x 加密态请手动填入 Token。"
+            )
         ),
         "grok": ProviderCredentialSpec(
             id: "grok",
@@ -100,7 +106,10 @@ struct ProviderCredentialSpec: Sendable {
             showCookie: false, cookieLabel: nil,
             regions: [],
             showOrgProject: false, showLoopback: false,
-            hint: ("Auto-reads env, ~/.config/github-copilot/{apps,hosts}.json, ~/.copilot/config.json, or gh CLI.", "自动读取环境变量、apps.json、~/.copilot/config.json 或 gh CLI（不读取钥匙串）。")
+            hint: (
+                "Auto-reads env, ~/.config/github-copilot/{apps,hosts}.json, ~/.copilot/config.json, or gh CLI.",
+                "自动读取环境变量、apps.json、~/.copilot/config.json 或 gh CLI（不读取钥匙串）。"
+            )
         ),
         "windsurf": ProviderCredentialSpec(
             id: "windsurf",
@@ -109,7 +118,10 @@ struct ProviderCredentialSpec: Sendable {
             showCookie: false, cookieLabel: nil,
             regions: [],
             showOrgProject: false, showLoopback: true,
-            hint: ("Auto-discovers local Windsurf language server and state.vscdb API key. Manual URL must be 127.0.0.1 or localhost.", "自动发现本地 Windsurf 语言服务与 state.vscdb API Key；手动填写的地址仅允许 127.0.0.1 / localhost。")
+            hint: (
+                "Auto-discovers local Windsurf language server and state.vscdb API key. Manual URL must be 127.0.0.1 or localhost.",
+                "自动发现本地 Windsurf 语言服务与 state.vscdb API Key；手动填写的地址仅允许 127.0.0.1 / localhost。"
+            )
         ),
         "zed": ProviderCredentialSpec(
             id: "zed",
@@ -118,7 +130,10 @@ struct ProviderCredentialSpec: Sendable {
             showCookie: true, cookieLabel: ("Session cookie (zed.session=...)", "Session Cookie（zed.session=...）"),
             regions: [],
             showOrgProject: false, showLoopback: false,
-            hint: ("Paste zed.session cookie for token spend limits, or client token for plan info.", "填写 zed.session Cookie 可查 token 额度，或填写客户端 Token 查套餐与预测次数（不读取钥匙串）。")
+            hint: (
+                "Paste zed.session cookie for token spend limits, or client token for plan info.",
+                "填写 zed.session Cookie 可查 token 额度，或填写客户端 Token 查套餐与预测次数（不读取钥匙串）。"
+            )
         ),
         "openrouter": ProviderCredentialSpec(
             id: "openrouter",
@@ -164,7 +179,10 @@ struct ProviderCredentialSpec: Sendable {
                 ("intl", "Global (codebuddy.ai)", "国际版 (codebuddy.ai)"),
             ],
             showOrgProject: false, showLoopback: false,
-            hint: ("Auto-reads CodeBuddyExtension/Data/Public/auth, local .info files, or CODEBUDDY_AUTH_TOKEN.", "自动读取 CodeBuddyExtension/Data/Public/auth、本地 .info 或 CODEBUDDY_AUTH_TOKEN。")
+            hint: (
+                "Auto-reads CodeBuddyExtension/Data/Public/auth, local .info files, or CODEBUDDY_AUTH_TOKEN.",
+                "自动读取 CodeBuddyExtension/Data/Public/auth、本地 .info 或 CODEBUDDY_AUTH_TOKEN。"
+            )
         ),
     ]
 }
@@ -176,7 +194,8 @@ enum ProviderCredentialsStore {
 
     static func load(from url: URL = fileURL) -> ProviderCredentialsDocument {
         guard let data = try? Data(contentsOf: url),
-              let doc = try? JSONDecoder().decode(ProviderCredentialsDocument.self, from: data) else {
+            let doc = try? JSONDecoder().decode(ProviderCredentialsDocument.self, from: data)
+        else {
             return ProviderCredentialsDocument()
         }
         return doc
@@ -236,10 +255,11 @@ enum ProviderCredentialsStore {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
         guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host?.lowercased(),
-              url.port != nil else { return false }
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https",
+            let host = url.host?.lowercased(),
+            url.port != nil
+        else { return false }
         let normalizedHost = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         return normalizedHost == "127.0.0.1" || normalizedHost == "localhost" || normalizedHost == "::1"
     }
@@ -433,10 +453,8 @@ struct ProviderCredentialEditor: View {
     }
 
     private func entryHasOnlyDefaultRegion() -> Bool {
-        nonEmpty(apiKey) == nil && nonEmpty(token) == nil && nonEmpty(cookie) == nil &&
-            nonEmpty(organization) == nil && nonEmpty(project) == nil &&
-            nonEmpty(baseURL) == nil && nonEmpty(csrfToken) == nil &&
-            headersText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        nonEmpty(apiKey) == nil && nonEmpty(token) == nil && nonEmpty(cookie) == nil && nonEmpty(organization) == nil && nonEmpty(project) == nil
+            && nonEmpty(baseURL) == nil && nonEmpty(csrfToken) == nil && headersText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func clear() {

@@ -34,12 +34,16 @@ struct ClashManualFallbackSheet: View {
                     .lineLimit(2)
             }
 
-            Text(presentation.format == .javascript
-                 ? t("Paste this block before `return config;` in your Clash global extension script:",
-                     "请将以下 JS 代码粘贴到 Clash 全局扩展脚本的 `return config;` 之前：")
-                 : t("Paste this block into your Clash YAML configuration file:",
-                     "请将以下 YAML 片段粘贴到 Clash 配置文件中："))
-                .font(.system(size: 12, weight: .medium))
+            Text(
+                presentation.format == .javascript
+                    ? t(
+                        "Paste this block before `return config;` in your Clash global extension script:",
+                        "请将以下 JS 代码粘贴到 Clash 全局扩展脚本的 `return config;` 之前：")
+                    : t(
+                        "Paste this block into your Clash YAML configuration file:",
+                        "请将以下 YAML 片段粘贴到 Clash 配置文件中：")
+            )
+            .font(.system(size: 12, weight: .medium))
 
             ScrollView([.vertical, .horizontal]) {
                 Text(presentation.snippet)
@@ -58,8 +62,9 @@ struct ClashManualFallbackSheet: View {
                     NSPasteboard.general.setString(presentation.snippet, forType: .string)
                     copied = true
                 } label: {
-                    Label(copied ? t("Copied", "已复制") : t("Copy snippet", "一键复制代码"),
-                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(
+                        copied ? t("Copied", "已复制") : t("Copy snippet", "一键复制代码"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
 
                 if let onRetryWithFile {

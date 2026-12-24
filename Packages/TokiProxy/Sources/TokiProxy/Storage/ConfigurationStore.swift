@@ -9,16 +9,18 @@ protocol Credentials {
 
 struct Keychain: Credentials {
     private func query(_ id: UUID) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "io.github.decade-app.decade.proxy",
-         kSecAttrAccount as String: id.uuidString]
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "io.github.decade-app.decade.proxy",
+            kSecAttrAccount as String: id.uuidString,
+        ]
     }
     func read(_ id: UUID) throws -> String {
         var q = query(id)
         q[kSecReturnData as String] = true
         var value: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data, let secret = String(data: data, encoding: .utf8)
+            let data = value as? Data, let secret = String(data: data, encoding: .utf8)
         else { throw ProxyIssue.password }
         return secret
     }
@@ -53,16 +55,21 @@ struct ConfigurationStore {
         if let follow = defaults.object(forKey: "GeminiProxy.follow") as? Bool {
             let local = Endpoint(name: "Local SOCKS5", host: "127.0.0.1", port: 7890)
             config.put(local, preferred: true)
-            config.applications = [ProxyApplication(bundleID: "com.google.GeminiMacOS", name: "Gemini",
-                executable: "Gemini", path: "/Applications/Gemini.app", endpointID: local.id, follow: follow, expectedTeam: "EQHXZ8M8AV")]
+            config.applications = [
+                ProxyApplication(
+                    bundleID: "com.google.GeminiMacOS", name: "Gemini",
+                    executable: "Gemini", path: "/Applications/Gemini.app", endpointID: local.id, follow: follow, expectedTeam: "EQHXZ8M8AV")
+            ]
             try save(config)
             defaults.removeObject(forKey: "GeminiProxy.follow")
         }
         return config
     }
 
-    func save(_ config: ProxyConfiguration, replacing old: ProxyConfiguration = .init(),
-              newSecret: (UUID, String)? = nil) throws {
+    func save(
+        _ config: ProxyConfiguration, replacing old: ProxyConfiguration = .init(),
+        newSecret: (UUID, String)? = nil
+    ) throws {
         try config.validate()
         var previous = Set(old.endpoints.compactMap(\.credentialID))
         if let oldClashSecret = old.clash?.secretCredentialID { previous.insert(oldClashSecret) }
@@ -75,8 +82,9 @@ struct ConfigurationStore {
         do {
             let data = try JSONEncoder().encode(config)
             let directory = file.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
             let staged = directory.appending(path: ".proxy-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: staged) }
             try data.write(to: staged, options: .withoutOverwriting)

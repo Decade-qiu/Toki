@@ -1,4 +1,5 @@
 import AppKit
+
 @testable import TokiProxy
 
 // An opt-in executable. Loads the real session manager with a separate configuration store.
@@ -22,7 +23,10 @@ import AppKit
         let model = Model(store: store)
         do {
             let args = CommandLine.arguments
-            let host = args[1], port = args[2], other = args[3], token = args[6]
+            let host = args[1]
+            let port = args[2]
+            let other = args[3]
+            let token = args[6]
             let socks = Endpoint(name: "SOCKS", host: "127.0.0.1", port: Int(args[4])!)
             let http = Endpoint(name: "HTTP", kind: .http, host: "127.0.0.1", port: Int(args[5])!)
             func target(_ name: String) -> URL { root.appending(path: name + ".app") }
@@ -42,9 +46,11 @@ import AppKit
             try store.save(config)
             model.load()
             func attempt(_ name: String, _ expected: String, _ to: String? = nil, _ address: String? = nil) throws {
-                let proc = Process(), out = Pipe()
-                proc.executableURL = name == "TokiProbeHelper" ?
-                    target("TokiProbeA").appending(path: "Contents/Helpers/TokiProbeHelper") : Bundle(url: target(name))?.executableURL
+                let proc = Process()
+                let out = Pipe()
+                proc.executableURL =
+                    name == "TokiProbeHelper"
+                    ? target("TokiProbeA").appending(path: "Contents/Helpers/TokiProbeHelper") : Bundle(url: target(name))?.executableURL
                 proc.arguments = [address ?? host, to ?? port, token]
                 proc.standardOutput = out
                 try proc.run()

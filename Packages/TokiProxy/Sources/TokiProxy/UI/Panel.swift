@@ -33,7 +33,10 @@ extension Model {
 }
 
 enum Detail {
-    case picker, catalog, app(ProxyApplication), endpoint(Endpoint), system, clash
+    case picker, catalog
+    case app(ProxyApplication)
+    case endpoint(Endpoint)
+    case system, clash
 }
 
 struct Panel: View {
@@ -47,7 +50,12 @@ struct Panel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if detail == nil { tabs.padding(.top, 10) } else { toolbar; line }
+            if detail == nil {
+                tabs.padding(.top, 10)
+            } else {
+                toolbar
+                line
+            }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     if let message = error ?? m.issue {
@@ -57,8 +65,13 @@ struct Panel: View {
                             .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                     }
                     if m.storageFailed {
-                        Button(t("Retry", "重试")) { m.load(); m.inspect() }
-                    } else { content }
+                        Button(t("Retry", "重试")) {
+                            m.load()
+                            m.inspect()
+                        }
+                    } else {
+                        content
+                    }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 15)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -109,7 +122,9 @@ struct Panel: View {
         ZStack {
             Text(title).font(.system(size: 14, weight: .bold))
             HStack {
-                Button { close() } label: {
+                Button {
+                    close()
+                } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 13, weight: .semibold))
                         .frame(width: 47, height: 42)
@@ -133,7 +148,9 @@ struct Panel: View {
         HStack(spacing: 2) {
             ForEach([ProxyTab.apps, .endpoints, .activity, .settings], id: \.self) { tab in
                 let selected = m.selectedTab == tab
-                Button { m.selectedTab = tab } label: {
+                Button {
+                    m.selectedTab = tab
+                } label: {
                     HStack(spacing: 5) {
                         if m.language.hasPrefix("zh") {
                             Image(systemName: tabIcon(tab)).accessibilityHidden(true)
@@ -167,10 +184,16 @@ struct Panel: View {
         }
     }
 
-    func close() { detail = nil; error = nil }
+    func close() {
+        detail = nil
+        error = nil
+    }
     func add() {
-        if m.selectedTab == .apps && m.config.defaultEndpointID != nil { detail = .picker }
-        else { detail = .endpoint(Endpoint(name: "", host: "", port: 1080)) }
+        if m.selectedTab == .apps && m.config.defaultEndpointID != nil {
+            detail = .picker
+        } else {
+            detail = .endpoint(Endpoint(name: "", host: "", port: 1080))
+        }
     }
 
     func update(_ edit: (inout ProxyConfiguration) throws -> Void) {
@@ -229,8 +252,12 @@ struct Panel: View {
         Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(p.textSecondary)
     }
     func row(_ title: String, _ value: String) -> some View {
-        HStack { Text(title); Spacer(); Text(value).foregroundStyle(p.textSecondary).lineLimit(1) }
-            .frame(minHeight: 38)
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(p.textSecondary).lineLimit(1)
+        }
+        .frame(minHeight: 38)
     }
     func choice<Value: Hashable, Options: View>(_ label: String, selection: Binding<Value>, @ViewBuilder options: () -> Options) -> some View {
         HStack {

@@ -54,10 +54,11 @@ struct ClashImportView: View {
     }
 
     var lockedProxyNames: Set<String> {
-        Set(m.config.endpoints.compactMap { endpoint in
-            guard let binding = endpoint.clashBinding, !m.config.users(endpoint.id).isEmpty else { return nil }
-            return binding.proxyName
-        })
+        Set(
+            m.config.endpoints.compactMap { endpoint in
+                guard let binding = endpoint.clashBinding, !m.config.users(endpoint.id).isEmpty else { return nil }
+                return binding.proxyName
+            })
     }
 
     var filteredProxies: [ClashProxyItem] {
@@ -249,8 +250,9 @@ struct ClashImportView: View {
         if clientKind == .custom && detectedClients.isEmpty {
             return t("Cannot connect to \(addr). Check host and port below.", "无法连接 \(addr)，请在下方确认地址与端口。")
         }
-        return t("Controller \(addr) is unreachable. Ensure the client is running with External Controller enabled.",
-                 "控制端口 \(addr) 无法连接，请确认客户端已运行并开启外部控制。")
+        return t(
+            "Controller \(addr) is unreachable. Ensure the client is running with External Controller enabled.",
+            "控制端口 \(addr) 无法连接，请确认客户端已运行并开启外部控制。")
     }
 
     private func clientPickerTitle(_ client: DetectedClashClient) -> String {
@@ -290,13 +292,15 @@ struct ClashImportView: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t("Target file", "目标文件"))
-                        Text(targetFilePath.isEmpty
-                             ? t("Not selected", "未选择")
-                             : (targetFilePath as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(panel.p.textSecondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
+                        Text(
+                            targetFilePath.isEmpty
+                                ? t("Not selected", "未选择")
+                                : (targetFilePath as NSString).abbreviatingWithTildeInPath
+                        )
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(panel.p.textSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                     }
                     Spacer(minLength: 4)
                     Button(t("Choose…", "选择…")) {
@@ -324,13 +328,17 @@ struct ClashImportView: View {
                 if clientKind == .clashParty {
                     Text(t("Enable External Controller in Clash Party", "在 Clash Party 中开启外部控制"))
                         .fontWeight(.semibold)
-                    panel.hint(t("Open Clash Party → Settings → External Controller, enable HTTP port (e.g. 127.0.0.1:9090), then click Reconnect.",
-                                 "打开 Clash Party → 设置 → 外部控制，开启 HTTP 控制端口（如 127.0.0.1:9090）后点击重新连接。"))
+                    panel.hint(
+                        t(
+                            "Open Clash Party → Settings → External Controller, enable HTTP port (e.g. 127.0.0.1:9090), then click Reconnect.",
+                            "打开 Clash Party → 设置 → 外部控制，开启 HTTP 控制端口（如 127.0.0.1:9090）后点击重新连接。"))
                 } else {
                     Text(t("Could not fetch nodes from Clash", "暂未获取到 Clash 节点列表"))
                         .fontWeight(.semibold)
-                    panel.hint(t("Make sure your mihomo/Clash client is running and External Controller (usually 127.0.0.1:9097 or 9090) is enabled. Expand settings above to adjust host, port, or Secret.",
-                                 "请确认 mihomo / Clash 客户端正在运行并开启了外部控制端口（常见为 127.0.0.1:9097 或 9090）。可展开上方设置手动调整地址、端口或 Secret。"))
+                    panel.hint(
+                        t(
+                            "Make sure your mihomo/Clash client is running and External Controller (usually 127.0.0.1:9097 or 9090) is enabled. Expand settings above to adjust host, port, or Secret.",
+                            "请确认 mihomo / Clash 客户端正在运行并开启了外部控制端口（常见为 127.0.0.1:9097 或 9090）。可展开上方设置手动调整地址、端口或 Secret。"))
                 }
             }.padding(.vertical, 12)
         }
@@ -445,8 +453,9 @@ struct ClashImportView: View {
         VStack(alignment: .leading, spacing: 8) {
             if !reloadPendingEndpoints.isEmpty {
                 Label(
-                    t("Configuration written automatically. Click Reload in your Clash client to activate the new ports.",
-                      "配置已自动写入，请在 Clash 客户端中点击一次重载以生效。"),
+                    t(
+                        "Configuration written automatically. Click Reload in your Clash client to activate the new ports.",
+                        "配置已自动写入，请在 Clash 客户端中点击一次重载以生效。"),
                     systemImage: "arrow.triangle.2.circlepath.circle"
                 )
                 .font(.callout)
@@ -455,8 +464,9 @@ struct ClashImportView: View {
             }
             if !skippedYAMLProxies.isEmpty {
                 Label(
-                    t("Skipped missing nodes in YAML: \(skippedYAMLProxies.joined(separator: ", "))",
-                      "已自动跳过订阅中不存在的节点：\(skippedYAMLProxies.joined(separator: "、"))"),
+                    t(
+                        "Skipped missing nodes in YAML: \(skippedYAMLProxies.joined(separator: ", "))",
+                        "已自动跳过订阅中不存在的节点：\(skippedYAMLProxies.joined(separator: "、"))"),
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption)
@@ -468,8 +478,7 @@ struct ClashImportView: View {
                     Button {
                         Task { await retestPendingEndpoints() }
                     } label: {
-                        if retesting { ProgressView().controlSize(.small) }
-                        else { Text(t("Re-test", "重新测试")) }
+                        if retesting { ProgressView().controlSize(.small) } else { Text(t("Re-test", "重新测试")) }
                     }
                     .disabled(retesting)
                 }
@@ -486,8 +495,9 @@ struct ClashImportView: View {
     private var footerActions: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                panel.hint(t("Selected: \(selectedNames.count)", "已选 \(selectedNames.count) 个节点")
-                           + "  ·  " + (syncFormat == .javascript ? "JS" : "YAML"))
+                panel.hint(
+                    t("Selected: \(selectedNames.count)", "已选 \(selectedNames.count) 个节点")
+                        + "  ·  " + (syncFormat == .javascript ? "JS" : "YAML"))
                 Spacer()
                 Button(t("Cancel", "取消")) { panel.close() }
                 Button {

@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import XCTest
+
 @testable import TokiProxy
 
 final class ClashClientTests: XCTestCase {
@@ -18,37 +19,37 @@ final class ClashClientTests: XCTestCase {
 
     func testFetchProxiesFiltersBuiltInsAndSortsGroupsFirst() async throws {
         let json = """
-        {
-          "proxies": {
-            "DIRECT": { "name": "DIRECT", "type": "Direct" },
-            "REJECT": { "name": "REJECT", "type": "Reject" },
-            "REJECT-DROP": { "name": "REJECT-DROP", "type": "RejectDrop" },
-            "COMPATIBLE": { "name": "COMPATIBLE", "type": "Compatible" },
-            "PASS": { "name": "PASS", "type": "Pass" },
-            "GLOBAL": { "name": "GLOBAL", "type": "Selector" },
-            "🇺🇸 美国 01": {
-              "name": "🇺🇸 美国 01",
-              "type": "Vmess",
-              "history": [{"delay": 0}, {"delay": 142}]
-            },
-            "🇸🇬 新加坡 01": {
-              "name": "🇸🇬 新加坡 01",
-              "type": "Shadowsocks",
-              "history": [{"delay": 58}]
-            },
-            "🇺🇸 美国节点": {
-              "name": "🇺🇸 美国节点",
-              "type": "URLTest",
-              "now": "🇺🇸 美国 01"
-            },
-            "自动选择": {
-              "name": "自动选择",
-              "type": "Fallback",
-              "now": "🇸🇬 新加坡 01"
+            {
+              "proxies": {
+                "DIRECT": { "name": "DIRECT", "type": "Direct" },
+                "REJECT": { "name": "REJECT", "type": "Reject" },
+                "REJECT-DROP": { "name": "REJECT-DROP", "type": "RejectDrop" },
+                "COMPATIBLE": { "name": "COMPATIBLE", "type": "Compatible" },
+                "PASS": { "name": "PASS", "type": "Pass" },
+                "GLOBAL": { "name": "GLOBAL", "type": "Selector" },
+                "🇺🇸 美国 01": {
+                  "name": "🇺🇸 美国 01",
+                  "type": "Vmess",
+                  "history": [{"delay": 0}, {"delay": 142}]
+                },
+                "🇸🇬 新加坡 01": {
+                  "name": "🇸🇬 新加坡 01",
+                  "type": "Shadowsocks",
+                  "history": [{"delay": 58}]
+                },
+                "🇺🇸 美国节点": {
+                  "name": "🇺🇸 美国节点",
+                  "type": "URLTest",
+                  "now": "🇺🇸 美国 01"
+                },
+                "自动选择": {
+                  "name": "自动选择",
+                  "type": "Fallback",
+                  "now": "🇸🇬 新加坡 01"
+                }
+              }
             }
-          }
-        }
-        """
+            """
 
         var capturedAuth: String?
         let transport: ClashClient.Transport = { request in

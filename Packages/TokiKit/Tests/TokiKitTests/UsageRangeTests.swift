@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+
 @testable import TokiCore
 
 @Test func calendarBoundariesAndComparisons() throws {
@@ -40,7 +41,7 @@ import Testing
     let points = [
         Point(date: "2026-01-03", tokens: 0, messages: 8, userMessages: 3),
         Point(date: "2026-01-10", tokens: 0, messages: 9, userMessages: 2),
-        Point(date: "2026-03-02", tokens: 0, messages: 4, userMessages: 1)
+        Point(date: "2026-03-02", tokens: 0, messages: 4, userMessages: 1),
     ]
     let report = Dashboard.sampleReport(window, days: points, calendar: cal, now: now)
     let bars = report.series(in: window, calendar: cal)

@@ -7,7 +7,6 @@ let package = Package(
     products: [.library(name: "TokiProxy", targets: ["TokiProxy"])],
     targets: [
         .target(name: "TokiProxy"),
-        .testTarget(name: "TokiProxyTests", dependencies: ["TokiProxy"])
+        .testTarget(name: "TokiProxyTests", dependencies: ["TokiProxy"]),
     ]
 )
-

@@ -1,10 +1,11 @@
-import Foundation
 import Darwin
+import Foundation
 import TokiCore
 
 /// Matches the exit codes of cmd/toki-collector. The payload stays in the atomic v2 cache.
 public enum CollectionResult: Int32, Sendable {
-    case success = 0, failed, partial, busy, incompatible, backupFailed, timeout
+    case success = 0
+    case failed, partial, busy, incompatible, backupFailed, timeout
 }
 
 private final class ProcessExitWaiter: @unchecked Sendable {
@@ -69,8 +70,9 @@ public struct Collector: Sendable {
     }
 
     public static var bundled: Collector {
-        Collector(executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/TokiCollector"),
-                  directory: SnapshotFileSource.local.directory)
+        Collector(
+            executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/TokiCollector"),
+            directory: SnapshotFileSource.local.directory)
     }
 
     public var logsDirectory: URL {
@@ -94,8 +96,10 @@ public struct Collector: Sendable {
 
     public func report(_ window: ReportWindow) async throws -> Report {
         let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        var args: [String: Any] = ["start": format.format(window.start), "end": format.format(window.end),
-                                   "zone": window.zone, "minutes": window.minutes]
+        var args: [String: Any] = [
+            "start": format.format(window.start), "end": format.format(window.end),
+            "zone": window.zone, "minutes": window.minutes,
+        ]
         if let previous = window.comparison {
             args["previousStart"] = format.format(previous.start)
             args["previousEnd"] = format.format(previous.end)
@@ -105,8 +109,10 @@ public struct Collector: Sendable {
 
     public func rhythm(_ filter: RhythmFilter, window: ReportWindow?, asOf: Date, zone: String) async throws -> [ActivityHour] {
         let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        var args: [String: Any] = ["end": format.format(window?.end ?? asOf), "zone": zone,
-                                   "rhythm": ["source": filter.source, "model": filter.model]]
+        var args: [String: Any] = [
+            "end": format.format(window?.end ?? asOf), "zone": zone,
+            "rhythm": ["source": filter.source, "model": filter.model],
+        ]
         if let window { args["start"] = format.format(window.start) }
         return try await query(args, as: [ActivityHour].self)
     }
@@ -209,14 +215,16 @@ public struct Collector: Sendable {
         let line = "\(timestamp) cmd=refresh exit=\(exit) stage=\(stage)\n"
         guard let payload = line.data(using: .utf8) else { return }
         if let attrs = try? fm.attributesOfItem(atPath: logURL.path),
-           let size = attrs[.size] as? UInt64,
-           size + UInt64(payload.count) > maxDiagnosticLogBytes {
+            let size = attrs[.size] as? UInt64,
+            size + UInt64(payload.count) > maxDiagnosticLogBytes
+        {
             let backupURL = logsDirectory.appending(path: "collector.log.1")
             try? fm.removeItem(at: backupURL)
             try? fm.moveItem(at: logURL, to: backupURL)
         }
         if fm.fileExists(atPath: logURL.path),
-           let handle = try? FileHandle(forWritingTo: logURL) {
+            let handle = try? FileHandle(forWritingTo: logURL)
+        {
             defer { try? handle.close() }
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: payload)
@@ -273,7 +281,8 @@ public enum NativePreferences {
         let marker = "native.migrated.v1"
         guard !defaults.bool(forKey: marker) else { return }
         if defaults.object(forKey: key) == nil, let data = preview[key] as? Data,
-           (try? JSONDecoder().decode(Preferences.self, from: data)) != nil {
+            (try? JSONDecoder().decode(Preferences.self, from: data)) != nil
+        {
             defaults.set(data, forKey: key)
         }
         let follow = "GeminiProxy.follow"

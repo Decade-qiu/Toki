@@ -83,9 +83,13 @@ struct DateRangeEditor: View {
             DatePicker(model.t("Start", "开始日期"), selection: $start, in: ...today, displayedComponents: .date)
             DatePicker(model.t("End", "结束日期"), selection: $end, in: ...today, displayedComponents: .date)
             if valid {
-                Text(model.counted("Range days", (cal.dateComponents([.day], from: first, to: last).day ?? 0)+1,
-                                   "{count} days", "共 {count} 天"))
-            } else { Text(model.t("Check date order", "结束日期不能早于开始日期")).foregroundStyle(Color.dangerInk) }
+                Text(
+                    model.counted(
+                        "Range days", (cal.dateComponents([.day], from: first, to: last).day ?? 0) + 1,
+                        "{count} days", "共 {count} 天"))
+            } else {
+                Text(model.t("Check date order", "结束日期不能早于开始日期")).foregroundStyle(Color.dangerInk)
+            }
             HStack {
                 Spacer()
                 Button(model.t("Cancel", "取消")) { model.editingDates = false }.keyboardShortcut(.cancelAction)

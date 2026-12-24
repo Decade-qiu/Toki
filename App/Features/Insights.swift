@@ -48,8 +48,10 @@ struct Insights: View {
                 Text(model.counted("Unpriced count", unpriced.count, "{count} unpriced", "{count} 个未计价"))
                     .font(.caption).foregroundStyle(Color.muted).help(unpriced.joined(separator: "\n"))
             }
-            MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
-                         selection: model.modelMetric) { model.modelMetric = $0 }
+            MetricSwitch(
+                options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
+                selection: model.modelMetric
+            ) { model.modelMetric = $0 }
         } content: {
             BreakdownRows(model: model, section: .models, rows: values, format: format, indices: indices)
         }
@@ -59,19 +61,24 @@ struct Insights: View {
         let rawMetric = model.agentMetric ?? report.defaultAgentMetric
         let metric = rawMetric == .messages ? report.defaultAgentMetric : rawMetric
         let rows = report.sourceRows(for: metric)
-        let summary = rows.isEmpty ? model.t("No data for this period", "当前周期暂无数据")
+        let summary =
+            rows.isEmpty
+            ? model.t("No data for this period", "当前周期暂无数据")
             : metric.format.display(rows.reduce(0) { $0 + $1.value }) + " · " + "\(rows.count) " + model.t("agents", "个工具")
         return InsightBlock(model: model, section: .agents, summary: summary) {
-            MetricSwitch(options: [
-                (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
-                (.sessions, model.t("Sessions", "会话")), (.prompts, model.t("Prompts", "用户消息"))
-            ], selection: metric) { model.agentMetric = $0 }
+            MetricSwitch(
+                options: [
+                    (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
+                    (.sessions, model.t("Sessions", "会话")), (.prompts, model.t("Prompts", "用户消息")),
+                ], selection: metric
+            ) { model.agentMetric = $0 }
         } content: {
             if metric == .prompts, (report.userMessages ?? 0) > 0, rows.isEmpty {
                 Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细")).foregroundStyle(Color.muted)
             } else {
-                BreakdownRows(model: model, section: .agents, rows: rows,
-                              format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
+                BreakdownRows(
+                    model: model, section: .agents, rows: rows,
+                    format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
             }
         }
     }
@@ -162,7 +169,8 @@ struct MetricSwitch<Metric: Hashable>: View {
                 .focusable()
                 .onMoveCommand { direction in
                     guard direction == .left || direction == .right,
-                          let index = options.firstIndex(where: { $0.0 == selection }) else { return }
+                        let index = options.firstIndex(where: { $0.0 == selection })
+                    else { return }
                     let offset = direction == .left ? -1 : 1
                     choose(options[(index + offset + options.count) % options.count].0)
                 }
@@ -240,9 +248,12 @@ private struct BreakdownRows: View {
     var body: some View {
         let total = rows.reduce(Int64(0)) { $0 + $1.value }
         if rows.isEmpty {
-            Text(format == .cost ? model.t("No cost data", "暂无费用数据")
-                                 : model.t("No data for this period", "当前周期暂无数据"))
-                .foregroundStyle(Color.muted)
+            Text(
+                format == .cost
+                    ? model.t("No cost data", "暂无费用数据")
+                    : model.t("No data for this period", "当前周期暂无数据")
+            )
+            .foregroundStyle(Color.muted)
         } else if pie {
             HStack(alignment: .top, spacing: 18) {
                 ring(total: total)
@@ -348,27 +359,28 @@ private struct BreakdownRows: View {
                 .font(.system(size: 16, weight: .heavy, design: .rounded))
                 .lineLimit(1).minimumScaleFactor(0.55).frame(width: 64)
         }.frame(width: 104, height: 104)
-        .contentShape(Circle())
-        .onContinuousHover { phase in
-            let next: Int?
-            if case let .active(p) = phase {
-                let dx = p.x - 52, dy = p.y - 52
-                if (34...52).contains(hypot(dx, dy)) {
-                    let turns = atan2(dx, -dy) / (2 * Double.pi)
-                    var remaining = (turns < 0 ? turns + 1 : turns) * Double(total)
-                    next = rows.firstIndex { row in
-                        remaining -= Double(row.value)
-                        return remaining < 0
+            .contentShape(Circle())
+            .onContinuousHover { phase in
+                let next: Int?
+                if case .active(let p) = phase {
+                    let dx = p.x - 52
+                    let dy = p.y - 52
+                    if (34...52).contains(hypot(dx, dy)) {
+                        let turns = atan2(dx, -dy) / (2 * Double.pi)
+                        var remaining = (turns < 0 ? turns + 1 : turns) * Double(total)
+                        next = rows.firstIndex { row in
+                            remaining -= Double(row.value)
+                            return remaining < 0
+                        }
+                    } else {
+                        next = nil
                     }
                 } else {
                     next = nil
                 }
-            } else {
-                next = nil
+                if focus != next { focus = next }
             }
-            if focus != next { focus = next }
-        }
-        .help((selected?.name ?? model.insightTitle(section)) + " · " + format.display(value, exact: true))
+            .help((selected?.name ?? model.insightTitle(section)) + " · " + format.display(value, exact: true))
     }
 }
 
@@ -389,15 +401,18 @@ private struct ModelCache: View {
         } content: {
             if rows.isEmpty {
                 let needsRefresh = report.totals.cached > 0 || report.totals.input > 0
-                Text(needsRefresh
-                     ? model.t("Refresh to view per-model cache", "刷新后可查看各模型缓存明细")
-                     : model.t("No data for this period", "当前周期暂无数据"))
-                    .foregroundStyle(Color.muted)
+                Text(
+                    needsRefresh
+                        ? model.t("Refresh to view per-model cache", "刷新后可查看各模型缓存明细")
+                        : model.t("No data for this period", "当前周期暂无数据")
+                )
+                .foregroundStyle(Color.muted)
             } else {
-                BreakdownRows(model: model, section: .cache,
-                              rows: rows.map { InsightRow(name: $0.name, value: $0.cached) },
-                              format: .tokens, indices: indices,
-                              hitRate: { rows[$0].hitRate }, detail: { tooltip(rows[$0]) })
+                BreakdownRows(
+                    model: model, section: .cache,
+                    rows: rows.map { InsightRow(name: $0.name, value: $0.cached) },
+                    format: .tokens, indices: indices,
+                    hitRate: { rows[$0].hitRate }, detail: { tooltip(rows[$0]) })
             }
         }
     }
@@ -407,7 +422,7 @@ private struct ModelCache: View {
             row.name,
             model.t("Hit rate ", "命中率 ") + shareText(row.hitRate),
             model.t("Cached ", "缓存读取 ") + row.cached.formatted(),
-            model.t("Uncached input ", "未命中输入 ") + row.input.formatted()
+            model.t("Uncached input ", "未命中输入 ") + row.input.formatted(),
         ]
         if row.cacheCreation > 0 {
             parts.append(model.t("Cache write ", "缓存写入 ") + row.cacheCreation.formatted())
@@ -426,18 +441,23 @@ private struct SkillBreakdown: View {
         let isCount = activeMetric == .calls
         let rows = report.skillRows(for: activeMetric)
         let total = rows.reduce(Int64(0)) { $0 + $1.value }
-        let summary = isCount ? model.counted("Call count", Int(total), "{count} calls", "{count} 次调用")
-                              : compact(total) + " Tokens"
+        let summary =
+            isCount
+            ? model.counted("Call count", Int(total), "{count} calls", "{count} 次调用")
+            : compact(total) + " Tokens"
         InsightBlock(model: model, section: .skills, summary: summary) {
             if hasBoth {
-                MetricSwitch(options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
-                             selection: activeMetric) { model.skillMetric = $0 }
+                MetricSwitch(
+                    options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
+                    selection: activeMetric
+                ) { model.skillMetric = $0 }
             } else {
                 Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
             }
         } content: {
-            BreakdownRows(model: model, section: .skills, rows: rows, format: isCount ? .count : .tokens,
-                          detail: { skillTooltip(rows[$0], isCount: isCount) })
+            BreakdownRows(
+                model: model, section: .skills, rows: rows, format: isCount ? .count : .tokens,
+                detail: { skillTooltip(rows[$0], isCount: isCount) })
         }
     }
 
@@ -469,9 +489,11 @@ private struct MCPBreakdown: View {
         InsightBlock(model: model, section: .mcp, summary: summary) {
             Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
         } content: {
-            BreakdownRows(model: model, section: .mcp, rows: rows, format: .count, detail: { i in
-                rows[i].name + " · " + model.counted("Call count", Int(rows[i].value), "{count} calls", "{count} 次调用")
-            })
+            BreakdownRows(
+                model: model, section: .mcp, rows: rows, format: .count,
+                detail: { i in
+                    rows[i].name + " · " + model.counted("Call count", Int(rows[i].value), "{count} calls", "{count} 次调用")
+                })
         }
     }
 }
@@ -516,12 +538,13 @@ private struct ModelDrilldownList: View {
             count
                 ? model.counted("Call count", Int(item.value), "{count} calls", "{count} 次调用")
                 : item.value.formatted() + " tokens",
-            shareText(item.share)
+            shareText(item.share),
         ]
         if let secondary = item.secondary, secondary > 0 {
-            parts.append(count
-                         ? secondary.formatted() + " tokens"
-                         : model.counted("Call count", Int(secondary), "{count} calls", "{count} 次调用"))
+            parts.append(
+                count
+                    ? secondary.formatted() + " tokens"
+                    : model.counted("Call count", Int(secondary), "{count} calls", "{count} 次调用"))
         }
         return parts.joined(separator: " · ")
     }

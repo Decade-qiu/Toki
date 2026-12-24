@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import XCTest
+
 @testable import TokiProxy
 
 final class CoreTests: XCTestCase {
@@ -99,12 +100,15 @@ final class CoreTests: XCTestCase {
         config.put(a, preferred: true)
         config.put(b, preferred: false)
         config.applications = [
-            .init(bundleID: "org.test.app0", name: "Test App", executable: "Test App", path: "/A.app", endpointID: a.id,
-                  rules: [.init(ports: "80,443,8000-8100"), .init(enabled: false, ports: "22")]),
-            .init(bundleID: "org.test.app1", name: "Example", executable: "Example", path: "/B.app", endpointID: b.id,
-                  rules: [.init(ports: "*")]),
-            .init(bundleID: "org.test.app2", name: "Third", executable: "Third", path: "/C.app", endpointID: b.id,
-                  rules: [.init(ports: "443", hosts: "192.0.2.4,192.0.2.6", endpointID: a.id)])
+            .init(
+                bundleID: "org.test.app0", name: "Test App", executable: "Test App", path: "/A.app", endpointID: a.id,
+                rules: [.init(ports: "80,443,8000-8100"), .init(enabled: false, ports: "22")]),
+            .init(
+                bundleID: "org.test.app1", name: "Example", executable: "Example", path: "/B.app", endpointID: b.id,
+                rules: [.init(ports: "*")]),
+            .init(
+                bundleID: "org.test.app2", name: "Third", executable: "Third", path: "/C.app", endpointID: b.id,
+                rules: [.init(ports: "443", hosts: "192.0.2.4,192.0.2.6", endpointID: a.id)]),
         ]
         return config
     }
@@ -157,8 +161,12 @@ final class CoreTests: XCTestCase {
     func testDynamicScope() throws {
         let p = try Profile(configuration())
         let line = "[15:25:46] TCP Test App -> 192.0.2.4:8002 via SOCKS5 127.0.0.1:1080"
-        XCTAssertEqual(p.parse(line), .forwarded(.init(appID: "org.test.app0", process: "Test App", host: "192.0.2.4",
-                                                      port: 8002, proxyKind: .socks5, endpointID: p.endpoints[0].id)))
+        XCTAssertEqual(
+            p.parse(line),
+            .forwarded(
+                .init(
+                    appID: "org.test.app0", process: "Test App", host: "192.0.2.4",
+                    port: 8002, proxyKind: .socks5, endpointID: p.endpoints[0].id)))
         for host in ["2001:db8::1", "[2001:db8::1]"] {
             let ipv6 = "[14] TCP org.test.app1 -> \(host):81 via HTTP proxy.example.org:8080"
             guard case .forwarded(let details) = p.parse(ipv6) else { return XCTFail("IPv6 target lost") }
@@ -173,11 +181,15 @@ final class CoreTests: XCTestCase {
         let invalid = line.replacingOccurrences(of: "192.0.2.4", with: "user@host.invalid/path?secret")
         guard case .forwarded(let hidden) = p.parse(invalid) else { return XCTFail("Wildcard mismatch") }
         XCTAssertNil(hidden.host)
-        XCTAssertEqual(p.parse(domain.replacingOccurrences(of: "Test App", with: "Third")
-            .replacingOccurrences(of: "8002", with: "443")), .failure(.scope))
+        XCTAssertEqual(
+            p.parse(
+                domain.replacingOccurrences(of: "Test App", with: "Third")
+                    .replacingOccurrences(of: "8002", with: "443")), .failure(.scope))
         XCTAssertEqual(p.parse("[14] TCP Third -> 192.0.2.5:443 via SOCKS5 127.0.0.1:1080"), .failure(.scope))
-        for (from, to) in [("Test App", "Browser"), ("8002", "22"), ("TCP", "UDP"), ("1080", "7890"),
-                           ("192.0.2.4", "127.0.0.1"), ("SOCKS5", "HTTP")] {
+        for (from, to) in [
+            ("Test App", "Browser"), ("8002", "22"), ("TCP", "UDP"), ("1080", "7890"),
+            ("192.0.2.4", "127.0.0.1"), ("SOCKS5", "HTTP"),
+        ] {
             XCTAssertEqual(p.parse(line.replacingOccurrences(of: from, with: to)), .failure(.scope))
         }
         XCTAssertNil(p.parse("[14] TCP Other -> example.org:443 via Direct (no rule)"))
@@ -230,7 +242,7 @@ final class CoreTests: XCTestCase {
             "HTTPEnable": 1, "HTTPProxy": "proxy.example.com", "HTTPPort": 80,
             "HTTPSEnable": 1, "HTTPSProxy": "proxy.example.com", "HTTPSPort": 80,
             "SOCKSEnable": 1, "SOCKSProxy": "::1", "SOCKSPort": 1081,
-            "ProxyAutoConfigEnable": 1, "ProxyAutoConfigURLString": "https://example.org/proxy.pac"
+            "ProxyAutoConfigEnable": 1, "ProxyAutoConfigURLString": "https://example.org/proxy.pac",
         ])
         XCTAssertEqual(nodes.map(\.address), ["[::1]:1081", "proxy.example.com:80"])
         XCTAssertEqual(nodes.map(\.kind), [.socks5, .http])
@@ -241,7 +253,10 @@ final class CoreTests: XCTestCase {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let dir = FileManager.default.temporaryDirectory.appending(path: name)
-        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: dir)
+        }
         let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), defaults: defaults)
         XCTAssertEqual(try store.load(), ProxyConfiguration())
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
@@ -259,7 +274,10 @@ final class CoreTests: XCTestCase {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         let dir = FileManager.default.temporaryDirectory.appending(path: name)
-        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: dir) }
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: dir)
+        }
         let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), defaults: defaults)
         XCTAssertTrue(try store.load().applications.isEmpty)
         defaults.set(true, forKey: "GeminiProxy.follow")
@@ -315,8 +333,12 @@ extension CoreTests {
         config.applications[0].helperPaths = [helper]
         let profile = try Profile(config)
         XCTAssertEqual(profile.routes[0].processes, "org.test.app0;/A.app/Contents/Helpers/Example Agent")
-        XCTAssertEqual(profile.parse(line), .forwarded(.init(appID: "org.test.app0", process: "Example Agent",
-            host: "192.0.2.4", port: 443, proxyKind: .socks5, endpointID: profile.endpoints[0].id)))
+        XCTAssertEqual(
+            profile.parse(line),
+            .forwarded(
+                .init(
+                    appID: "org.test.app0", process: "Example Agent",
+                    host: "192.0.2.4", port: 443, proxyKind: .socks5, endpointID: profile.endpoints[0].id)))
         for unsafe in ["*", "Contents/Helpers/*", "Contents/Helpers/../tool", "Contents/A;B", "/bin/tool"] {
             config.applications[0].helperPaths = [unsafe]
             XCTAssertThrowsError(try config.validate())
@@ -345,24 +367,24 @@ extension CoreTests {
     func testBackwardCompatibleLegacyProxyJSONAndClashValidation() throws {
         // Legacy proxy.json without `clash` or `clashBinding` fields
         let legacyJSON = """
-        {
-          "schemaVersion": 1,
-          "endpoints": [
             {
-              "id": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
-              "name": "Local",
-              "kind": "socks5",
-              "host": "127.0.0.1",
-              "port": 7890
+              "schemaVersion": 1,
+              "endpoints": [
+                {
+                  "id": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+                  "name": "Local",
+                  "kind": "socks5",
+                  "host": "127.0.0.1",
+                  "port": 7890
+                }
+              ],
+              "defaultEndpointID": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+              "applications": [],
+              "timeout": 3,
+              "interval": 180,
+              "defaultPorts": "443"
             }
-          ],
-          "defaultEndpointID": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
-          "applications": [],
-          "timeout": 3,
-          "interval": 180,
-          "defaultPorts": "443"
-        }
-        """
+            """
         let decoded = try JSONDecoder().decode(ProxyConfiguration.self, from: Data(legacyJSON.utf8))
         try decoded.validate()
         XCTAssertNil(decoded.clash)
@@ -370,23 +392,25 @@ extension CoreTests {
 
         // Clash validation: invalid listenerName prefix
         var config = decoded
-        config.endpoints.append(Endpoint(
-            name: "US",
-            host: "127.0.0.1",
-            port: 17891,
-            clashBinding: ClashBinding(listenerName: "bad-prefix", proxyName: "US", isGroup: true)
-        ))
+        config.endpoints.append(
+            Endpoint(
+                name: "US",
+                host: "127.0.0.1",
+                port: 17891,
+                clashBinding: ClashBinding(listenerName: "bad-prefix", proxyName: "US", isGroup: true)
+            ))
         XCTAssertThrowsError(try config.validate())
 
         // Duplicate listenerName
         config.endpoints[1].clashBinding?.listenerName = "toki-11111111"
         try config.validate()
-        config.endpoints.append(Endpoint(
-            name: "SG",
-            host: "127.0.0.1",
-            port: 17892,
-            clashBinding: ClashBinding(listenerName: "toki-11111111", proxyName: "SG", isGroup: true)
-        ))
+        config.endpoints.append(
+            Endpoint(
+                name: "SG",
+                host: "127.0.0.1",
+                port: 17892,
+                clashBinding: ClashBinding(listenerName: "toki-11111111", proxyName: "SG", isGroup: true)
+            ))
         XCTAssertThrowsError(try config.validate())
         config.endpoints[2].clashBinding?.listenerName = "toki-22222222"
 
@@ -440,13 +464,13 @@ extension CoreTests {
         try fm.createDirectory(at: helperMacOS, withIntermediateDirectories: true)
 
         let infoPlist = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0"><dict>
-            <key>CFBundleExecutable</key><string>Google Chrome Helper</string>
-            <key>CFBundleIdentifier</key><string>com.google.Chrome.helper</string>
-        </dict></plist>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0"><dict>
+                <key>CFBundleExecutable</key><string>Google Chrome Helper</string>
+                <key>CFBundleIdentifier</key><string>com.google.Chrome.helper</string>
+            </dict></plist>
+            """
         try Data(infoPlist.utf8).write(to: helperApp.appending(path: "Contents/Info.plist"))
 
         let helperExec = helperMacOS.appending(path: "Google Chrome Helper")
@@ -462,7 +486,9 @@ extension CoreTests {
         let found = EmbeddedTools.candidates(in: appURL.path)
         XCTAssertEqual(
             found,
-            ["Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0.6778.86/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"]
+            [
+                "Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0.6778.86/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"
+            ]
         )
 
         // Ensure discovered path passes ProxyConfiguration.validate()

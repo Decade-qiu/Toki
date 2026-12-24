@@ -26,14 +26,15 @@ struct Notice: Identifiable {
 extension Model {
     /// Only controlled values are included. Names, IDs, account names, hosts and free text stay local.
     var diagnostics: String {
-        let version = environment.version.flatMap {
-            $0.allSatisfy { $0.isNumber || $0 == "." } ? $0 : nil
-        } ?? "unknown"
+        let version =
+            environment.version.flatMap {
+                $0.allSatisfy { $0.isNumber || $0 == "." } ? $0 : nil
+            } ?? "unknown"
         var lines = [
             "Toki Proxy · macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "ProxyBridge \(version) · \(phase) · extension \(environment.extensionState)",
             "Applications \(config.active.count) · rules \(config.active.flatMap(\.rules).filter(\.enabled).count)",
-            "Connections \(session.count)"
+            "Connections \(session.count)",
         ]
         for (index, node) in config.used.enumerated() {
             let status = checks[node.id]?.message.english ?? "untested"

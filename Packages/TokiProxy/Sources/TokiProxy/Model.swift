@@ -100,8 +100,10 @@ struct ProxyRuntime {
 
     static let eventLimit = 80
 
-    func note(_ message: ProxyIssue, warning: Bool = false, kind: EventKind = .engine,
-              appID: String? = nil, endpointID: UUID? = nil, at time: Date = Date()) {
+    func note(
+        _ message: ProxyIssue, warning: Bool = false, kind: EventKind = .engine,
+        appID: String? = nil, endpointID: UUID? = nil, at time: Date = Date()
+    ) {
         appendEvent(Notice(time: time, content: .message(message), warning: warning, kind: kind, appID: appID, endpointID: endpointID))
     }
 
@@ -127,12 +129,13 @@ struct ProxyRuntime {
             if idx >= startIndex {
                 let count = id.flatMap { nextSession.counts[$0] } ?? nextSession.count
                 let node = connection.endpointID.flatMap { endpointNames[$0] }
-                created.append(Notice(
-                    time: time,
-                    content: .connection(connection, number: count, endpointName: node),
-                    kind: .connection,
-                    appID: id
-                ))
+                created.append(
+                    Notice(
+                        time: time,
+                        content: .connection(connection, number: count, endpointName: node),
+                        kind: .connection,
+                        appID: id
+                    ))
             }
         }
         session = nextSession
@@ -193,9 +196,10 @@ struct ProxyRuntime {
 
     private func updateClashPolling(immediate: Bool) {
         guard !simulated,
-              phase == .running,
-              config.trackClashConnections,
-              ClashConnectionTracker.hasActiveClashBoundApps(in: config) else {
+            phase == .running,
+            config.trackClashConnections,
+            ClashConnectionTracker.hasActiveClashBoundApps(in: config)
+        else {
             stopClashPolling(resetTracker: true)
             return
         }
@@ -215,10 +219,11 @@ struct ProxyRuntime {
             }
             while !Task.isCancelled {
                 guard self.clashPollGeneration == generation,
-                      self.phase == .running,
-                      self.config.trackClashConnections,
-                      let clash = self.config.clash,
-                      ClashConnectionTracker.hasActiveClashBoundApps(in: self.config) else {
+                    self.phase == .running,
+                    self.config.trackClashConnections,
+                    let clash = self.config.clash,
+                    ClashConnectionTracker.hasActiveClashBoundApps(in: self.config)
+                else {
                     break
                 }
                 let host = clash.host
@@ -231,8 +236,9 @@ struct ProxyRuntime {
                 }.value
 
                 guard !Task.isCancelled,
-                      self.clashPollGeneration == generation,
-                      self.phase == .running else {
+                    self.clashPollGeneration == generation,
+                    self.phase == .running
+                else {
                     break
                 }
 
@@ -273,8 +279,7 @@ struct ProxyRuntime {
             keepAfterExit = config.active.contains { followers.contains($0.id) && $0.stopOnExit == false }
         }
         if !followers.subtracting(previous).isEmpty {
-            if phase == .stopped { start(auto: true) }
-            else if phase == .stopping && automatic && failure == nil { restart = true }
+            if phase == .stopped { start(auto: true) } else if phase == .stopping && automatic && failure == nil { restart = true }
         }
     }
 
@@ -309,8 +314,9 @@ struct ProxyRuntime {
 
     func syncClashIfConfigured(validProxyNames: Set<String>? = nil) -> ClashSyncOutcome? {
         guard !simulated, let clash = config.clash,
-              let path = clash.targetFilePath?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !path.isEmpty else { return nil }
+            let path = clash.targetFilePath?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !path.isEmpty
+        else { return nil }
         let outcome = ClashConfigSync.sync(
             endpoints: config.endpoints,
             applications: config.applications,
@@ -358,7 +364,10 @@ struct ProxyRuntime {
 
     func start(auto: Bool = false, reloading: Bool = false) {
         guard !simulated, loaded, child == nil, !phase.busy else { return }
-        guard !cleanupUnconfirmed else { issue = Self.cleanup; return }
+        guard !cleanupUnconfirmed else {
+            issue = Self.cleanup
+            return
+        }
         phase = .checking
         automatic = auto
         failure = nil
@@ -418,8 +427,9 @@ struct ProxyRuntime {
                 phase = .enabling
                 let proc = runtime.makeSession()
                 child = proc
-                try proc.start(profile: scope, data: data, cli: cli, onBatch: { [weak self] in self?.receiveBatch($0) },
-                               exit: { [weak self] in self?.finished($0) })
+                try proc.start(
+                    profile: scope, data: data, cli: cli, onBatch: { [weak self] in self?.receiveBatch($0) },
+                    exit: { [weak self] in self?.finished($0) })
             } catch {
                 guard token == current else { return }
                 if child?.running == false { child = nil }
@@ -451,7 +461,10 @@ struct ProxyRuntime {
     }
 
     private func receive(_ event: BridgeEvent) {
-        if case .stopped = event { cleared = true; return }
+        if case .stopped = event {
+            cleared = true
+            return
+        }
         if case .rules = event { applied = true }
         guard phase != .stopping else { return }
         activation.receive(event)
@@ -462,7 +475,10 @@ struct ProxyRuntime {
             environment.extensionState = .approval
             issue = .init("Allow ProxyBridge in System Settings.", "请在系统设置中批准 ProxyBridge 网络扩展。")
         case .ready:
-            guard activation.ready, let profile else { fail(.bridge); return }
+            guard activation.ready, let profile else {
+                fail(.bridge)
+                return
+            }
             phase = .running
             issue = nil
             lastProbe = Date()
@@ -504,8 +520,9 @@ struct ProxyRuntime {
         }
     }
 
-    private static let cleanup = ProxyIssue("Rule cleanup unconfirmed. Check ProxyBridge before restarting Toki.",
-                                            "未确认规则清理，请检查 ProxyBridge 后重新打开 Toki。")
+    private static let cleanup = ProxyIssue(
+        "Rule cleanup unconfirmed. Check ProxyBridge before restarting Toki.",
+        "未确认规则清理，请检查 ProxyBridge 后重新打开 Toki。")
     private func finished(_ code: Int32) {
         stopClashPolling(resetTracker: true)
         session.finish(at: Date())
@@ -513,9 +530,20 @@ struct ProxyRuntime {
         profile = nil
         let shouldRestart = restart
         restart = false
-        if applied && !cleared { cleanupUnconfirmed = true; fail(Self.cleanup); return }
-        if let failure { issue = failure; phase = .failed; return }
-        guard phase == .stopping, code == 0, !shouldRestart || cleared else { fail(.bridge); return }
+        if applied && !cleared {
+            cleanupUnconfirmed = true
+            fail(Self.cleanup)
+            return
+        }
+        if let failure {
+            issue = failure
+            phase = .failed
+            return
+        }
+        guard phase == .stopping, code == 0, !shouldRestart || cleared else {
+            fail(.bridge)
+            return
+        }
         phase = .stopped
         issue = nil
         note(.init("Forwarding stopped", "转发已停止"))
@@ -528,9 +556,11 @@ struct ProxyRuntime {
         config.put(local, preferred: true)
         config.put(office, preferred: false)
         for (i, name) in ["Gemini", "ChatGPT", "Antigravity", "Cursor"].enumerated() {
-            config.applications.append(.init(bundleID: "sample.\(name)", name: name, executable: name,
-                path: "/Applications/\(name).app", endpointID: i == 1 ? office.id : local.id,
-                enabled: i < 3, rules: [ForwardRule(ports: i == 1 ? "80,443" : "443")]))
+            config.applications.append(
+                .init(
+                    bundleID: "sample.\(name)", name: name, executable: name,
+                    path: "/Applications/\(name).app", endpointID: i == 1 ? office.id : local.id,
+                    enabled: i < 3, rules: [ForwardRule(ports: i == 1 ? "80,443" : "443")]))
         }
         runningApps = ["sample.Gemini", "sample.ChatGPT", "sample.Antigravity"]
         checks = [local.id: .success(2), office.id: .success(18)]
@@ -543,8 +573,9 @@ struct ProxyRuntime {
             let name = i % 3 == 0 ? "ChatGPT" : "Gemini"
             let node = i % 3 == 0 ? office : local
             let process = i % 4 == 2 ? name + " Helper" : name
-            let connection = ForwardedConnection(appID: "sample." + name, process: process, host: hosts[i % hosts.count],
-                                                 port: 443, proxyKind: node.kind, endpointID: node.id)
+            let connection = ForwardedConnection(
+                appID: "sample." + name, process: process, host: hosts[i % hosts.count],
+                port: 443, proxyKind: node.kind, endpointID: node.id)
             recordConnection(connection, at: start.addingTimeInterval(Double(i * 10)))
         }
         let end = start.addingTimeInterval(260)

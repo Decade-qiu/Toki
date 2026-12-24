@@ -55,7 +55,8 @@ extension Snapshot {
 
     public func activity(year: Int, calendar: Calendar = .current) -> [Bucket] {
         guard (1970...3000).contains(year), let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
-              start <= generatedAt, let last = calendar.date(from: DateComponents(year: year, month: 12, day: 31)) else { return [] }
+            start <= generatedAt, let last = calendar.date(from: DateComponents(year: year, month: 12, day: 31))
+        else { return [] }
         let end = min(last, calendar.startOfDay(for: generatedAt))
         let count = (calendar.dateComponents([.day], from: start, to: end).day ?? 0) + 1
         let history = periods["all"]?.daily ?? []
@@ -68,8 +69,9 @@ extension Snapshot {
         let samples: [Bucket] = points.compactMap { p in
             let parts = p.date.split(separator: "-").compactMap { Int($0) }
             guard parts.count == 3, (1...9999).contains(parts[0]),
-                  let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
-                  date <= end else { return nil }
+                let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+                date <= end
+            else { return nil }
             return Bucket(date: date, point: p, unit: .day)
         }
         var start: Date
@@ -104,8 +106,9 @@ public enum ActivityGrid {
     private static let top: CGFloat = 16
 
     public static func cell(slot: Int, step: CGFloat = step) -> CGRect {
-        CGRect(x: CGFloat(slot / 7) * step, y: top + CGFloat(slot % 7) * step,
-               width: step - 3, height: step - 3)
+        CGRect(
+            x: CGFloat(slot / 7) * step, y: top + CGFloat(slot % 7) * step,
+            width: step - 3, height: step - 3)
     }
 
     public static func index(at point: CGPoint, offset: Int, count: Int) -> Int? {

@@ -1,5 +1,5 @@
-import SwiftUI
 import ServiceManagement
+import SwiftUI
 import TokiCore
 import TokiData
 import TokiProxy
@@ -43,7 +43,8 @@ final class AppModel: ObservableObject {
     var activityRange: Int {
         get {
             guard let span = settings.activitySpan,
-                  [30, 90, 180, 365].contains(span) || (1970...3000).contains(span) else { return 180 }
+                [30, 90, 180, 365].contains(span) || (1970...3000).contains(span)
+            else { return 180 }
             return span
         }
         set {
@@ -108,8 +109,7 @@ final class AppModel: ObservableObject {
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Toki"
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     static let production = Bundle.main.bundleIdentifier == "io.github.decade-app.decade"
-    let readOnly = CommandLine.arguments.contains("--smoke") || !AppModel.production ||
-        ProcessInfo.processInfo.environment["TOKI_READ_ONLY"] == "1"
+    let readOnly = CommandLine.arguments.contains("--smoke") || !AppModel.production || ProcessInfo.processInfo.environment["TOKI_READ_ONLY"] == "1"
     var live: Bool { !sample && !readOnly }
     var refreshLabel: String { readOnly ? t("Reload snapshot", "重新读取快照") : t("Refresh now", "立即刷新") }
     private var local: Preferences
@@ -122,16 +122,20 @@ final class AppModel: ObservableObject {
     private let testing = CommandLine.arguments.contains("--smoke")
     private let persist: Bool
 
-    init(source: any DashboardSource = SnapshotFileSource.local,
-         defaults: UserDefaults = .standard,
-         persist: Bool = !CommandLine.arguments.contains("--smoke"),
-         sample: Bool = ProcessInfo.processInfo.environment["TOKI_SAMPLE"] == "1") {
+    init(
+        source: any DashboardSource = SnapshotFileSource.local,
+        defaults: UserDefaults = .standard,
+        persist: Bool = !CommandLine.arguments.contains("--smoke"),
+        sample: Bool = ProcessInfo.processInfo.environment["TOKI_SAMPLE"] == "1"
+    ) {
         self.source = source
         self.defaults = defaults
         self.persist = persist
         self.sample = sample
-        local = persist ? (defaults.data(forKey: storageKey)
-            .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()) : Preferences()
+        local =
+            persist
+            ? (defaults.data(forKey: storageKey)
+                .flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()) : Preferences()
         settings = original.applying(sample ? demo : local, inheritWindow: live)
         refreshCalendar()
         proxy.onChange = { [weak self] in self?.proxyStatus = $0 }
@@ -157,9 +161,10 @@ final class AppModel: ObservableObject {
         }
         if next != page { settingsSection = nil }
         if next == .settings || next == .proxy {
-            if history.last == next { history.removeLast() }
-            else if page != next { history.append(page) }
-        } else { history.removeAll() }
+            if history.last == next { history.removeLast() } else if page != next { history.append(page) }
+        } else {
+            history.removeAll()
+        }
         if page == .proxy { proxy.hide() }
         page = next
         if next == .proxy { proxy.show(tab, sample: !live) }
@@ -187,8 +192,9 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        if sample { demo = update }
-        else {
+        if sample {
+            demo = update
+        } else {
             local = update
             if persist, let encoded = try? JSONEncoder().encode(local) { defaults.set(encoded, forKey: storageKey) }
         }
@@ -209,8 +215,7 @@ final class AppModel: ObservableObject {
             if seconds > 0 {
                 clock = Task { [weak self] in
                     while !Task.isCancelled {
-                        do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(2)) }
-                        catch { return }
+                        do { try await Task.sleep(for: .seconds(seconds), tolerance: .seconds(2)) } catch { return }
                         guard let self else { return }
                         if !loading { refresh() }
                     }
@@ -256,8 +261,7 @@ final class AppModel: ObservableObject {
             started = true
             if live {
                 proxy.bootIfNeeded()
-                if CommandLine.arguments.contains("--refresh") { refresh() }
-                else { refreshIfStale() }
+                if CommandLine.arguments.contains("--refresh") { refresh() } else { refreshIfStale() }
             }
         }
     }
@@ -294,14 +298,20 @@ final class AppModel: ObservableObject {
         guard live else { return }
         guard started else { return }
         if let date = dashboard?.snapshot.generatedAt, Calendar.current.isDateInToday(date),
-           (0..<Double(settings.refreshSeconds ?? 300)).contains(-date.timeIntervalSinceNow) { return }
+            (0..<Double(settings.refreshSeconds ?? 300)).contains(-date.timeIntervalSinceNow)
+        {
+            return
+        }
         refresh()
     }
 
     // All triggers enter on MainActor. A running job satisfies repeated requests.
     func refresh() {
         guard !shuttingDown else { return }
-        guard live else { reload(); return }
+        guard live else {
+            reload()
+            return
+        }
         guard !coordinator.running else { return }
         loading = true
         collection = nil
@@ -309,8 +319,7 @@ final class AppModel: ObservableObject {
             guard let self, live else { return }
             collection = result
             loading = false
-            if result == .success || result == .partial { reload() }
-            else { onUpdate?() }
+            if result == .success || result == .partial { reload() } else { onUpdate?() }
         }
     }
 
@@ -327,8 +336,7 @@ final class AppModel: ObservableObject {
         guard live else { return }
         settingsError = nil
         do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             settingsError = t("Could not update login item", "无法修改登录项")
         }

@@ -26,8 +26,9 @@ extension Panel {
                         hint(m.environment.version.map { "v" + $0 } ?? t("Not detected", "未检测到"))
                     }
                     Spacer()
-                    if m.inspecting { ProgressView().controlSize(.small) }
-                    else if m.environment.signatureOK {
+                    if m.inspecting {
+                        ProgressView().controlSize(.small)
+                    } else if m.environment.signatureOK {
                         Label(t("Verified", "已验证"), systemImage: "checkmark.seal.fill").foregroundStyle(p.accent)
                     }
                 }.padding(.vertical, 12)
@@ -47,7 +48,9 @@ extension Panel {
                 }
                 if let url = m.environment.url {
                     line
-                    Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    } label: {
                         row(t("Location", "安装位置"), url.path)
                     }.buttonStyle(.plain).help(url.path)
                 }
@@ -55,7 +58,9 @@ extension Panel {
                 Button(t("Check again", "重新检测")) { m.checkEngine() }
                     .disabled(locked || m.inspecting || m.enabled).padding(.vertical, 10)
             }
-            Button { detail = .catalog } label: {
+            Button {
+                detail = .catalog
+            } label: {
                 card {
                     HStack {
                         Image(systemName: "square.grid.2x2").foregroundStyle(p.accent)
@@ -95,8 +100,10 @@ extension Panel {
                     )
                 )
             }.disabled(locked)
-            hint(t("When off, Toki does not poll Clash /connections and only displays connections intercepted by ProxyBridge.",
-                   "关闭后不再请求 Clash 连接数据，仅显示和统计 ProxyBridge 拦截的连接。"))
+            hint(
+                t(
+                    "When off, Toki does not poll Clash /connections and only displays connections intercepted by ProxyBridge.",
+                    "关闭后不再请求 Clash 连接数据，仅显示和统计 ProxyBridge 拦截的连接。"))
         }
     }
 

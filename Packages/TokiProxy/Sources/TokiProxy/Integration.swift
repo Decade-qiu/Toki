@@ -52,8 +52,9 @@ import Combine
 
     func changed(_ notification: Notification) {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        handleWorkspaceChange(hasApp: app != nil, bundleID: app?.bundleIdentifier,
-                              isWake: notification.name == NSWorkspace.didWakeNotification)
+        handleWorkspaceChange(
+            hasApp: app != nil, bundleID: app?.bundleIdentifier,
+            isWake: notification.name == NSWorkspace.didWakeNotification)
     }
 
     private func handleWorkspaceChange(hasApp: Bool, bundleID: String?, isWake: Bool) {

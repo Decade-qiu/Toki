@@ -8,7 +8,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
         {"totals":{"input":40,"output":30,"cached":100,"cache_creation":15,"total":\(total),
         "reasoning":0,"cost_cents":123},"daily":[{"date":"2026-03-08","tokens":40}]}
         """
-    return Data("""
+    return Data(
+        """
         {"schema_version":2,"generated_at":"2026-03-09T03:00:00.123456789Z","heatmap":null,
          "periods":{"day":\(report),"week":\(report),"month":\(report),"all":\(report)},
          "quotas":[{"provider":"claude-code","display_name":"Claude Code","status":"not_configured","quotas":null},
@@ -21,7 +22,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
 }
 
 @Test func fileSchemaAndStatusTitle() throws {
-    let settings = Data("""
+    let settings = Data(
+        """
         {"width_mode":"long","title_mode":"plan","visible_providers":["codex"],
          "plan_long_selections":[{"provider":"codex","quota":"five_hour"},{"provider":"auto","quota":"seven_day"}]}
         """.utf8)
@@ -297,8 +299,10 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     settings.titleMode = "combined"
     settings.widthMode = "long"
     settings.tokenLongMetrics = ["today_cost", "today_tokens"]
-    settings.planLongSelections = [.init(provider: "codex", quota: "seven_day"),
-                                   .init(provider: "codex", quota: "five_hour")]
+    settings.planLongSelections = [
+        .init(provider: "codex", quota: "seven_day"),
+        .init(provider: "codex", quota: "five_hour"),
+    ]
     #expect(settings.statusMetrics == ["today_cost"])
     #expect(settings.statusQuotas.count == 1)
     #expect(Dashboard(snapshot: snapshot, settings: settings).title == "$1.23 · 75%")
@@ -336,9 +340,11 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     var preview = Preferences()
     preview.language = "zh"
     let data = try JSONEncoder().encode(preview)
-    NativePreferences.migrate(defaults: defaults, preview: [
-        NativePreferences.key: data, "GeminiProxy.follow": true, "unknown": "secret"
-    ])
+    NativePreferences.migrate(
+        defaults: defaults,
+        preview: [
+            NativePreferences.key: data, "GeminiProxy.follow": true, "unknown": "secret",
+        ])
     #expect(defaults.data(forKey: NativePreferences.key) == data)
     #expect(!defaults.bool(forKey: "GeminiProxy.follow"))
     #expect(defaults.object(forKey: "unknown") == nil)
@@ -354,10 +360,10 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     let helper = root.appending(path: "collector fixture")
     func fixture(_ script: String, timeout: Duration = .seconds(5)) throws -> Collector {
         let content = """
-        #!/bin/sh
-        test "$1" = refresh && test -d "$DECADE_DATA_DIR" || exit 1
-        \(script)
-        """
+            #!/bin/sh
+            test "$1" = refresh && test -d "$DECADE_DATA_DIR" || exit 1
+            \(script)
+            """
         try content.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         return Collector(executable: helper, directory: root, timeout: timeout)
@@ -387,10 +393,10 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     let helper = root.appending(path: "stub")
     let log = root.appending(path: "starts")
     let script = """
-    #!/bin/sh
-    echo $$ >> "$DECADE_DATA_DIR/starts"
-    exec /bin/sleep 30
-    """
+        #!/bin/sh
+        echo $$ >> "$DECADE_DATA_DIR/starts"
+        exec /bin/sleep 30
+        """
     try script.write(to: helper, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
     let coordinator = RefreshCoordinator(collector: Collector(executable: helper, directory: root))
@@ -569,7 +575,8 @@ private func snapshotJSON(total: Int = 2000) -> Data {
     // If today has 0 tokens but all-time has token usage, still falls back to available token usage.
     let zeroDayReport = #"{"totals":{"input":0,"output":0,"cached":0,"cache_creation":0,"total":0,"reasoning":0,"cost_cents":0}}"#
     let allTimeReport = #"{"totals":{"input":123,"output":45,"cached":0,"cache_creation":0,"total":168,"reasoning":0,"cost_cents":0}}"#
-    let historyOnlyJSON = Data("""
+    let historyOnlyJSON = Data(
+        """
         {"schema_version":2,"generated_at":"2026-03-09T03:00:00Z","heatmap":null,
          "periods":{"day":\(zeroDayReport),"week":\(zeroDayReport),"month":\(zeroDayReport),"all":\(allTimeReport)},
          "quotas":null}

@@ -75,26 +75,27 @@ struct Endpoint: Codable, Equatable, Identifiable {
 
     func validate() throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              name.count <= 100, (1...65535).contains(port), Self.validHost(host)
+            name.count <= 100, (1...65535).contains(port), Self.validHost(host)
         else { throw ProxyIssue.endpoint }
         guard (credentialID == nil) == (username == nil) else { throw ProxyIssue.password }
         if let username {
             guard (1...255).contains(username.utf8.count), !username.contains(":"),
-                  username.rangeOfCharacter(from: .controlCharacters) == nil else { throw ProxyIssue.password }
+                username.rangeOfCharacter(from: .controlCharacters) == nil
+            else { throw ProxyIssue.password }
         }
         if let clashBinding {
             guard ClashBinding.validListenerName(clashBinding.listenerName),
-                  !clashBinding.proxyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                !clashBinding.proxyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw ProxyIssue.invalid }
         }
     }
 
     static func validHost(_ host: String) -> Bool {
         if IPv4Address(host) != nil || IPv6Address(host) != nil { return !host.contains("%") }
-        return host.count <= 253 && host.contains(where: \.isLetter) &&
-            host.components(separatedBy: ".").allSatisfy {
-                (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-") &&
-                $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        return host.count <= 253 && host.contains(where: \.isLetter)
+            && host.components(separatedBy: ".").allSatisfy {
+                (1...63).contains($0.count) && !$0.hasPrefix("-") && !$0.hasSuffix("-")
+                    && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
             }
     }
 }
@@ -111,16 +112,20 @@ struct ForwardRule: Codable, Equatable, Identifiable {
         return try ports.components(separatedBy: ",").map { part in
             let pair = part.components(separatedBy: "-")
             guard pair.count <= 2, let low = UInt16(pair[0]), low > 0,
-                  let high = UInt16(pair.last ?? ""), low <= high,
-                  pair.allSatisfy({ $0.allSatisfy(\.isNumber) }) else { throw ProxyIssue.ports }
+                let high = UInt16(pair.last ?? ""), low <= high,
+                pair.allSatisfy({ $0.allSatisfy(\.isNumber) })
+            else { throw ProxyIssue.ports }
             return low...high
         }
     }
 
     func validateHosts() throws {
-        guard hosts == "*" || hosts.components(separatedBy: ",").allSatisfy({
-            !$0.contains("%") && (IPv4Address($0) != nil || IPv6Address($0) != nil)
-        }) else { throw ProxyIssue("Enter IP addresses separated by commas or *.", "请填写逗号分隔的 IP 地址或 *。") }
+        guard
+            hosts == "*"
+                || hosts.components(separatedBy: ",").allSatisfy({
+                    !$0.contains("%") && (IPv4Address($0) != nil || IPv6Address($0) != nil)
+                })
+        else { throw ProxyIssue("Enter IP addresses separated by commas or *.", "请填写逗号分隔的 IP 地址或 *。") }
     }
 }
 
@@ -137,7 +142,6 @@ struct ProxyApplication: Codable, Equatable, Identifiable {
     var expectedTeam: String?
     var helperPaths: [String]?
     var stopOnExit: Bool?
-
 
     static func validID(_ id: String) -> Bool {
         !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) }
@@ -169,8 +173,7 @@ struct ProxyConfiguration: Codable, Equatable {
     func endpoint(_ id: UUID) -> Endpoint? { endpoints.first { $0.id == id } }
 
     mutating func put(_ endpoint: Endpoint, preferred: Bool) {
-        if let i = endpoints.firstIndex(where: { $0.id == endpoint.id }) { endpoints[i] = endpoint }
-        else { endpoints.append(endpoint) }
+        if let i = endpoints.firstIndex(where: { $0.id == endpoint.id }) { endpoints[i] = endpoint } else { endpoints.append(endpoint) }
         if preferred || defaultEndpointID == nil { defaultEndpointID = endpoint.id }
     }
 
@@ -185,12 +188,13 @@ struct ProxyConfiguration: Codable, Equatable {
         let credentials = endpoints.compactMap(\.credentialID)
         let listenerNames = endpoints.compactMap { $0.clashBinding?.listenerName }
         guard schemaVersion == 1, ids.count == endpoints.count,
-              Set(credentials).count == credentials.count, endpoints.count <= 100,
-              Set(listenerNames).count == listenerNames.count,
-              defaultEndpointID.map(ids.contains) ?? endpoints.isEmpty,
-              (1...60).contains(timeout), (30...3600).contains(interval),
-              Set(applications.map { $0.id.lowercased() }).count == applications.count,
-              applications.flatMap(\.rules).count <= 5000 else { throw ProxyIssue.invalid }
+            Set(credentials).count == credentials.count, endpoints.count <= 100,
+            Set(listenerNames).count == listenerNames.count,
+            defaultEndpointID.map(ids.contains) ?? endpoints.isEmpty,
+            (1...60).contains(timeout), (30...3600).contains(interval),
+            Set(applications.map { $0.id.lowercased() }).count == applications.count,
+            applications.flatMap(\.rules).count <= 5000
+        else { throw ProxyIssue.invalid }
         if let clash {
             guard (1...65535).contains(clash.port), Endpoint.validHost(clash.host) else { throw ProxyIssue.invalid }
             if let secretID = clash.secretCredentialID, Set(credentials).contains(secretID) {
@@ -201,12 +205,14 @@ struct ProxyConfiguration: Codable, Equatable {
         for endpoint in endpoints { try endpoint.validate() }
         for app in applications {
             guard ProxyApplication.validID(app.id), !app.name.isEmpty, !app.executable.isEmpty,
-                  ids.contains(app.endpointID), !app.rules.isEmpty,
-                  Set(app.rules.map(\.id)).count == app.rules.count else { throw ProxyIssue.invalid }
+                ids.contains(app.endpointID), !app.rules.isEmpty,
+                Set(app.rules.map(\.id)).count == app.rules.count
+            else { throw ProxyIssue.invalid }
             if !app.helpers.isEmpty {
                 guard app.path.hasPrefix("/"), app.path.hasSuffix(".app"), EmbeddedTools.safePattern(app.path),
-                      app.helpers.allSatisfy({ $0.hasPrefix("Contents/") && EmbeddedTools.safePattern($0) }),
-                      Set(app.helpers).count == app.helpers.count else { throw ProxyIssue.invalid }
+                    app.helpers.allSatisfy({ $0.hasPrefix("Contents/") && EmbeddedTools.safePattern($0) }),
+                    Set(app.helpers).count == app.helpers.count
+                else { throw ProxyIssue.invalid }
             }
             var accepted = [(Set<String>, [ClosedRange<UInt16>])]()
             for rule in app.rules {
@@ -214,9 +220,10 @@ struct ProxyConfiguration: Codable, Equatable {
                 try rule.validateHosts()
                 let ports = try rule.ranges()
                 guard rule.enabled else { continue }
-                let hosts = Set(rule.hosts.components(separatedBy: ",").map {
-                    IPv6Address($0)?.rawValue.base64EncodedString() ?? $0
-                })
+                let hosts = Set(
+                    rule.hosts.components(separatedBy: ",").map {
+                        IPv6Address($0)?.rawValue.base64EncodedString() ?? $0
+                    })
                 for (other, ranges) in accepted where hosts.contains("*") || other.contains("*") || !hosts.isDisjoint(with: other) {
                     if ranges.contains(where: { range in ports.contains { range.overlaps($0) } }) {
                         throw ProxyIssue("Enabled rules overlap. Check IPs and ports.", "已启用的规则重叠，请检查 IP 和端口。")

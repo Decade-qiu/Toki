@@ -15,7 +15,7 @@ extension AppModel {
         case .preset(.week): t("7 Days", "近 7 天")
         case .preset(.month): t("30 Days", "近 30 天")
         case .preset(.all): t("All Time", "全部")
-        case let .custom(start, end):
+        case .custom(let start, let end):
             start == end ? String(start.key.suffix(5)) : t("Custom", "自定义")
         }
     }
@@ -25,12 +25,19 @@ extension AppModel {
         rhythmTask?.cancel()
         reportCalendar = calendar
         reportFailed = false
-        guard let snapshot = dashboard?.snapshot else { report = nil; return }
+        guard let snapshot = dashboard?.snapshot else {
+            report = nil
+            return
+        }
         if let p = shortcut(in: snapshot), let result = snapshot.periods[p.rawValue] {
             install(result)
             return
         }
-        guard let w = window, w.end > w.start else { report = nil; reportFailed = true; return }
+        guard let w = window, w.end > w.start else {
+            report = nil
+            reportFailed = true
+            return
+        }
         if let cached = reportCache.first(where: { $0.0 == w }) {
             install(cached.1)
             return
@@ -58,7 +65,10 @@ extension AppModel {
         if case .preset(let p) = range { return p }
         // A click on today's cell must agree with the cached Today report.
         if case .custom(let first, let last) = range, first == last,
-           first == LocalDay(snapshot.generatedAt, calendar: calendar) { return .day }
+            first == LocalDay(snapshot.generatedAt, calendar: calendar)
+        {
+            return .day
+        }
         return nil
     }
 
@@ -70,7 +80,9 @@ extension AppModel {
                 if let date = LocalDay.date(point.date, in: cal) {
                     return Bucket(date: date, point: point, unit: .day)
                 }
-                guard let date = (try? Date(point.date, strategy: .iso8601)) ?? (try? Date(point.date, strategy: .iso8601.time(includingFractionalSeconds: true))) else { return nil }
+                guard
+                    let date = (try? Date(point.date, strategy: .iso8601)) ?? (try? Date(point.date, strategy: .iso8601.time(includingFractionalSeconds: true)))
+                else { return nil }
                 return Bucket(date: date, point: point, unit: .hour)
             }
         } else {

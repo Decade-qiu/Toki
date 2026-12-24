@@ -88,8 +88,9 @@ extension Report {
             let cacheCreation = max(0, item.cacheCreation ?? 0)
             let input = max(0, item.input ?? 0)
             guard cached + cacheCreation + input > 0 else { return nil }
-            return ModelCacheRow(name: item.name, cached: cached, cacheCreation: cacheCreation,
-                                 input: input, tokens: item.tokens)
+            return ModelCacheRow(
+                name: item.name, cached: cached, cacheCreation: cacheCreation,
+                input: input, tokens: item.tokens)
         }.sorted { lhs, rhs in
             if lhs.cached != rhs.cached { return lhs.cached > rhs.cached }
             if lhs.promptTokens != rhs.promptTokens { return lhs.promptTokens > rhs.promptTokens }
@@ -103,49 +104,55 @@ extension Report {
     public var defaultAgentMetric: AgentMetric { hasSourceSessions ? .sessions : .tokens }
     public var sourceRows: [InsightRow] { sourceRows(for: defaultAgentMetric) }
     public func sourceRows(for metric: AgentMetric) -> [InsightRow] {
-        InsightRow.ranked((bySource ?? []).compactMap { source in
-            guard let value = metric.value(in: source) else { return nil }
-            return InsightRow(name: source.name, value: value)
-        })
+        InsightRow.ranked(
+            (bySource ?? []).compactMap { source in
+                guard let value = metric.value(in: source) else { return nil }
+                return InsightRow(name: source.name, value: value)
+            })
     }
     public var mcpRows: [InsightRow] {
-        InsightRow.ranked((mcpTools ?? []).map { tool in
-            let active = (tool.byModel ?? []).filter { $0.count > 0 }.sorted {
-                if $0.count != $1.count { return $0.count > $1.count }
-                return $0.name < $1.name
-            }
-            let total = active.reduce(Int64(0)) { $0 + $1.count }
-            let models = active.map { item in
-                ModelBreakdownRow(name: item.name, value: item.count,
-                                  share: total > 0 ? Double(item.count) / Double(total) : 0)
-            }
-            return InsightRow(name: tool.name, value: tool.count, models: models)
-        })
+        InsightRow.ranked(
+            (mcpTools ?? []).map { tool in
+                let active = (tool.byModel ?? []).filter { $0.count > 0 }.sorted {
+                    if $0.count != $1.count { return $0.count > $1.count }
+                    return $0.name < $1.name
+                }
+                let total = active.reduce(Int64(0)) { $0 + $1.count }
+                let models = active.map { item in
+                    ModelBreakdownRow(
+                        name: item.name, value: item.count,
+                        share: total > 0 ? Double(item.count) / Double(total) : 0)
+                }
+                return InsightRow(name: tool.name, value: tool.count, models: models)
+            })
     }
     public var hasSkillTokens: Bool { skills?.contains { $0.tokens > 0 } == true }
     public var hasSkillCalls: Bool { skills?.contains { $0.invocations > 0 } == true }
     public var defaultSkillMetric: SkillMetric { hasSkillTokens ? .tokens : .calls }
     public func skillRows(for metric: SkillMetric) -> [InsightRow] {
-        InsightRow.ranked((skills ?? []).map { skill in
-            let primary = metric == .tokens ? skill.tokens : skill.invocations
-            let secondaryValue = metric == .tokens ? skill.invocations : skill.tokens
-            let active = (skill.byModel ?? []).compactMap { item -> (String, Int64, Int64?)? in
-                let value = metric == .tokens ? item.tokens : item.invocations
-                guard value > 0 else { return nil }
-                let other = metric == .tokens ? item.invocations : item.tokens
-                return (item.name, value, other > 0 ? other : nil)
-            }.sorted {
-                if $0.1 != $1.1 { return $0.1 > $1.1 }
-                return $0.0 < $1.0
-            }
-            let total = active.reduce(Int64(0)) { $0 + $1.1 }
-            let models = active.map { item in
-                ModelBreakdownRow(name: item.0, value: item.1, secondary: item.2,
-                                  share: total > 0 ? Double(item.1) / Double(total) : 0)
-            }
-            return InsightRow(name: skill.name, value: primary, calls: skill.invocations,
-                              secondary: secondaryValue > 0 ? secondaryValue : nil, models: models)
-        })
+        InsightRow.ranked(
+            (skills ?? []).map { skill in
+                let primary = metric == .tokens ? skill.tokens : skill.invocations
+                let secondaryValue = metric == .tokens ? skill.invocations : skill.tokens
+                let active = (skill.byModel ?? []).compactMap { item -> (String, Int64, Int64?)? in
+                    let value = metric == .tokens ? item.tokens : item.invocations
+                    guard value > 0 else { return nil }
+                    let other = metric == .tokens ? item.invocations : item.tokens
+                    return (item.name, value, other > 0 ? other : nil)
+                }.sorted {
+                    if $0.1 != $1.1 { return $0.1 > $1.1 }
+                    return $0.0 < $1.0
+                }
+                let total = active.reduce(Int64(0)) { $0 + $1.1 }
+                let models = active.map { item in
+                    ModelBreakdownRow(
+                        name: item.0, value: item.1, secondary: item.2,
+                        share: total > 0 ? Double(item.1) / Double(total) : 0)
+                }
+                return InsightRow(
+                    name: skill.name, value: primary, calls: skill.invocations,
+                    secondary: secondaryValue > 0 ? secondaryValue : nil, models: models)
+            })
     }
     public var skillRows: [InsightRow] {
         skillRows(for: defaultSkillMetric)

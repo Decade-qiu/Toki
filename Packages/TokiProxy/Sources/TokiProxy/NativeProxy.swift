@@ -98,7 +98,9 @@ public final class NativeProxy {
             let rules = app.rules.filter(\.enabled)
             let ids = Set(rules.map { $0.endpointID ?? app.endpointID })
             let unavailable = ids.contains { model.checks[$0]?.ok == false }
-            let endpoint = ids.count > 1 ? model.t("Multiple endpoints", "多个节点")
+            let endpoint =
+                ids.count > 1
+                ? model.t("Multiple endpoints", "多个节点")
                 : model.config.endpoint(ids.first ?? app.endpointID)?.name ?? "—"
             let ports = rules.count == 1 ? "TCP " + rules[0].ports : model.t("Rules", "规则") + " \(rules.count)"
             return ActiveApp(

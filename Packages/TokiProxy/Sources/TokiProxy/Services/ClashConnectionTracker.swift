@@ -123,8 +123,9 @@ struct ClashConnectionTracker {
 
     private mutating func resolvedCandidates(from config: ProxyConfiguration) -> [AppRuleCandidate] {
         if let (apps, endpoints) = cachedCandidatesKey,
-           apps == config.applications,
-           endpoints == config.endpoints {
+            apps == config.applications,
+            endpoints == config.endpoints
+        {
             return cachedCandidates
         }
         let built = buildCandidates(from: config)
@@ -141,14 +142,16 @@ struct ClashConnectionTracker {
             var routes = [AppRuleCandidate.RuleRoute]()
             for rule in app.rules where rule.enabled {
                 guard let endpoint = endpointByID[rule.endpointID ?? app.endpointID],
-                      let binding = endpoint.clashBinding,
-                      let ranges = try? rule.ranges() else { continue }
-                routes.append(AppRuleCandidate.RuleRoute(
-                    endpoint: endpoint,
-                    proxyName: binding.proxyName,
-                    portRanges: ranges,
-                    hosts: rule.hosts
-                ))
+                    let binding = endpoint.clashBinding,
+                    let ranges = try? rule.ranges()
+                else { continue }
+                routes.append(
+                    AppRuleCandidate.RuleRoute(
+                        endpoint: endpoint,
+                        proxyName: binding.proxyName,
+                        portRanges: ranges,
+                        hosts: rule.hosts
+                    ))
             }
             guard !routes.isEmpty else { continue }
 
@@ -161,12 +164,13 @@ struct ClashConnectionTracker {
             }
             guard !names.isEmpty else { continue }
 
-            result.append(AppRuleCandidate(
-                appID: app.id,
-                executable: app.executable,
-                processNames: names,
-                rules: routes
-            ))
+            result.append(
+                AppRuleCandidate(
+                    appID: app.id,
+                    executable: app.executable,
+                    processNames: names,
+                    rules: routes
+                ))
         }
         return result
     }
@@ -178,7 +182,8 @@ struct ClashConnectionTracker {
     ) -> MatchedConnection? {
         // 1. Prevent double-counting: ignore connections entering through Toki's own listeners (`toki-*`)
         if let inbound = conn.metadata.inboundName?.trimmingCharacters(in: .whitespacesAndNewlines),
-           inbound.lowercased().hasPrefix("toki-") {
+            inbound.lowercased().hasPrefix("toki-")
+        {
             return nil
         }
 
@@ -190,8 +195,9 @@ struct ClashConnectionTracker {
 
         // 4a. Require TCP transport and valid destination port
         guard conn.metadata.network?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "tcp",
-              let rawPort = conn.metadata.destinationPort?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let port = UInt16(rawPort), port > 0 else {
+            let rawPort = conn.metadata.destinationPort?.trimmingCharacters(in: .whitespacesAndNewlines),
+            let port = UInt16(rawPort), port > 0
+        else {
             return nil
         }
 
@@ -218,8 +224,9 @@ struct ClashConnectionTracker {
             // 3 & 4b. Verify target proxy in `chains` AND port/host matches an enabled ForwardRule
             for route in candidate.rules {
                 guard chains.contains(route.proxyName),
-                      route.portRanges.contains(where: { $0.contains(port) }),
-                      hostMatches(route.hosts, destinationIP: destIP) else {
+                    route.portRanges.contains(where: { $0.contains(port) }),
+                    hostMatches(route.hosts, destinationIP: destIP)
+                else {
                     continue
                 }
 

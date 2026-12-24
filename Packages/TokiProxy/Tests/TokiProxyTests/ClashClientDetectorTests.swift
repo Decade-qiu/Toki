@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import TokiProxy
 
 final class ClashClientDetectorTests: XCTestCase {
@@ -48,7 +49,7 @@ final class ClashClientDetectorTests: XCTestCase {
                     type: script
                     file: global_override.js
                 """,
-                "\(root)/profiles/global_override.js": "function main(config) { return config; }\n"
+                "\(root)/profiles/global_override.js": "function main(config) { return config; }\n",
             ]
         )
 
@@ -106,7 +107,7 @@ final class ClashClientDetectorTests: XCTestCase {
                     ext: js
                     global: true
                 """,
-                "\(root)/override/js_global.js": "function main(config) { return config; }\n"
+                "\(root)/override/js_global.js": "function main(config) { return config; }\n",
             ]
         )
 

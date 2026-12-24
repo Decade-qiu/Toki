@@ -6,11 +6,11 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "TokiCore", targets: ["TokiCore"]),
-        .library(name: "TokiData", targets: ["TokiData"])
+        .library(name: "TokiData", targets: ["TokiData"]),
     ],
     targets: [
         .target(name: "TokiCore"),
         .target(name: "TokiData", dependencies: ["TokiCore"]),
-        .testTarget(name: "TokiKitTests", dependencies: ["TokiData", "TokiCore"])
+        .testTarget(name: "TokiKitTests", dependencies: ["TokiData", "TokiCore"]),
     ]
 )

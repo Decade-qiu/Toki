@@ -152,7 +152,8 @@ extension ClashImportView {
 
     func testSingleDelay(_ proxyName: String) async {
         guard let port = Int(portText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              testingDelay.insert(proxyName).inserted else { return }
+            testingDelay.insert(proxyName).inserted
+        else { return }
         defer { testingDelay.remove(proxyName) }
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let activeSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,7 +190,8 @@ extension ClashImportView {
             return
         }
         guard let controllerPort = Int(portText.trimmingCharacters(in: .whitespacesAndNewlines)),
-              (1...65535).contains(controllerPort) else {
+            (1...65535).contains(controllerPort)
+        else {
             error = ProxyIssue.endpoint
             showAdvanced = true
             return
@@ -220,7 +222,8 @@ extension ClashImportView {
             var existingListenerNames = Set(updated.endpoints.compactMap { $0.clashBinding?.listenerName })
 
             // 3. Add newly selected Clash nodes in stable display order
-            let orderedNewNames = proxies.map(\.name).filter { effectiveSelection.contains($0) && existingMap[$0] == nil }
+            let orderedNewNames =
+                proxies.map(\.name).filter { effectiveSelection.contains($0) && existingMap[$0] == nil }
                 + effectiveSelection.filter { name in existingMap[name] == nil && !proxies.contains(where: { $0.name == name }) }.sorted()
 
             let proxyLookup = Dictionary(uniqueKeysWithValues: proxies.map { ($0.name, $0) })
@@ -301,7 +304,8 @@ extension ClashImportView {
                 validProxyNames: validNames
             )
 
-            await handleSyncOutcome(outcome, updatedConfig: updated, controllerHost: trimmedHost, controllerPort: controllerPort, secret: trimmedSecret, targetPath: trimmedTarget)
+            await handleSyncOutcome(
+                outcome, updatedConfig: updated, controllerHost: trimmedHost, controllerPort: controllerPort, secret: trimmedSecret, targetPath: trimmedTarget)
         } catch let issue as ProxyIssue {
             error = issue
         } catch {
@@ -332,7 +336,8 @@ extension ClashImportView {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let controllerPort = Int(portText) ?? 9097
         let trimmedSecret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        await handleSyncOutcome(outcome, updatedConfig: updated, controllerHost: trimmedHost, controllerPort: controllerPort, secret: trimmedSecret, targetPath: targetURL.path)
+        await handleSyncOutcome(
+            outcome, updatedConfig: updated, controllerHost: trimmedHost, controllerPort: controllerPort, secret: trimmedSecret, targetPath: targetURL.path)
     }
 
     private func handleSyncOutcome(
@@ -418,8 +423,9 @@ extension ClashImportView {
         openPanel.canChooseDirectories = false
         openPanel.allowsMultipleSelection = false
         openPanel.showsHiddenFiles = true
-        openPanel.message = t("Choose the Clash global JS script or YAML configuration file.",
-                              "请选择 Clash 全局扩展脚本（.js）或配置文件（.yaml / .yml）。")
+        openPanel.message = t(
+            "Choose the Clash global JS script or YAML configuration file.",
+            "请选择 Clash 全局扩展脚本（.js）或配置文件（.yaml / .yml）。")
         if !targetFilePath.isEmpty {
             let dir = URL(fileURLWithPath: targetFilePath).deletingLastPathComponent()
             if FileManager.default.fileExists(atPath: dir.path) {

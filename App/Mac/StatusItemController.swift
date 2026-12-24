@@ -80,7 +80,9 @@ final class StatusItemController: NSObject {
             item.menu = makeMenu()
             item.button?.performClick(nil)
             item.menu = nil
-        } else { toggle() }
+        } else {
+            toggle()
+        }
     }
 
     private func toggle() {
@@ -129,7 +131,9 @@ final class StatusItemController: NSObject {
                     self.model.refreshIfStale()
                 }
             }
-        } else if !model.loading && !model.sample { model.reload() }
+        } else if !model.loading && !model.sample {
+            model.reload()
+        }
     }
     func shutdown() {
         deferredRefreshTask?.cancel()
@@ -137,8 +141,14 @@ final class StatusItemController: NSObject {
         shortcut.clear()
         panel?.shutdown()
     }
-    @objc private func settings() { model.navigate(.settings); show() }
-    @objc private func proxy() { model.navigate(.proxy); show() }
+    @objc private func settings() {
+        model.navigate(.settings)
+        show()
+    }
+    @objc private func proxy() {
+        model.navigate(.proxy)
+        show()
+    }
     @objc private func refresh() { model.refresh() }
     @objc private func toggleProxy() {
         if model.live { model.proxy.toggle() }
@@ -157,10 +167,13 @@ final class StatusItemController: NSObject {
         // LaunchServices would reopen the current instance until it has exited.
         let launcher = Process()
         launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
-        launcher.arguments = ["-c", """
+        launcher.arguments = [
+            "-c",
+            """
             while kill -0 "$1" 2>/dev/null; do sleep 0.1; done
             exec /usr/bin/open -n "$2"
-            """, "Toki", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+            """, "Toki", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath,
+        ]
         do {
             try launcher.run()
             NSApp.terminate(nil)

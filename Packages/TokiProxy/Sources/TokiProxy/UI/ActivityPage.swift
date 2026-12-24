@@ -28,12 +28,16 @@ struct ActivityPage: View {
                     board.clearContents()
                     copied = board.setString(m.diagnostics, forType: .string)
                 } label: {
-                    Label(copied ? t("Copied", "已复制") : t("Copy diagnostics", "复制脱敏诊断"),
-                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(
+                        copied ? t("Copied", "已复制") : t("Copy diagnostics", "复制脱敏诊断"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc")
                 }.buttonStyle(.plain).font(.caption).foregroundStyle(p.accent)
-                .task(id: copied) {
-                    if copied { try? await Task.sleep(for: .seconds(2)); copied = false }
-                }
+                    .task(id: copied) {
+                        if copied {
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
+                        }
+                    }
             }
             panel.card {
                 HStack {
@@ -41,7 +45,9 @@ struct ActivityPage: View {
                         panel.hint(t("Total TCP connections", "累计转发连接数"))
                         Text(m.session.count.formatted()).font(.title2).monospacedDigit()
                     }
-                    .help(t("Counts each TCP connection reported by ProxyBridge during this session.",
+                    .help(
+                        t(
+                            "Counts each TCP connection reported by ProxyBridge during this session.",
                             "统计本次会话中 ProxyBridge 报告的每一次 TCP 连接。"))
                     Spacer()
                     VStack(alignment: .trailing, spacing: 5) {
@@ -51,7 +57,10 @@ struct ActivityPage: View {
                 }.padding(.vertical, 12)
                 ForEach(m.config.applications.filter { m.session.counts[$0.id] != nil }) { app in
                     panel.line
-                    Button { m.activityApp = app.id; m.activityKind = nil } label: {
+                    Button {
+                        m.activityApp = app.id
+                        m.activityKind = nil
+                    } label: {
                         HStack {
                             panel.appIcon(app).scaleEffect(0.65).frame(width: 24, height: 24)
                             Text(app.name).lineLimit(1)
@@ -76,8 +85,9 @@ struct ActivityPage: View {
                 Button(t("Clear", "清空")) { m.events.removeAll() }.disabled(m.events.isEmpty || m.simulated)
             }.labelsHidden().controlSize(.small)
             if m.events.count == Model.eventLimit {
-                panel.hint(t("Only the latest {count} events across all apps are kept.", "仅保留所有应用最近的 {count} 条事件。")
-                    .replacingOccurrences(of: "{count}", with: String(Model.eventLimit)))
+                panel.hint(
+                    t("Only the latest {count} events across all apps are kept.", "仅保留所有应用最近的 {count} 条事件。")
+                        .replacingOccurrences(of: "{count}", with: String(Model.eventLimit)))
             }
             if visible.isEmpty { panel.hint(t("No events yet.", "暂无活动。")) }
             ForEach(visible) { event in

@@ -2,9 +2,11 @@ import SwiftUI
 import TokiCore
 
 func activityColors(accent: Color, green: Bool) -> [Color] {
-    [.ink.opacity(0.085), green ? Color(red: 0.18, green: 0.54, blue: 0.33).opacity(0.38) : accent.opacity(0.23),
-     green ? Color(red: 0.15, green: 0.59, blue: 0.32).opacity(0.7) : accent.opacity(0.46),
-     green ? Color(red: 0.14, green: 0.63, blue: 0.37) : accent.opacity(0.72), accent]
+    [
+        .ink.opacity(0.085), green ? Color(red: 0.18, green: 0.54, blue: 0.33).opacity(0.38) : accent.opacity(0.23),
+        green ? Color(red: 0.15, green: 0.59, blue: 0.32).opacity(0.7) : accent.opacity(0.46),
+        green ? Color(red: 0.14, green: 0.63, blue: 0.37) : accent.opacity(0.72), accent,
+    ]
 }
 
 struct Activity: View {
@@ -23,8 +25,9 @@ struct Activity: View {
             HStack {
                 Text(model.t("DAILY ACTIVITY", "每日活动")).captionStyle()
                 Spacer()
-                if exporting { Text(title).foregroundStyle(Color.muted) }
-                else {
+                if exporting {
+                    Text(title).foregroundStyle(Color.muted)
+                } else {
                     Picker("", selection: $model.activityRange) {
                         ForEach(ranges, id: \.0) { Text($0.1).tag($0.0) }
                         if !series.years.isEmpty {
@@ -36,8 +39,9 @@ struct Activity: View {
                 }
             }
             let summary = model.counted("Active days", series.active, "{count} active days", "{count} 个活跃日")
-            ActivityWeeks(model: model, series: series, points: series.points, peak: series.peak, colors: colors, span: span,
-                          label: summary + " · " + title, language: model.language, exporting: exporting)
+            ActivityWeeks(
+                model: model, series: series, points: series.points, peak: series.peak, colors: colors, span: span,
+                label: summary + " · " + title, language: model.language, exporting: exporting)
         }
     }
 }
@@ -65,8 +69,11 @@ private struct ActivityWeeks: View {
         return ActivityDetail(
             date: day.date.formatted(.dateTime.year().month().day().locale(Locale(identifier: language))),
             tokens: day.tokens.formatted(), point: point, known: known,
-            empty: active ? nil : known ? model.t("No activity", "当日暂无活动")
-                                       : model.t("History unavailable", "历史数据不可用"))
+            empty: active
+                ? nil
+                : known
+                    ? model.t("No activity", "当日暂无活动")
+                    : model.t("History unavailable", "历史数据不可用"))
     }
 
     private func summaryValue(_ info: ActivityDetail) -> String {
@@ -76,9 +83,12 @@ private struct ActivityWeeks: View {
     var body: some View {
         let offset = points.first.map { (model.calendar.component(.weekday, from: $0.date) - model.calendar.firstWeekday + 7) % 7 } ?? 0
         let columns = (points.count + offset + 6) / 7
-        let selected = exporting ? nil : model.selectedDay?.date(in: model.calendar).flatMap { date in
-            points.firstIndex { $0.date == date }
-        }
+        let selected =
+            exporting
+            ? nil
+            : model.selectedDay?.date(in: model.calendar).flatMap { date in
+                points.firstIndex { $0.date == date }
+            }
         let peakDay = series.peakIndex
         let activeHover = hover.flatMap { points.indices.contains($0) ? $0 : nil }
         let activeFocused = focused.flatMap { points.indices.contains($0) ? $0 : nil }
@@ -113,17 +123,19 @@ private struct ActivityWeeks: View {
         }
         .overlay {
             if !exporting {
-                GridInput(layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
-                          current: activeFocused, hovered: activeHover,
-                          label: activeFocused.map { detail($0).summary } ?? label,
-                          hover: { next in
-                              if focused != nil { focused = nil }
-                              if hover != next { hover = next }
-                          },
-                          focus: { next in
-                              if next != nil && hover != nil { hover = nil }
-                              if focused != next { focused = next }
-                          }) { index in
+                GridInput(
+                    layout: .calendar(model.activityNavigation, span: span, offset: offset), count: points.count,
+                    current: activeFocused, hovered: activeHover,
+                    label: activeFocused.map { detail($0).summary } ?? label,
+                    hover: { next in
+                        if focused != nil { focused = nil }
+                        if hover != next { hover = next }
+                    },
+                    focus: { next in
+                        if next != nil && hover != nil { hover = nil }
+                        if focused != next { focused = next }
+                    }
+                ) { index in
                     guard points.indices.contains(index) else { return }
                     let day = LocalDay(points[index].date, calendar: model.calendar)
                     model.selectedDay = model.selectedDay == day ? nil : day
@@ -163,7 +175,10 @@ private struct ActivityWeeks: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: span) { _ in hover = nil; focused = nil }
+        .onChange(of: span) { _ in
+            hover = nil
+            focused = nil
+        }
         HStack(spacing: 4) {
             Spacer()
             Text(model.language == "en" ? "Less" : model.t("Activity less", "少"))
@@ -208,9 +223,11 @@ private struct ActivityWeeks: View {
         .padding(.top, 8)
         if let selected, let day = model.selectedDay {
             let activeIndex = activeHover ?? activeFocused ?? selected
-            ActivityDetailPanel(model: model, detail: detail(activeIndex),
-                                inspect: { model.inspect(day) })
-                .padding(.top, 8)
+            ActivityDetailPanel(
+                model: model, detail: detail(activeIndex),
+                inspect: { model.inspect(day) }
+            )
+            .padding(.top, 8)
         }
     }
 }
@@ -228,15 +245,8 @@ private struct ActivityHeatmapCanvas: View, Equatable {
     let scheme: ColorScheme
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.seriesID == rhs.seriesID &&
-        lhs.offset == rhs.offset &&
-        lhs.columns == rhs.columns &&
-        lhs.step == rhs.step &&
-        lhs.start == rhs.start &&
-        lhs.colors == rhs.colors &&
-        lhs.calendar == rhs.calendar &&
-        lhs.language == rhs.language &&
-        lhs.scheme == rhs.scheme
+        lhs.seriesID == rhs.seriesID && lhs.offset == rhs.offset && lhs.columns == rhs.columns && lhs.step == rhs.step && lhs.start == rhs.start
+            && lhs.colors == rhs.colors && lhs.calendar == rhs.calendar && lhs.language == rhs.language && lhs.scheme == rhs.scheme
     }
 
     var body: some View {

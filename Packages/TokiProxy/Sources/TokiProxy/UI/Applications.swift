@@ -54,8 +54,11 @@ extension Panel {
             }
         }
         .padding(14)
-        .background(LinearGradient(colors: [tint.opacity(0.13), tint.opacity(0.045)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
+        .background(
+            LinearGradient(
+                colors: [tint.opacity(0.13), tint.opacity(0.045)],
+                startPoint: .topLeading, endPoint: .bottomTrailing), in: shape
+        )
         .overlay(shape.strokeBorder(tint.opacity(0.14), lineWidth: 1))
     }
 
@@ -64,7 +67,9 @@ extension Panel {
         return Group {
             overview
             if m.environment.issue != nil {
-                Button { m.selectedTab = .settings } label: {
+                Button {
+                    m.selectedTab = .settings
+                } label: {
                     Label(t("Check ProxyBridge settings", "检查 ProxyBridge 设置"), systemImage: "exclamationmark.triangle")
                 }.buttonStyle(.plain).foregroundStyle(.orange)
             }
@@ -72,8 +77,10 @@ extension Panel {
                 VStack(spacing: 10) {
                     Image(systemName: "square.stack.3d.up").font(.system(size: 30)).foregroundStyle(p.accent)
                     Text(t("Route apps individually", "为应用配置代理")).font(.headline)
-                    hint(t("Add a proxy endpoint, then choose an app and its TCP rules.",
-                           "添加代理节点后，选择应用并设置 TCP 转发规则。"))
+                    hint(
+                        t(
+                            "Add a proxy endpoint, then choose an app and its TCP rules.",
+                            "添加代理节点后，选择应用并设置 TCP 转发规则。"))
                 }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 38)
             } else {
                 heading(t("Configured apps", "已配置应用") + " · \(config.applications.count)")
@@ -85,7 +92,9 @@ extension Panel {
                 }
             }
             if config.applications.count == 1, let node = config.used.first, config.used.count == 1 {
-                Button { m.selectedTab = .endpoints } label: {
+                Button {
+                    m.selectedTab = .endpoints
+                } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "server.rack").foregroundStyle(p.accent)
                         Text(node.kind.label).fontWeight(.medium)
@@ -126,7 +135,9 @@ extension Panel {
         let name = ids.count > 1 ? t("Multiple endpoints", "多个节点") : m.config.endpoint(ids.first ?? app.endpointID)?.name ?? "—"
         let summary = rules.count == 1 ? "TCP " + rules[0].ports : t("Rules", "规则") + " \(rules.count)"
         return HStack(spacing: 9) {
-            Button { detail = .app(app) } label: {
+            Button {
+                detail = .app(app)
+            } label: {
                 HStack(spacing: 10) {
                     appIcon(app)
                     VStack(alignment: .leading, spacing: 5) {
@@ -149,43 +160,49 @@ extension Panel {
                     chevron
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Toggle(app.name, isOn: Binding(get: { app.enabled }, set: { enabled in
-                update { config in
-                    if let i = config.applications.firstIndex(where: { $0.id == app.id }) {
-                        config.applications[i].enabled = enabled
-                    }
-                }
-            })).toggleStyle(.switch).controlSize(.small).labelsHidden().disabled(locked)
-        }.padding(.vertical, 13)
-        .contextMenu {
-            Button(t("Open app", "打开应用")) {
-                if let target = AppCatalog.resolve(app) {
-                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: target.path), configuration: .init()) { _, problem in
-                        if problem != nil { DispatchQueue.main.async { error = .invalid } }
-                    }
-                } else { error = .init("App not found", "未找到应用") }
-            }.disabled(m.simulated)
-            Button(t("Edit", "编辑")) { detail = .app(app) }
-            Menu(t("Endpoint", "代理节点")) {
-                ForEach(m.config.endpoints) { node in
-                    Button {
+            Toggle(
+                app.name,
+                isOn: Binding(
+                    get: { app.enabled },
+                    set: { enabled in
                         update { config in
-                            if let index = config.applications.firstIndex(where: { $0.id == app.id }) {
-                                config.applications[index].endpointID = node.id
+                            if let i = config.applications.firstIndex(where: { $0.id == app.id }) {
+                                config.applications[i].enabled = enabled
                             }
                         }
-                    } label: {
-                        if node.id == app.endpointID { Label(node.name, systemImage: "checkmark") }
-                        else { Text(node.name) }
+                    })
+            ).toggleStyle(.switch).controlSize(.small).labelsHidden().disabled(locked)
+        }.padding(.vertical, 13)
+            .contextMenu {
+                Button(t("Open app", "打开应用")) {
+                    if let target = AppCatalog.resolve(app) {
+                        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: target.path), configuration: .init()) { _, problem in
+                            if problem != nil { DispatchQueue.main.async { error = .invalid } }
+                        }
+                    } else {
+                        error = .init("App not found", "未找到应用")
                     }
+                }.disabled(m.simulated)
+                Button(t("Edit", "编辑")) { detail = .app(app) }
+                Menu(t("Endpoint", "代理节点")) {
+                    ForEach(m.config.endpoints) { node in
+                        Button {
+                            update { config in
+                                if let index = config.applications.firstIndex(where: { $0.id == app.id }) {
+                                    config.applications[index].endpointID = node.id
+                                }
+                            }
+                        } label: {
+                            if node.id == app.endpointID { Label(node.name, systemImage: "checkmark") } else { Text(node.name) }
+                        }
+                    }
+                }.disabled(locked)
+                Button(t("Activity", "活动")) {
+                    m.activityKind = nil
+                    m.activityApp = app.id
+                    m.selectedTab = .activity
                 }
-            }.disabled(locked)
-            Button(t("Activity", "活动")) {
-                m.activityKind = nil
-                m.activityApp = app.id
-                m.selectedTab = .activity
             }
-        }
     }
 }
 
@@ -200,7 +217,9 @@ struct ApplicationPicker: View {
 
     @ViewBuilder func pickerRow(_ app: ProxyApplication) -> some View {
         let configured = m.config.applications.first { $0.id == app.id }
-        Button { panel.detail = .app(configured ?? app) } label: {
+        Button {
+            panel.detail = .app(configured ?? app)
+        } label: {
             HStack {
                 panel.appIcon(app)
                 Text(app.name).lineLimit(1)
@@ -219,8 +238,10 @@ struct ApplicationPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(m.t("Search installed apps", "搜索已安装应用"), text: $query).textFieldStyle(.roundedBorder)
             if catalog {
-                panel.hint(m.t("Installed apps with a selectable bundle ID. Helper processes may use a different ID. Routing is not verified for every app.",
-                               "列出本机可按应用标识配置的应用。辅助进程可能使用其他标识，实际转发效果需逐一验证。"))
+                panel.hint(
+                    m.t(
+                        "Installed apps with a selectable bundle ID. Helper processes may use a different ID. Routing is not verified for every app.",
+                        "列出本机可按应用标识配置的应用。辅助进程可能使用其他标识，实际转发效果需逐一验证。"))
             } else {
                 Button(m.t("Choose an app in Finder…", "从 Finder 选择应用…")) { importer = true }
             }
@@ -241,7 +262,10 @@ struct ApplicationPicker: View {
             if filtered.isEmpty { panel.hint(m.t("No apps found", "未找到应用")) }
 
         }.task {
-            guard !m.simulated else { apps = m.config.applications; return }
+            guard !m.simulated else {
+                apps = m.config.applications
+                return
+            }
             let id = m.config.defaultEndpointID ?? UUID()
             let ports = m.config.defaultPorts
             let all = await Task.detached { AppCatalog.installed(endpoint: id, ports: ports) }.value
@@ -251,8 +275,12 @@ struct ApplicationPicker: View {
         .fileImporter(isPresented: $importer, allowedContentTypes: [.applicationBundle]) { result in
             guard case .success(let url) = result else { return }
             guard let id = m.config.defaultEndpointID,
-                  let app = AppCatalog.application(url, endpoint: id, ports: m.config.defaultPorts),
-                  !m.config.applications.contains(where: { $0.id == app.id }) else { invalid = true; return }
+                let app = AppCatalog.application(url, endpoint: id, ports: m.config.defaultPorts),
+                !m.config.applications.contains(where: { $0.id == app.id })
+            else {
+                invalid = true
+                return
+            }
             panel.detail = .app(app)
         }
     }
@@ -261,7 +289,9 @@ struct ApplicationPicker: View {
 private struct HelperDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { configuration.isExpanded.toggle() } label: {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 11, weight: .semibold)).frame(width: 14)
@@ -300,7 +330,7 @@ struct ApplicationEditor: View {
         let browserIDs = [
             "com.google.chrome", "com.brave.browser", "com.microsoft.edgemac",
             "company.thebrowser.browser", "com.vivaldi.vivaldi", "org.chromium.chromium",
-            "com.operasoftware.opera", "org.mozilla.firefox", "com.apple.safari"
+            "com.operasoftware.opera", "org.mozilla.firefox", "com.apple.safari",
         ]
         if browserIDs.contains(where: { id.hasPrefix($0) }) { return true }
         return ["chrome", "edge", "brave", "vivaldi", "chromium", "firefox", "safari"].contains { name.contains($0) }
@@ -330,14 +360,16 @@ struct ApplicationEditor: View {
                 panel.toggleRow(m.t("Start proxy when app opens", "随应用启动代理"), $app.follow)
             }
             if app.follow {
-                panel.toggleRow(m.t("Stop after last followed app exits", "最后一个跟随应用退出时停止"),
-                                Binding(get: { app.stopOnExit ?? true }, set: { app.stopOnExit = $0 }))
+                panel.toggleRow(
+                    m.t("Stop after last followed app exits", "最后一个跟随应用退出时停止"),
+                    Binding(get: { app.stopOnExit ?? true }, set: { app.stopOnExit = $0 }))
                 panel.hint(m.t("Starts all enabled rules. Manual sessions stay on.", "启动全部已启用规则，手动开启的代理不会自动停止。"))
             }
             if usesClashEndpoint && isBrowserApp && !tools.isEmpty && app.helpers.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(
-                        m.t("Browsers like Chrome send network requests from a Helper process. Select its Helper below so Clash PROCESS-NAME rules match reliably.",
+                        m.t(
+                            "Browsers like Chrome send network requests from a Helper process. Select its Helper below so Clash PROCESS-NAME rules match reliably.",
                             "Chrome 等浏览器的网络请求由 Helper 进程发出，请勾选下方辅助进程（如 \(app.executable) Helper）以确保命中 Clash 独立节点。"),
                         systemImage: "info.circle"
                     )
@@ -360,9 +392,13 @@ struct ApplicationEditor: View {
                 DisclosureGroup(m.t("Helper processes", "辅助进程") + " · \(app.helpers.count)", isExpanded: $advanced) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(Set(tools + app.helpers)).sorted(), id: \.self) { path in
-                            Toggle(isOn: Binding(get: { app.helpers.contains(path) }, set: { selected in
-                                app.helperPaths = selected ? app.helpers + [path] : app.helpers.filter { $0 != path }
-                            })) {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { app.helpers.contains(path) },
+                                    set: { selected in
+                                        app.helperPaths = selected ? app.helpers + [path] : app.helpers.filter { $0 != path }
+                                    })
+                            ) {
                                 Text((path as NSString).lastPathComponent).lineLimit(2)
                                     .foregroundStyle(tools.contains(path) ? panel.p.textPrimary : .orange).help(path)
                             }
@@ -386,14 +422,25 @@ struct ApplicationEditor: View {
                             Button(m.t("All TCP", "全部 TCP")) { rule.ports = "*" }
                         }.fixedSize()
                         if app.rules.count > 1 {
-                            Button { let id = rule.id; app.rules.removeAll { $0.id == id } } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.plain)
+                            Button {
+                                let id = rule.id
+                                app.rules.removeAll { $0.id == id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.plain)
                         }
                     }.padding(.vertical, 8)
                     panel.line
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                        GridRow { Text(m.t("Target IPs", "目标 IP")); TextField("*", text: $rule.hosts) }
-                        GridRow { Text(m.t("TCP ports", "目标端口")); TextField("80,443", text: $rule.ports) }
+                        GridRow {
+                            Text(m.t("Target IPs", "目标 IP"))
+                            TextField("*", text: $rule.hosts)
+                        }
+                        GridRow {
+                            Text(m.t("TCP ports", "目标端口"))
+                            TextField("80,443", text: $rule.ports)
+                        }
                     }.padding(.vertical, 8)
                     panel.choice(m.t("Route via", "转发至"), selection: $rule.endpointID) {
                         Text(m.t("App default", "跟随应用")).tag(nil as UUID?)
@@ -401,8 +448,10 @@ struct ApplicationEditor: View {
                     }.padding(.bottom, 9)
                 }.textFieldStyle(.roundedBorder)
             }
-            panel.hint(m.t("Comma-separated IPs and ports, ranges such as 8000-8080, or * for all. DNS and loopback excluded.",
-                           "IP 和端口用逗号分隔，端口支持 8000-8080，* 表示全部。不代理 DNS 和本机回环流量。"))
+            panel.hint(
+                m.t(
+                    "Comma-separated IPs and ports, ranges such as 8000-8080, or * for all. DNS and loopback excluded.",
+                    "IP 和端口用逗号分隔，端口支持 8000-8080，* 表示全部。不代理 DNS 和本机回环流量。"))
             panel.editorFooter(error, remove: exists ? { removing = true } : nil) { save() }
         }.task(id: app.id) {
             guard !m.simulated else { return }
@@ -420,9 +469,13 @@ struct ApplicationEditor: View {
                 app.rules[i].ports = app.rules[i].ports.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ",")
                 app.rules[i].hosts = app.rules[i].hosts.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ",")
             }
-            if remove { config.applications.removeAll { $0.id == app.id } }
-            else if let index = config.applications.firstIndex(where: { $0.id == app.id }) { config.applications[index] = app }
-            else { config.applications.append(app) }
+            if remove {
+                config.applications.removeAll { $0.id == app.id }
+            } else if let index = config.applications.firstIndex(where: { $0.id == app.id }) {
+                config.applications[index] = app
+            } else {
+                config.applications.append(app)
+            }
             try m.save(config)
             panel.close()
         } catch { self.error = error as? ProxyIssue ?? .invalid }

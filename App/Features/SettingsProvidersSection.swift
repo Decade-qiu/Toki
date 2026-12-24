@@ -13,12 +13,16 @@ extension SettingsPage {
         Provider.resolvedDisplayName(for: id, in: model.dashboard?.snapshot.quotas ?? [])
     }
 
-    private func thresholdBinding(_ display: KeyPath<QuotaThresholds, Int>,
-                                  _ stored: WritableKeyPath<Preferences, Int?>) -> Binding<Int> {
-        Binding(get: { settings.quotaThresholds[keyPath: display] }, set: { value in
-            let used = settings.quotaThresholds.usedPercent(forDisplay: value)
-            model.change { $0[keyPath: stored] = used }
-        })
+    private func thresholdBinding(
+        _ display: KeyPath<QuotaThresholds, Int>,
+        _ stored: WritableKeyPath<Preferences, Int?>
+    ) -> Binding<Int> {
+        Binding(
+            get: { settings.quotaThresholds[keyPath: display] },
+            set: { value in
+                let used = settings.quotaThresholds.usedPercent(forDisplay: value)
+                model.change { $0[keyPath: stored] = used }
+            })
     }
 
     var providers: some View {
@@ -28,21 +32,27 @@ extension SettingsPage {
             HStack {
                 Text(t("Display", "显示方式"))
                 Spacer()
-                segments(binding(\.planValueSemantics, "remaining"),
-                         [("remaining", t("Remaining", "剩余")), ("used", t("Used", "已用"))])
-                    .frame(width: 162)
+                segments(
+                    binding(\.planValueSemantics, "remaining"),
+                    [("remaining", t("Remaining", "剩余")), ("used", t("Used", "已用"))]
+                )
+                .frame(width: 162)
             }
             divider
             HStack {
                 let thresholds = settings.quotaThresholds
                 let comparison = settings.used ? "≥" : "≤"
-                Stepper(t("Warn", "预警") + " \(comparison) \(thresholds.warning)%",
-                        value: thresholdBinding(\.warning, \.warningPercent), in: thresholds.warningRange)
-                    .foregroundStyle(Color.fresh)
+                Stepper(
+                    t("Warn", "预警") + " \(comparison) \(thresholds.warning)%",
+                    value: thresholdBinding(\.warning, \.warningPercent), in: thresholds.warningRange
+                )
+                .foregroundStyle(Color.fresh)
                 Spacer(minLength: 8)
-                Stepper(t("Critical", "严重") + " \(comparison) \(thresholds.critical)%",
-                        value: thresholdBinding(\.critical, \.criticalPercent), in: thresholds.criticalRange)
-                    .foregroundStyle(Color.dangerInk)
+                Stepper(
+                    t("Critical", "严重") + " \(comparison) \(thresholds.critical)%",
+                    value: thresholdBinding(\.critical, \.criticalPercent), in: thresholds.criticalRange
+                )
+                .foregroundStyle(Color.dangerInk)
             }
             divider
             help(t("Providers · Drag to reorder · Click key to configure credentials", "服务商 · 拖动排序 · 点击钥匙图标配置密钥/认证头"))
@@ -70,13 +80,26 @@ extension SettingsPage {
                             .accessibilityLabel(t("Credentials", "密钥与认证"))
                             .help(t("Configure API key / token / headers", "配置 API Key / Token / 认证头"))
                         }
-                        Button { move(id, to: index - 1) } label: { Image(systemName: "chevron.up") }
-                            .disabled(index == 0).accessibilityLabel(t("Move up", "上移"))
-                        Button { move(id, to: index + 1) } label: { Image(systemName: "chevron.down") }
-                            .disabled(index == ids.count - 1).accessibilityLabel(t("Move down", "下移"))
-                        Toggle(displayName, isOn: Binding(get: { visible.contains(id) }, set: { flag in
-                            model.change { $0.visibleProviders = flag ? visible + [id] : visible.filter { $0 != id } }
-                        })).labelsHidden()
+                        Button {
+                            move(id, to: index - 1)
+                        } label: {
+                            Image(systemName: "chevron.up")
+                        }
+                        .disabled(index == 0).accessibilityLabel(t("Move up", "上移"))
+                        Button {
+                            move(id, to: index + 1)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .disabled(index == ids.count - 1).accessibilityLabel(t("Move down", "下移"))
+                        Toggle(
+                            displayName,
+                            isOn: Binding(
+                                get: { visible.contains(id) },
+                                set: { flag in
+                                    model.change { $0.visibleProviders = flag ? visible + [id] : visible.filter { $0 != id } }
+                                })
+                        ).labelsHidden()
                     }
                     .buttonStyle(.plain)
                     .contentShape(Rectangle())
@@ -92,8 +115,7 @@ extension SettingsPage {
                             spec: spec,
                             existing: credentialsDoc.providers[id] ?? ProviderCredentialEntry()
                         ) { updated in
-                            if let updated { credentialsDoc.providers[id] = updated }
-                            else { credentialsDoc.providers.removeValue(forKey: id) }
+                            if let updated { credentialsDoc.providers[id] = updated } else { credentialsDoc.providers.removeValue(forKey: id) }
                         }
                     }
                 }

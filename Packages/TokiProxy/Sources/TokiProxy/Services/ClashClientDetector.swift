@@ -143,13 +143,14 @@ enum ClashClientDetector {
             in: [
                 root.appending(path: "config.yaml"),
                 root.appending(path: "clash-verge.yaml"),
-                root.appending(path: "verge.yaml")
+                root.appending(path: "verge.yaml"),
             ],
             defaultPort: ClashClientKind.clashVergeRev.defaultControllerPort,
             env: env
         )
 
-        let scriptFileName = env.readText(root.appending(path: "profiles.yaml"))
+        let scriptFileName =
+            env.readText(root.appending(path: "profiles.yaml"))
             .flatMap(parseVergeStyleScriptFile(from:)) ?? "Script.js"
         let targetFile = resolveChildFile(root.appending(path: "profiles"), fileName: scriptFileName)
 
@@ -170,7 +171,7 @@ enum ClashClientDetector {
     private static func detectClashParty(appSupport: URL, running: [RunningAppInfo], env: Environment) -> DetectedClashClient? {
         let candidates = [
             appSupport.appending(path: "mihomo-party"),
-            appSupport.appending(path: "clash-party")
+            appSupport.appending(path: "clash-party"),
         ]
         let isRunning = matchesRunning(running, patterns: ["mihomo-party", "clash-party", "mihomo party", "clash party"])
         let existingRoot = candidates.first(where: env.isDirectory)
@@ -180,7 +181,7 @@ enum ClashClientDetector {
             in: [
                 root.appending(path: "work/config.yaml"),
                 root.appending(path: "mihomo.yaml"),
-                root.appending(path: "config.yaml")
+                root.appending(path: "config.yaml"),
             ],
             defaultPort: ClashClientKind.clashParty.defaultControllerPort,
             env: env
@@ -189,7 +190,8 @@ enum ClashClientDetector {
         let overrideDir = root.appending(path: "override")
         var targetFile: URL?
         if let overrideYAML = env.readText(root.appending(path: "override.yaml")),
-           let fileName = parsePartyOverrideScriptFile(from: overrideYAML) {
+            let fileName = parsePartyOverrideScriptFile(from: overrideYAML)
+        {
             targetFile = resolveChildFile(overrideDir, fileName: fileName)
         }
         if targetFile == nil {
@@ -224,13 +226,14 @@ enum ClashClientDetector {
             in: [
                 root.appending(path: "clash-config.yaml"),
                 root.appending(path: "config.yaml"),
-                root.appending(path: "nyanpasu-config.yaml")
+                root.appending(path: "nyanpasu-config.yaml"),
             ],
             defaultPort: ClashClientKind.clashNyanpasu.defaultControllerPort,
             env: env
         )
 
-        let scriptFileName = env.readText(root.appending(path: "profiles.yaml"))
+        let scriptFileName =
+            env.readText(root.appending(path: "profiles.yaml"))
             .flatMap(parseVergeStyleScriptFile(from:)) ?? "Script.js"
         let targetFile = resolveChildFile(root.appending(path: "profiles"), fileName: scriptFileName)
 
@@ -251,18 +254,20 @@ enum ClashClientDetector {
     private static func detectClashXMeta(home: URL, running: [RunningAppInfo], env: Environment) -> DetectedClashClient? {
         let candidates = [
             home.appending(path: ".config/clash"),
-            home.appending(path: ".config/clash.meta")
+            home.appending(path: ".config/clash.meta"),
         ]
         let isRunning = matchesRunning(running, patterns: ["clashx"])
         let existingRoots = candidates.filter(env.isDirectory)
         guard !existingRoots.isEmpty || isRunning else { return nil }
 
         let selectedName = env.clashXSelectedConfig()?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let root = existingRoots.first(where: { findClashXYAML(in: $0, selectedName: selectedName, env: env) != nil })
+        let root =
+            existingRoots.first(where: { findClashXYAML(in: $0, selectedName: selectedName, env: env) != nil })
             ?? existingRoots.first
             ?? candidates[0]
 
-        let targetFile = findClashXYAML(in: root, selectedName: selectedName, env: env)
+        let targetFile =
+            findClashXYAML(in: root, selectedName: selectedName, env: env)
             ?? root.appending(path: "config.yaml")
 
         let controller = firstController(
@@ -290,7 +295,7 @@ enum ClashClientDetector {
             let directCandidates = [
                 root.appending(path: selectedName),
                 root.appending(path: selectedName + ".yaml"),
-                root.appending(path: selectedName + ".yml")
+                root.appending(path: selectedName + ".yml"),
             ]
             if let match = directCandidates.first(where: env.fileExists) {
                 return match
@@ -342,7 +347,10 @@ enum ClashClientDetector {
             guard let text = env.readText(url) else { continue }
             let parsed = parseControllerConfig(from: text)
             if host == nil, let h = parsed.host { host = h }
-            if port == nil, let p = parsed.port { port = p; detected = true }
+            if port == nil, let p = parsed.port {
+                port = p
+                detected = true
+            }
             if secret == nil, let s = parsed.secret, !s.isEmpty { secret = s }
         }
 
@@ -428,7 +436,10 @@ enum ClashClientDetector {
             let indent = rawLine.prefix(while: { $0 == " " || $0 == "\t" }).count
 
             if indent == 0 {
-                if let item = current { items.append(item); current = nil }
+                if let item = current {
+                    items.append(item)
+                    current = nil
+                }
                 inChain = false
                 inItems = false
                 if trimmed.hasPrefix("chain:") {
@@ -494,7 +505,10 @@ enum ClashClientDetector {
             if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
             let indent = rawLine.prefix(while: { $0 == " " || $0 == "\t" }).count
             if indent == 0 {
-                if let item = current { items.append(item); current = nil }
+                if let item = current {
+                    items.append(item)
+                    current = nil
+                }
                 inItems = trimmed.hasPrefix("items:")
                 continue
             }

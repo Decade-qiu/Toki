@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import TokiProxy
 
 final class ClashConnectionTrackerTests: XCTestCase {
@@ -93,7 +94,8 @@ final class ClashConnectionTrackerTests: XCTestCase {
         let wrongPort = makeConn(id: "r3", port: "80")
         let wrongChains = makeConn(id: "r4", chains: ["DIRECT"])
         let wrongProcess = makeConn(id: "r5", process: "curl", rulePayload: "curl")
-        let validUppercaseRule = makeConn(id: "ok1", host: "", destIP: "192.0.2.55", port: "8443", process: "Google Chrome", rule: "PROCESS-NAME", rulePayload: "Google Chrome")
+        let validUppercaseRule = makeConn(
+            id: "ok1", host: "", destIP: "192.0.2.55", port: "8443", process: "Google Chrome", rule: "PROCESS-NAME", rulePayload: "Google Chrome")
 
         let hits = tracker.ingest([wrongRule, wrongNetwork, wrongPort, wrongChains, wrongProcess, validUppercaseRule], config: config)
         XCTAssertEqual(hits.count, 1)
@@ -141,26 +143,26 @@ final class ClashConnectionTrackerTests: XCTestCase {
 
     func testFetchConnectionsDecodesResponseAndHandlesAuth() async throws {
         let json = """
-        {
-          "connections": [
             {
-              "id": "abc-123",
-              "metadata": {
-                "network": "tcp",
-                "host": "example.org",
-                "destinationIP": "93.184.216.34",
-                "destinationPort": "443",
-                "process": "Google Chrome Helper",
-                "inboundName": "mixed-in"
-              },
-              "rule": "ProcessName",
-              "rulePayload": "Google Chrome Helper",
-              "chains": ["🇺🇸 美国 01", "🇺🇸 美国自动选择"],
-              "start": "2026-12-24T15:10:01.000000+08:00"
+              "connections": [
+                {
+                  "id": "abc-123",
+                  "metadata": {
+                    "network": "tcp",
+                    "host": "example.org",
+                    "destinationIP": "93.184.216.34",
+                    "destinationPort": "443",
+                    "process": "Google Chrome Helper",
+                    "inboundName": "mixed-in"
+                  },
+                  "rule": "ProcessName",
+                  "rulePayload": "Google Chrome Helper",
+                  "chains": ["🇺🇸 美国 01", "🇺🇸 美国自动选择"],
+                  "start": "2026-12-24T15:10:01.000000+08:00"
+                }
+              ]
             }
-          ]
-        }
-        """
+            """
         let okTransport: ClashClient.Transport = { request in
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (Data(json.utf8), response)
@@ -188,7 +190,9 @@ final class ClashConnectionTrackerTests: XCTestCase {
         var running = false
         var event: (@MainActor (BridgeEvent) -> Void)?
         var exit: (@MainActor (Int32) -> Void)?
-        func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
+        func start(
+            profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void
+        ) throws {
             running = true
             event = onEvent
             self.exit = exit
@@ -233,7 +237,7 @@ final class ClashConnectionTrackerTests: XCTestCase {
         let recorder = PollRecorder(snapshots: [
             [makeConn(id: "baseline-old")],
             [makeConn(id: "baseline-old"), makeConn(id: "live-1", host: "secret.example.org")],
-            [makeConn(id: "baseline-old"), makeConn(id: "live-1", host: "secret.example.org")]
+            [makeConn(id: "baseline-old"), makeConn(id: "live-1", host: "secret.example.org")],
         ])
 
         let stub = StubSession()
@@ -325,7 +329,7 @@ final class ClashConnectionTrackerTests: XCTestCase {
 
         let recorder = PollRecorder(snapshots: [
             [makeConn(id: "c-1")],
-            [makeConn(id: "c-1"), makeConn(id: "c-2")]
+            [makeConn(id: "c-1"), makeConn(id: "c-2")],
         ])
 
         let stub = StubSession()
@@ -392,7 +396,7 @@ final class ClashConnectionTrackerTests: XCTestCase {
             ("t1", "2026-12-24T15:10:01.123456+08:00", 1_798_096_201.123),
             ("t2", "2026-12-24T15:10:02+08:00", 1_798_096_202),
             ("t3", "2026-12-24T07:10:03.500Z", 1_798_096_203.5),
-            ("t4", "2026-12-24T07:10:04Z", 1_798_096_204)
+            ("t4", "2026-12-24T07:10:04Z", 1_798_096_204),
         ]
         let conns = samples.map { makeConn(id: $0.0, start: $0.1) }
         let hits = tracker.ingest(conns, config: config, now: fallback)

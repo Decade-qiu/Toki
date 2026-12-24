@@ -65,14 +65,20 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func makePanel() -> NSPanel {
-        let window = OverviewPanel(contentRect: NSRect(origin: .zero, size: Self.size),
-                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let window = OverviewPanel(
+            contentRect: NSRect(origin: .zero, size: Self.size),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.onDismiss = { [weak self] in
             guard let self else { return }
-            if model.page == .proxy || model.page == .settings { model.back() }
-            else if model.page == .insights && model.activityNavigation.previous != nil { model.navigate(.activity) }
-            else if model.page == .activity && model.selectedDay != nil { model.selectedDay = nil }
-            else { hide() }
+            if model.page == .proxy || model.page == .settings {
+                model.back()
+            } else if model.page == .insights && model.activityNavigation.previous != nil {
+                model.navigate(.activity)
+            } else if model.page == .activity && model.selectedDay != nil {
+                model.selectedDay = nil
+            } else {
+                hide()
+            }
         }
         window.onStep = { [weak model] in model?.step(by: $0) }
         window.title = AppModel.name
@@ -113,7 +119,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         focusTask?.cancel()
         focusTask = Task { @MainActor [weak self, weak window] in
             guard !Task.isCancelled, let self, let window, self.panel === window,
-                  window.isVisible else { return }
+                window.isVisible
+            else { return }
             if !window.isKeyWindow { window.makeKey() }
         }
         if monitor == nil && !pinned {
@@ -145,7 +152,9 @@ final class PanelController: NSObject, NSWindowDelegate {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             if pinned || isVisible { show() }
-        } else if isVisible && !pinned { position() }
+        } else if isVisible && !pinned {
+            position()
+        }
     }
 
     func position() {
@@ -153,7 +162,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         if panel.isMovableByWindowBackground != pinned { panel.isMovableByWindowBackground = pinned }
         let level: NSWindow.Level = pinned ? .floating : .statusBar
         if panel.level != level { panel.level = level }
-        let behavior: NSWindow.CollectionBehavior = pinned ? [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let behavior: NSWindow.CollectionBehavior =
+            pinned
+            ? [.canJoinAllSpaces, .fullScreenAuxiliary]
             : [.moveToActiveSpace, .fullScreenAuxiliary, .transient]
         if panel.collectionBehavior != behavior { panel.collectionBehavior = behavior }
         let button = anchor?.window
@@ -225,7 +236,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard let previous = notification.object as? NSPanel, !isStatusItem(at: NSEvent.mouseLocation) else { return }
         Task { [weak self, weak previous] in
             guard let self, !pinned, isVisible, previous === panel,
-                  panel?.isKeyWindow == false, NSApp.keyWindow == nil else { return }
+                panel?.isKeyWindow == false, NSApp.keyWindow == nil
+            else { return }
             hide()
         }
     }

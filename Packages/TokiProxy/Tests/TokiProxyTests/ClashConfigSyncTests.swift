@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import TokiProxy
 
 final class ClashConfigSyncTests: XCTestCase {
@@ -35,14 +36,14 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testJSInsertsBeforeReturnInStandardMainWithNestedCallbacks() throws {
         let existing = """
-        function main(config, profileName) {
-          config.rules = (config.rules || []).filter((r) => {
-            return !r.includes("ADS");
-          });
-          config.proxies = (config.proxies || []).map(p => p);
-          return config;
-        }
-        """
+            function main(config, profileName) {
+              config.rules = (config.rules || []).filter((r) => {
+                return !r.includes("ADS");
+              });
+              config.proxies = (config.proxies || []).map(p => p);
+              return config;
+            }
+            """
         let ep1 = makeEndpoint(listener: "toki-11111111", proxy: #"US "Special" \ Node"#, port: 17891)
         let ep2 = makeEndpoint(listener: "toki-22222222", proxy: "🇸🇬 新加坡", port: 17892)
 
@@ -72,13 +73,13 @@ final class ClashConfigSyncTests: XCTestCase {
         let scriptURL = dir.appending(path: "Script.js")
 
         let complexScript = """
-        function main(config) {
-          if (!config.proxies) {
-            return config;
-          }
-          return config;
-        }
-        """
+            function main(config) {
+              if (!config.proxies) {
+                return config;
+              }
+              return config;
+            }
+            """
         try Data(complexScript.utf8).write(to: scriptURL)
 
         let ep = makeEndpoint(listener: "toki-a1b2c3d4", proxy: "🇺🇸 美国节点", port: 17891)
@@ -119,9 +120,9 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testYAMLAppendsListenersWhenMissingAndCleansEmptyKey() throws {
         let original = """
-        mixed-port: 7890
-        mode: rule
-        """
+            mixed-port: 7890
+            mode: rule
+            """
         let ep = makeEndpoint(listener: "toki-a1b2c3d4", proxy: "🇺🇸 美国节点", port: 17891)
         let updated = try ClashConfigSync.applyYAML(to: original, endpoints: [ep]).get()
 
@@ -139,14 +140,14 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testYAMLAppendsToExistingListenersAndPreservesUserEntries() throws {
         let original = """
-        mixed-port: 7890
-        listeners:
-          - name: user-socks
-            type: socks
-            port: 10808
-        rules:
-          - MATCH,DIRECT
-        """
+            mixed-port: 7890
+            listeners:
+              - name: user-socks
+                type: socks
+                port: 10808
+            rules:
+              - MATCH,DIRECT
+            """
         let ep1 = makeEndpoint(listener: "toki-11111111", proxy: "🇺🇸 美国节点", port: 17891)
         let updated = try ClashConfigSync.applyYAML(to: original, endpoints: [ep1]).get()
 
@@ -170,10 +171,10 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testYAMLReplacesInlineEmptyArray() throws {
         let original = """
-        mixed-port: 7890
-        listeners: []
-        mode: rule
-        """
+            mixed-port: 7890
+            listeners: []
+            mode: rule
+            """
         let ep = makeEndpoint(listener: "toki-a1b2c3d4", proxy: "🇯🇵 日本", port: 17891)
         let updated = try ClashConfigSync.applyYAML(to: original, endpoints: [ep]).get()
 
@@ -184,9 +185,9 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testYAMLComplexAnchorTriggersManualFallback() throws {
         let original = """
-        mixed-port: 7890
-        listeners: *shared_listeners
-        """
+            mixed-port: 7890
+            listeners: *shared_listeners
+            """
         let ep = makeEndpoint(listener: "toki-a1b2c3d4", proxy: "🇺🇸 美国节点", port: 17891)
         let result = ClashConfigSync.applyYAML(to: original, endpoints: [ep])
         guard case .failure(let issue) = result else {
@@ -296,11 +297,11 @@ final class ClashConfigSyncTests: XCTestCase {
 
     func testYAMLPrependsProcessNameRulesUpdatesAndRestores() throws {
         let original = """
-        mixed-port: 7890
-        rules:
-          - DOMAIN-SUFFIX,google.com,Proxy
-          - MATCH,DIRECT
-        """
+            mixed-port: 7890
+            rules:
+              - DOMAIN-SUFFIX,google.com,Proxy
+              - MATCH,DIRECT
+            """
         let us = makeEndpoint(listener: "toki-11111111", proxy: "🇺🇸 美国自动选择", port: 17891)
         let sg = makeEndpoint(listener: "toki-22222222", proxy: "🇸🇬 新加坡", port: 17892)
         var chrome = ProxyApplication(

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import TokiCore
 
 @Test func rhythmOrderCoverageAndPeak() throws {
@@ -48,7 +49,7 @@ import Testing
     #expect(totals.peakIndex == 147)
     #expect(totals.busiestDay == 6)
     #expect(totals.busiestHour == 3)
-    #expect(totals.weekendShare == 100.0/160)
+    #expect(totals.weekendShare == 100.0 / 160)
     let mean = try #require(CodingRhythm(hours, firstWeekday: 2, metric: .tokens, average: true, partial: false))
     #expect(mean.values[147] == 22.5)
     #expect(mean.peakIndex == 12)

@@ -20,8 +20,9 @@ struct Profile: Equatable {
         endpoints = config.used
         routes = try config.active.flatMap { app in
             try app.rules.filter(\.enabled).map { rule in
-                Route(bundle: app.id, processes: app.patterns, labels: app.processLabels, hosts: rule.hosts, ports: rule.ports,
-                      ranges: try rule.ranges(), endpoint: rule.endpointID ?? app.endpointID)
+                Route(
+                    bundle: app.id, processes: app.patterns, labels: app.processLabels, hosts: rule.hosts, ports: rule.ports,
+                    ranges: try rule.ranges(), endpoint: rule.endpointID ?? app.endpointID)
             }
         }
         guard !routes.isEmpty else { throw ProxyIssue.missing }
@@ -29,8 +30,10 @@ struct Profile: Equatable {
 
     func data(credentials: Credentials) throws -> Data {
         let nodes: [[String: Any]] = try endpoints.map { node in
-            var item: [String: Any] = ["id": node.id.uuidString, "name": node.name,
-                "type": node.kind.rawValue, "host": node.host, "port": node.port, "sendDomain": false]
+            var item: [String: Any] = [
+                "id": node.id.uuidString, "name": node.name,
+                "type": node.kind.rawValue, "host": node.host, "port": node.port, "sendDomain": false,
+            ]
             if let key = node.credentialID {
                 item["username"] = node.username
                 item["password"] = try credentials.read(key)
@@ -38,12 +41,15 @@ struct Profile: Equatable {
             return item
         }
         let rules: [[String: Any]] = routes.map {
-            ["processNames": $0.processes, "targetHosts": $0.hosts.replacingOccurrences(of: ",", with: ";"), "targetPorts": $0.ports,
-             "protocol": "TCP", "action": $0.endpoint.uuidString, "enabled": true, "includeLocalhost": false]
+            [
+                "processNames": $0.processes, "targetHosts": $0.hosts.replacingOccurrences(of: ",", with: ";"), "targetPorts": $0.ports,
+                "protocol": "TCP", "action": $0.endpoint.uuidString, "enabled": true, "includeLocalhost": false,
+            ]
         }
-        let data = try JSONSerialization.data(withJSONObject: [
-            "name": "Toki", "dnsEnabled": false, "proxyConfigs": nodes, "proxyRules": rules
-        ], options: [.sortedKeys])
+        let data = try JSONSerialization.data(
+            withJSONObject: [
+                "name": "Toki", "dnsEnabled": false, "proxyConfigs": nodes, "proxyRules": rules,
+            ], options: [.sortedKeys])
         guard data.count <= 4 * 1024 * 1024 else { throw ProxyIssue.invalid }
         return data
     }
@@ -63,7 +69,8 @@ struct Profile: Equatable {
             let label = String(line[via.upperBound...])
             guard label.hasPrefix("SOCKS5 ") || label.hasPrefix("HTTP ") else { return nil }
             guard let tcp = line.range(of: "] TCP "), let arrow = line.range(of: " -> ", options: .backwards),
-                  tcp.upperBound <= arrow.lowerBound, arrow.upperBound < via.lowerBound else { return .failure(.scope) }
+                tcp.upperBound <= arrow.lowerBound, arrow.upperBound < via.lowerBound
+            else { return .failure(.scope) }
             let process = String(line[tcp.upperBound..<arrow.lowerBound])
             let destination = line[arrow.upperBound..<via.lowerBound]
             guard let colon = destination.lastIndex(of: ":"), let port = UInt16(destination[destination.index(after: colon)...])
@@ -74,20 +81,22 @@ struct Profile: Equatable {
             let nodes = endpoints.filter { $0.logLabel == label }
             guard let kind = nodes.first?.kind else { return .failure(.scope) }
             let matches = routes.filter { route in
-                route.labels.contains(process) &&
-                route.ranges.contains { $0.contains(port) } &&
-                (route.hosts == "*" || route.hosts.components(separatedBy: ",").contains { value in
-                    value == host || (IPv6Address(host) != nil && IPv6Address(host) == IPv6Address(value))
-                }) && nodes.contains { $0.id == route.endpoint }
+                route.labels.contains(process) && route.ranges.contains { $0.contains(port) }
+                    && (route.hosts == "*"
+                        || route.hosts.components(separatedBy: ",").contains { value in
+                            value == host || (IPv6Address(host) != nil && IPv6Address(host) == IPv6Address(value))
+                        })
+                    && nodes.contains { $0.id == route.endpoint }
             }
             guard !matches.isEmpty else { return .failure(.scope) }
             let endpointIDs = Set(matches.map(\.endpoint))
             // Wildcard rules can match arbitrary CLI text. Only display a host or IP.
             let safeHost = Endpoint.validHost(displayHost) ? displayHost : nil
-            return .forwarded(ForwardedConnection(
-                appID: matches.count == 1 ? matches[0].bundle : nil, process: process,
-                host: safeHost, port: port, proxyKind: kind,
-                endpointID: endpointIDs.count == 1 ? endpointIDs.first : nil))
+            return .forwarded(
+                ForwardedConnection(
+                    appID: matches.count == 1 ? matches[0].bundle : nil, process: process,
+                    host: safeHost, port: port, proxyKind: kind,
+                    endpointID: endpointIDs.count == 1 ? endpointIDs.first : nil))
         }
         if line == "Extension: active" { return .extensionActive }
         if line.hasPrefix("Extension: waiting for your approval") { return .approval }
@@ -117,7 +126,10 @@ struct ForwardedConnection: Equatable {
 }
 
 enum BridgeEvent: Equatable {
-    case extensionActive, dnsOff, rules, ready, forwarded(ForwardedConnection), stopped, approval, failure(ProxyIssue)
+    case extensionActive, dnsOff, rules, ready
+    case forwarded(ForwardedConnection)
+    case stopped, approval
+    case failure(ProxyIssue)
 }
 
 struct Activation {

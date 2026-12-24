@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+
 @testable import TokiProxy
 
 private extension Notice {
@@ -22,13 +23,16 @@ final class SessionTests: XCTestCase {
         var probe = ProbeResult.success(3)
         var pendingResults = [ProbeResult]()
         var runtime: ProxyRuntime {
-            ProxyRuntime(check: { EngineCheck(checked: true, cli: URL(fileURLWithPath: "/fixture")) },
-                         resolve: { $0 }, running: { self.open }, probe: { _, _, _ in self.pendingResults.isEmpty ? self.probe : self.pendingResults.removeFirst() },
-                         makeSession: { self })
+            ProxyRuntime(
+                check: { EngineCheck(checked: true, cli: URL(fileURLWithPath: "/fixture")) },
+                resolve: { $0 }, running: { self.open }, probe: { _, _, _ in self.pendingResults.isEmpty ? self.probe : self.pendingResults.removeFirst() },
+                makeSession: { self })
         }
 
-        func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void,
-                   exit: @escaping @MainActor (Int32) -> Void) throws {
+        func start(
+            profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void,
+            exit: @escaping @MainActor (Int32) -> Void
+        ) throws {
             XCTAssertFalse(running)
             running = true
             launches += 1
@@ -42,8 +46,11 @@ final class SessionTests: XCTestCase {
             }
         }
         @MainActor func forward(_ app: String?) {
-            event?(.forwarded(ForwardedConnection(appID: app, process: "Fixture Helper", host: "private.example.org",
-                                                  port: 443, proxyKind: .socks5, endpointID: endpointID)))
+            event?(
+                .forwarded(
+                    ForwardedConnection(
+                        appID: app, process: "Fixture Helper", host: "private.example.org",
+                        port: 443, proxyKind: .socks5, endpointID: endpointID)))
         }
         func stop() { stops += 1 }
         func awaitExit() { waits += 1 }
@@ -62,8 +69,9 @@ final class SessionTests: XCTestCase {
         let node = Endpoint(name: "Test", host: "localhost", port: 3128)
         config.put(node, preferred: true)
         config.applications = ["one", "two"].map { name in
-            ProxyApplication(bundleID: "test." + name, name: name, executable: name,
-                             path: "/" + name + ".app", endpointID: node.id, follow: true)
+            ProxyApplication(
+                bundleID: "test." + name, name: name, executable: name,
+                path: "/" + name + ".app", endpointID: node.id, follow: true)
         }
         try store.save(config)
         let model = Model(store: store, runtime: runtime ?? fixture.runtime)
@@ -246,8 +254,9 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(model.session.counts, ["test.one": 2, "test.two": 1])
         XCTAssertEqual(model.events.filter { $0.matches(kind: .connection, app: "test.one") }.count, 2)
         XCTAssertNotNil(model.session.lastByApp["test.two"])
-        XCTAssertEqual(model.session.summary(config: model.config, checks: model.checks),
-                       "Proxy ready · endpoints [SOCKS5 3 ms] · total 3 · by app [2,1]")
+        XCTAssertEqual(
+            model.session.summary(config: model.config, checks: model.checks),
+            "Proxy ready · endpoints [SOCKS5 3 ms] · total 3 · by app [2,1]")
         var config = model.config
         config.applications[0].rules[0].ports = "8443"
         try model.save(config)
@@ -305,10 +314,14 @@ final class SessionTests: XCTestCase {
             var endpointID: UUID?
             var batchHandler: (@MainActor ([BridgeEvent]) -> Void)?
             var exitHandler: (@MainActor (Int32) -> Void)?
-            func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
+            func start(
+                profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void
+            ) throws {
                 try start(profile: profile, data: data, cli: cli, onBatch: { $0.forEach(onEvent) }, exit: exit)
             }
-            func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
+            func start(
+                profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void, exit: @escaping @MainActor (Int32) -> Void
+            ) throws {
                 running = true
                 endpointID = profile.endpoints.first?.id
                 batchHandler = onBatch
@@ -343,14 +356,15 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(model.phase, .running)
 
         let burst = (1...95).map { i -> BridgeEvent in
-            .forwarded(ForwardedConnection(
-                appID: i % 2 == 0 ? "test.two" : "test.one",
-                process: "Helper",
-                host: "h\(i).example.org",
-                port: 443,
-                proxyKind: .socks5,
-                endpointID: fixture.endpointID
-            ))
+            .forwarded(
+                ForwardedConnection(
+                    appID: i % 2 == 0 ? "test.two" : "test.one",
+                    process: "Helper",
+                    host: "h\(i).example.org",
+                    port: 443,
+                    proxyKind: .socks5,
+                    endpointID: fixture.endpointID
+                ))
         }
         fixture.batchHandler?(burst)
 

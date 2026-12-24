@@ -48,11 +48,11 @@ enum ClashClient {
     static let fallbackControllerPorts = [9097, 9090]
 
     static let builtInProxyNames: Set<String> = [
-        "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "GLOBAL"
+        "DIRECT", "REJECT", "REJECT-DROP", "COMPATIBLE", "PASS", "GLOBAL",
     ]
 
     static let groupTypes: Set<String> = [
-        "selector", "urltest", "fallback", "loadbalance"
+        "selector", "urltest", "fallback", "loadbalance",
     ]
 
     static let loopbackOnlyIssue = ProxyIssue(
@@ -149,7 +149,7 @@ enum ClashClient {
         var components = URLComponents()
         components.queryItems = [
             URLQueryItem(name: "url", value: testURL),
-            URLQueryItem(name: "timeout", value: String(max(500, timeoutMs)))
+            URLQueryItem(name: "timeout", value: String(max(500, timeoutMs))),
         ]
         let query = components.percentEncodedQuery.map { "?\($0)" } ?? ""
         let request = try makeRequest(
@@ -168,7 +168,8 @@ enum ClashClient {
             throw ProxyIssue("Delay test timed out or failed.", "节点测速超时或不可用。", context: proxyName)
         }
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let delay = object["delay"] as? Int, delay > 0 else {
+            let delay = object["delay"] as? Int, delay > 0
+        else {
             throw ProxyIssue("Delay test timed out or failed.", "节点测速超时或不可用。", context: proxyName)
         }
         return delay
@@ -200,14 +201,16 @@ enum ClashClient {
         configPath: String? = nil,
         transport: Transport? = nil
     ) async -> Bool {
-        guard var request = try? makeRequest(
-            host: host,
-            port: port,
-            path: "/configs?force=true",
-            method: "PUT",
-            secret: secret,
-            timeout: 4
-        ) else { return false }
+        guard
+            var request = try? makeRequest(
+                host: host,
+                port: port,
+                path: "/configs?force=true",
+                method: "PUT",
+                secret: secret,
+                timeout: 4
+            )
+        else { return false }
         let payload: [String: String] = ["path": configPath ?? ""]
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
@@ -264,7 +267,8 @@ enum ClashClient {
 
     static func parseProxiesResponse(_ data: Data) throws -> [ClashProxyItem] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let proxies = root["proxies"] as? [String: [String: Any]] else {
+            let proxies = root["proxies"] as? [String: [String: Any]]
+        else {
             throw invalidResponseIssue
         }
 
@@ -287,14 +291,15 @@ enum ClashClient {
                     }
                 }
             }
-            items.append(ClashProxyItem(
-                name: name,
-                type: type,
-                isGroup: isGroup,
-                now: now,
-                delay: latestDelay,
-                alive: alive
-            ))
+            items.append(
+                ClashProxyItem(
+                    name: name,
+                    type: type,
+                    isGroup: isGroup,
+                    now: now,
+                    delay: latestDelay,
+                    alive: alive
+                ))
         }
 
         return items.sorted { lhs, rhs in

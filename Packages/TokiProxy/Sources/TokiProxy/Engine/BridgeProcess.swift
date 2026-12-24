@@ -1,18 +1,23 @@
 import Foundation
+
 // Drain both channels in order. Only typed events ever reach the UI.
 protocol BridgeSession: AnyObject {
     var running: Bool { get }
-    func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void,
-               exit: @escaping @MainActor (Int32) -> Void) throws
-    func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void,
-               exit: @escaping @MainActor (Int32) -> Void) throws
+    func start(
+        profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void,
+        exit: @escaping @MainActor (Int32) -> Void) throws
+    func start(
+        profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void,
+        exit: @escaping @MainActor (Int32) -> Void) throws
     func stop()
     func awaitExit()
 }
 
 extension BridgeSession {
-    func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void,
-               exit: @escaping @MainActor (Int32) -> Void) throws {
+    func start(
+        profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void,
+        exit: @escaping @MainActor (Int32) -> Void
+    ) throws {
         try start(profile: profile, data: data, cli: cli, onEvent: { onBatch([$0]) }, exit: exit)
     }
 }
@@ -97,16 +102,21 @@ final class BridgeProcess: BridgeSession, @unchecked Sendable {
     var running: Bool { process.isRunning }
 
     func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
-        try start(profile: profile, data: data, cli: cli, onBatch: { batch in
-            for event in batch { onEvent(event) }
-        }, exit: exit)
+        try start(
+            profile: profile, data: data, cli: cli,
+            onBatch: { batch in
+                for event in batch { onEvent(event) }
+            }, exit: exit)
     }
 
-    func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
+    func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws
+    {
         process.executableURL = cli
         process.arguments = ["--cli", "--profile", "-", "--verbose", "2"]
         // No Toki service environment or diagnostic arguments are passed to the CLI.
-        process.environment = ProcessInfo.processInfo.environment.filter { ["PATH", "HOME", "TMPDIR", "LANG", "USER", "LOGNAME", "__CF_USER_TEXT_ENCODING"].contains($0.key) }
+        process.environment = ProcessInfo.processInfo.environment.filter {
+            ["PATH", "HOME", "TMPDIR", "LANG", "USER", "LOGNAME", "__CF_USER_TEXT_ENCODING"].contains($0.key)
+        }
         process.standardOutput = output
         process.standardError = output
         process.standardInput = input

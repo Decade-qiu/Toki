@@ -94,8 +94,9 @@ struct DashboardView: View {
             } else if model.loading {
                 ProgressView().controlSize(.small).padding(.top, 110)
             } else {
-                notice(icon: "doc.badge.clock", title: model.message,
-                       detail: model.t("Check the data folder and try again.", "请检查数据目录后重试。"))
+                notice(
+                    icon: "doc.badge.clock", title: model.message,
+                    detail: model.t("Check the data folder and try again.", "请检查数据目录后重试。"))
                 HStack {
                     Button(model.t("Retry", "重试")) { model.refresh() }
                     Button(model.t("View sample", "查看示例")) { model.reload(useSample: true) }
@@ -136,7 +137,10 @@ private struct Header: View {
     @ObservedObject var model: AppModel
     private static let logo: NSImage = {
         if let url = Bundle.main.url(forResource: "toki", withExtension: "png"),
-           let image = NSImage(contentsOf: url) { return image }
+            let image = NSImage(contentsOf: url)
+        {
+            return image
+        }
         return NSApp.applicationIconImage
     }()
     @Environment(\.tokiAccent) private var accent
@@ -222,7 +226,9 @@ private struct Header: View {
                     .help(model.refreshLabel + " (⌘R)")
                     .accessibilityLabel(model.refreshLabel)
                 }
-                Button { model.setPinned(!model.pinned) } label: {
+                Button {
+                    model.setPinned(!model.pinned)
+                } label: {
                     Image(systemName: model.pinned ? "pin.fill" : "pin")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(model.pinned ? accent : Color.muted)
@@ -233,7 +239,9 @@ private struct Header: View {
                 .accessibilityLabel(pinAction)
                 .accessibilityIdentifier("pin-window")
                 .accessibilityAddTraits(model.pinned ? .isSelected : [])
-                Button { model.navigate(.settings) } label: {
+                Button {
+                    model.navigate(.settings)
+                } label: {
                     Image(systemName: "gearshape").font(.system(size: 14, weight: .medium))
                 }
                 .keyboardShortcut(",")
@@ -247,7 +255,7 @@ private struct Header: View {
     }
 
     private var displayPeriod: String {
-        if exporting, case let .custom(first, last) = model.range {
+        if exporting, case .custom(let first, let last) = model.range {
             return first == last ? first.key : first.key + " – " + last.key
         }
         return model.periodName

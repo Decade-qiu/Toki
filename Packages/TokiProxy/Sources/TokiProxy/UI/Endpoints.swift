@@ -18,7 +18,9 @@ extension Panel {
                 }
             }
             action(t("Add endpoint", "添加节点"), "plus", perform: add).disabled(locked)
-            Button { detail = .system } label: {
+            Button {
+                detail = .system
+            } label: {
                 HStack {
                     Image(systemName: "square.and.arrow.down")
                     Text(t("Import macOS proxy", "从 macOS 系统代理导入"))
@@ -26,7 +28,9 @@ extension Panel {
                     chevron
                 }.contentShape(Rectangle()).padding(.horizontal, 4)
             }.buttonStyle(.plain).disabled(locked)
-            Button { detail = .clash } label: {
+            Button {
+                detail = .clash
+            } label: {
                 HStack {
                     Image(systemName: "arrow.triangle.branch")
                     Text(t("Import from Clash", "从 Clash 导入节点"))
@@ -39,7 +43,9 @@ extension Panel {
 
     func endpointRow(_ node: Endpoint) -> some View {
         HStack(spacing: 8) {
-            Button { detail = .endpoint(node) } label: {
+            Button {
+                detail = .endpoint(node)
+            } label: {
                 HStack(spacing: 10) {
                     icon("server.rack")
                     VStack(alignment: .leading, spacing: 4) {
@@ -67,7 +73,9 @@ extension Panel {
             if m.probing.contains(node.id) {
                 ProgressView().controlSize(.small)
             } else {
-                Button { m.probe([node], user: true) } label: {
+                Button {
+                    m.probe([node], user: true)
+                } label: {
                     let result = m.checks[node.id]
                     let tint = result?.ok == false ? Color.orange : p.accent
                     HStack(spacing: 4) {
@@ -82,7 +90,11 @@ extension Panel {
                         .frame(maxWidth: 88, alignment: .trailing)
                 }.buttonStyle(.plain).disabled(locked).help(t("Test", "测试"))
             }
-            Button { detail = .endpoint(node) } label: { chevron }.buttonStyle(.plain)
+            Button {
+                detail = .endpoint(node)
+            } label: {
+                chevron
+            }.buttonStyle(.plain)
         }
         .padding(.vertical, 13)
         .contextMenu {
@@ -102,11 +114,15 @@ extension Panel {
     var systemProxies: some View {
         let nodes = SystemProxy.endpoints()
         return VStack(alignment: .leading, spacing: 14) {
-            hint(t("Import a fixed server as a copy. PAC scripts and system settings are left untouched.",
-                   "只导入固定服务器的副本，不执行 PAC 脚本，也不会更改系统网络设置。"))
+            hint(
+                t(
+                    "Import a fixed server as a copy. PAC scripts and system settings are left untouched.",
+                    "只导入固定服务器的副本，不执行 PAC 脚本，也不会更改系统网络设置。"))
             if nodes.isEmpty { Text(t("No fixed system proxy found.", "没有检测到固定的系统代理。")) }
             ForEach(nodes) { node in
-                Button { detail = .endpoint(node) } label: {
+                Button {
+                    detail = .endpoint(node)
+                } label: {
                     card { row(node.name, node.address) }
                 }.buttonStyle(.plain)
             }
@@ -170,8 +186,10 @@ struct EndpointEditor: View {
                     .disabled(m.config.defaultEndpointID == nil || m.config.defaultEndpointID == draft.id)
             }
             if auth {
-                panel.hint(t("Credentials are kept in Keychain. Use only trusted networks and servers. Proxy authentication is unencrypted.",
-                             "密码保存在钥匙串中。代理认证未加密，请仅使用可信网络和节点。"))
+                panel.hint(
+                    t(
+                        "Credentials are kept in Keychain. Use only trusted networks and servers. Proxy authentication is unencrypted.",
+                        "密码保存在钥匙串中。代理认证未加密，请仅使用可信网络和节点。"))
             }
             if let binding = draft.clashBinding {
                 panel.hint(t("Managed by Clash sync", "由 Clash 自动同步管理") + " · \(binding.proxyName) (\(binding.listenerName))")
@@ -181,8 +199,11 @@ struct EndpointEditor: View {
             HStack {
                 Button(t("Test connection", "测试连接")) { test() }.disabled(testing || panel.locked)
                 Spacer()
-                if testing { ProgressView().controlSize(.small) }
-                else if let result { Text(m.text(result.message)).foregroundStyle(result.ok ? panel.p.accent : .orange) }
+                if testing {
+                    ProgressView().controlSize(.small)
+                } else if let result {
+                    Text(m.text(result.message)).foregroundStyle(result.ok ? panel.p.accent : .orange)
+                }
             }
             panel.editorFooter(error, remove: existing ? { removing = true } : nil, save: save)
         }

@@ -2,7 +2,8 @@ import Foundation
 import TokiCore
 
 public enum SourceError: Error {
-    case missing, invalid, unsupported(Int)
+    case missing, invalid
+    case unsupported(Int)
 }
 
 public protocol DashboardSource: Sendable {
@@ -59,14 +60,16 @@ public struct SnapshotFileSource: DashboardSource {
     /// 9-digit nanosecond timestamps emitted by Go on macOS 15 and earlier.
     private static func parseISO8601Date(_ value: String) -> Date? {
         if let tIndex = value.firstIndex(of: "T") ?? value.firstIndex(of: "t"),
-           let dotIndex = value[tIndex...].firstIndex(of: ".") {
+            let dotIndex = value[tIndex...].firstIndex(of: ".")
+        {
             let fracStart = value.index(after: dotIndex)
             var fracEnd = fracStart
             while fracEnd < value.endIndex, value[fracEnd].isASCII, value[fracEnd].isNumber {
                 fracEnd = value.index(after: fracEnd)
             }
             if fracEnd > fracStart,
-               let fraction = Double("0." + value[fracStart..<fracEnd]) {
+                let fraction = Double("0." + value[fracStart..<fracEnd])
+            {
                 let withoutFraction = String(value[..<dotIndex]) + String(value[fracEnd...])
                 if let base = try? Date(withoutFraction, strategy: .iso8601) {
                     return base.addingTimeInterval(fraction)

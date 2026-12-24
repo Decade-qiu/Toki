@@ -1,4 +1,5 @@
 import Foundation
+
 // One counter and timestamps per rule activation. Never retain destinations.
 struct ForwardSession {
     let started: Date?

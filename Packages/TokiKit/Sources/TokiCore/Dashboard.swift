@@ -87,7 +87,8 @@ public struct Totals: Decodable, Sendable {
     public var cacheHitRate: Double { promptTokens > 0 ? Double(max(0, cached)) / Double(promptTokens) : 0 }
     public var cost: String { String(format: "$%.2f", Double(costCents) / 100) }
     public var headline: String {
-        total >= 999_995_000 ? String(format: "%.2fB", Double(total) / 1e9)
+        total >= 999_995_000
+            ? String(format: "%.2fB", Double(total) / 1e9)
             : String(format: "%.2fM", Double(total) / 1e6)
     }
 }
@@ -115,10 +116,12 @@ public struct Breakdown: Decodable, Sendable {
     public let name: String
     public let tokens: Int64
 
-    public init(costCents: Int64? = nil, sessions: Int64? = nil, messages: Int64? = nil,
-                userMessages: Int64? = nil, input: Int64? = nil, output: Int64? = nil, cached: Int64? = nil,
-                cacheCreation: Int64? = nil, reasoning: Int64? = nil,
-                name: String, tokens: Int64) {
+    public init(
+        costCents: Int64? = nil, sessions: Int64? = nil, messages: Int64? = nil,
+        userMessages: Int64? = nil, input: Int64? = nil, output: Int64? = nil, cached: Int64? = nil,
+        cacheCreation: Int64? = nil, reasoning: Int64? = nil,
+        name: String, tokens: Int64
+    ) {
         self.costCents = costCents
         self.sessions = sessions
         self.messages = messages
@@ -164,7 +167,7 @@ public struct Provider: Decodable, Sendable {
         "openrouter": "OpenRouter",
         "zai": "Z.ai",
         "trae": "Trae",
-        "workbuddy": "WorkBuddy"
+        "workbuddy": "WorkBuddy",
     ]
 
     public static func resolvedDisplayName(for id: String, in providers: [Provider] = []) -> String {
@@ -179,8 +182,7 @@ public struct Provider: Decodable, Sendable {
         let valid = Set(knownDisplayNames.keys).union(snapshotIDs)
         let candidates = (preferredOrder ?? []) + snapshotIDs
         var seen = Set<String>()
-        return candidates.filter { valid.contains($0) && seen.insert($0).inserted } +
-            valid.sorted().filter { !seen.contains($0) }
+        return candidates.filter { valid.contains($0) && seen.insert($0).inserted } + valid.sorted().filter { !seen.contains($0) }
     }
 
     // Keep each model's weekly and 5h windows together, in first-seen model order.
@@ -379,16 +381,14 @@ public struct Dashboard: Sendable {
     }
 
     private func planTitle(_ selection: Preferences.Selection) -> String? {
-        let available = selection.provider == "auto" ? providers :
-            (snapshot.quotas ?? []).filter { $0.id == selection.provider }
+        let available = selection.provider == "auto" ? providers : (snapshot.quotas ?? []).filter { $0.id == selection.provider }
         var best: (Provider, Meter)?
         for plan in available where plan.status == "available" {
             for meter in plan.meters {
                 let key = selection.quota
-                let match = key == "auto" || key == meter.canonicalKey ||
-                    (key == "seven_day" && meter.weekly) || (key == "five_hour" && meter.key.hasSuffix("-5h")) ||
-                    (["gemini_pro", "gemini_flash"].contains(key) && meter.group == "gemini") ||
-                    (key == "combined" && meter.group == "3p")
+                let match =
+                    key == "auto" || key == meter.canonicalKey || (key == "seven_day" && meter.weekly) || (key == "five_hour" && meter.key.hasSuffix("-5h"))
+                    || (["gemini_pro", "gemini_flash"].contains(key) && meter.group == "gemini") || (key == "combined" && meter.group == "3p")
                 if match && meter.usedPercent > (best?.1.usedPercent ?? -1) { best = (plan, meter) }
             }
         }

@@ -4,7 +4,8 @@ import TokiCore
 import TokiData
 
 @Test func providerCatalogPrefersSnapshotNamesAndIncludesUnknownProviders() throws {
-    let payload = Data("""
+    let payload = Data(
+        """
         [
           {"provider":"claude-code","display_name":"Claude Custom","status":"ok"},
           {"provider":"new-provider","display_name":"Future Agent","status":"ok"}

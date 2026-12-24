@@ -198,7 +198,7 @@ private struct Quotas: View {
                             }
                             Spacer(minLength: 0)
                         }.padding(9).background(Color.line.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
-                        .opacity(plan.stale == true || item.stale == true ? 0.65 : 1)
+                            .opacity(plan.stale == true || item.stale == true ? 0.65 : 1)
                     }
                 }.padding(.top, 5)
             } else {
@@ -223,7 +223,9 @@ private struct Quotas: View {
                 if let time = meter.resetsAt {
                     Image(systemName: "clock").font(.system(size: 8))
                     Text(reset(time)).minimumScaleFactor(0.8)
-                } else { Text("—") }
+                } else {
+                    Text("—")
+                }
             }
             .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(Color.muted).frame(width: 66, alignment: .trailing)
@@ -250,7 +252,9 @@ private struct ClassicSummary: View {
             HStack {
                 ForEach(Period.allCases, id: \.self) { period in
                     let text = [Period.day: model.t("Today", "今日"), .week: "7D", .month: "30D", .all: model.t("All", "全部")]
-                    Button { model.selectRange(.preset(period)) } label: {
+                    Button {
+                        model.selectRange(.preset(period))
+                    } label: {
                         Text(text[period] ?? "").frame(maxWidth: .infinity).padding(.vertical, 5)
                             .background(model.range == .preset(period) ? accent.opacity(0.16) : .clear, in: Capsule())
                             .foregroundStyle(model.range == .preset(period) ? accent : Color.muted)
@@ -286,7 +290,9 @@ private struct OverviewProxy: View {
     var body: some View {
         let activeApps = model.proxy.activeApplications(sample: !model.live)
         let tint = model.proxyStatus == .warning ? Color.fresh : accent
-        Button { model.navigate(.proxy) } label: {
+        Button {
+            model.navigate(.proxy)
+        } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: model.proxyStatus == .warning ? "exclamationmark.triangle.fill" : "network")

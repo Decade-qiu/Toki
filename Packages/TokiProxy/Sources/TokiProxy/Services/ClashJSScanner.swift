@@ -119,12 +119,12 @@ extension ClashConfigSync {
         guard let normalized, !normalized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             let block = renderJSBlock(endpoints: clashEndpoints, rules: rules, indent: "  ", configVar: "config")
             let template = """
-            function main(config, profileName) {
-            \(block)
-              return config;
-            }
+                function main(config, profileName) {
+                \(block)
+                  return config;
+                }
 
-            """
+                """
             return .success(template)
         }
 
@@ -336,16 +336,18 @@ extension ClashConfigSync {
         }
 
         guard let closeIdx = closeBraceIndex,
-              mainReturns.count == 1,
-              let onlyReturn = mainReturns.first,
-              onlyReturn.depth == 1 else {
+            mainReturns.count == 1,
+            let onlyReturn = mainReturns.first,
+            onlyReturn.depth == 1
+        else {
             return nil
         }
 
         // Verify the return statement is simply `return <paramName>;` (optional `;`) right before main's closing `}`
         let rIdx = onlyReturn.tokenIndex
         guard rIdx + 1 < closeIdx,
-              tokens[rIdx + 1].kind == .identifier(mainHeader.paramName) else {
+            tokens[rIdx + 1].kind == .identifier(mainHeader.paramName)
+        else {
             return nil
         }
         let afterExprIdx = rIdx + 2
@@ -384,31 +386,36 @@ extension ClashConfigSync {
         while i < tokens.count {
             // Pattern 1: `function main(config, ...)`
             if tokens[i].kind == .identifier("function"),
-               i + 2 < tokens.count,
-               tokens[i + 1].kind == .identifier("main"),
-               tokens[i + 2].kind == .symbol("("),
-               let parsed = parseParamAndBodyBrace(parenOpen: i + 2, expectArrow: false, in: tokens) {
+                i + 2 < tokens.count,
+                tokens[i + 1].kind == .identifier("main"),
+                tokens[i + 2].kind == .symbol("("),
+                let parsed = parseParamAndBodyBrace(parenOpen: i + 2, expectArrow: false, in: tokens)
+            {
                 return parsed
             }
             // Pattern 2: `(const|let|var) main = (config, ...) => {` or `= function(config) {`
-            if (tokens[i].kind == .identifier("const") || tokens[i].kind == .identifier("let") || tokens[i].kind == .identifier("var")),
-               i + 3 < tokens.count,
-               tokens[i + 1].kind == .identifier("main"),
-               tokens[i + 2].kind == .other {
+            if tokens[i].kind == .identifier("const") || tokens[i].kind == .identifier("let") || tokens[i].kind == .identifier("var"),
+                i + 3 < tokens.count,
+                tokens[i + 1].kind == .identifier("main"),
+                tokens[i + 2].kind == .other
+            {
                 if tokens[i + 3].kind == .symbol("("),
-                   let parsed = parseParamAndBodyBrace(parenOpen: i + 3, expectArrow: true, in: tokens) {
+                    let parsed = parseParamAndBodyBrace(parenOpen: i + 3, expectArrow: true, in: tokens)
+                {
                     return parsed
                 }
                 if tokens[i + 3].kind == .identifier("function"),
-                   i + 4 < tokens.count,
-                   tokens[i + 4].kind == .symbol("("),
-                   let parsed = parseParamAndBodyBrace(parenOpen: i + 4, expectArrow: false, in: tokens) {
+                    i + 4 < tokens.count,
+                    tokens[i + 4].kind == .symbol("("),
+                    let parsed = parseParamAndBodyBrace(parenOpen: i + 4, expectArrow: false, in: tokens)
+                {
                     return parsed
                 }
                 if case .identifier(let param) = tokens[i + 3].kind,
-                   i + 5 < tokens.count,
-                   tokens[i + 4].kind == .arrow,
-                   tokens[i + 5].kind == .symbol("{") {
+                    i + 5 < tokens.count,
+                    tokens[i + 4].kind == .arrow,
+                    tokens[i + 5].kind == .symbol("{")
+                {
                     return MainFunctionHeader(paramName: param, openBraceIndex: i + 5)
                 }
             }
@@ -423,31 +430,38 @@ extension ClashConfigSync {
         in tokens: [JSToken]
     ) -> MainFunctionHeader? {
         guard parenOpen + 1 < tokens.count,
-              case .identifier(let paramName) = tokens[parenOpen + 1].kind else {
+            case .identifier(let paramName) = tokens[parenOpen + 1].kind
+        else {
             return nil
         }
         var depth = 0
         var closeParen: Int?
         var idx = parenOpen
         while idx < tokens.count {
-            if tokens[idx].kind == .symbol("(") { depth += 1 }
-            else if tokens[idx].kind == .symbol(")") {
+            if tokens[idx].kind == .symbol("(") {
+                depth += 1
+            } else if tokens[idx].kind == .symbol(")") {
                 depth -= 1
-                if depth == 0 { closeParen = idx; break }
+                if depth == 0 {
+                    closeParen = idx
+                    break
+                }
             }
             idx += 1
         }
         guard let closeParen else { return nil }
         if expectArrow {
             guard closeParen + 2 < tokens.count,
-                  tokens[closeParen + 1].kind == .arrow,
-                  tokens[closeParen + 2].kind == .symbol("{") else {
+                tokens[closeParen + 1].kind == .arrow,
+                tokens[closeParen + 2].kind == .symbol("{")
+            else {
                 return nil
             }
             return MainFunctionHeader(paramName: paramName, openBraceIndex: closeParen + 2)
         } else {
             guard closeParen + 1 < tokens.count,
-                  tokens[closeParen + 1].kind == .symbol("{") else {
+                tokens[closeParen + 1].kind == .symbol("{")
+            else {
                 return nil
             }
             return MainFunctionHeader(paramName: paramName, openBraceIndex: closeParen + 1)
@@ -458,8 +472,9 @@ extension ClashConfigSync {
         var depth = 0
         var idx = closeParenIdx
         while idx >= 0 {
-            if tokens[idx].kind == .symbol(")") { depth += 1 }
-            else if tokens[idx].kind == .symbol("(") {
+            if tokens[idx].kind == .symbol(")") {
+                depth += 1
+            } else if tokens[idx].kind == .symbol("(") {
                 depth -= 1
                 if depth == 0 {
                     guard idx > 0 else { return false }

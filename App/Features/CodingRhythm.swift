@@ -80,14 +80,18 @@ struct RhythmSection: View {
                 HStack(spacing: 6) {
                     Text(verbatim: names).lineLimit(exporting ? nil : 1).truncationMode(.middle).help(names)
                     if !exporting {
-                        Button { model.rhythmFilter = RhythmFilter() } label: {
+                        Button {
+                            model.rhythmFilter = RhythmFilter()
+                        } label: {
                             Image(systemName: "xmark.circle.fill")
                         }.buttonStyle(.plain).accessibilityLabel(model.t("Clear filters", "清除筛选"))
                     }
                 }.foregroundStyle(accent).font(.system(size: 10.5, weight: .semibold))
             }
-            if let cached = model.charts.rhythm(hours: hours, firstWeekday: first, metric: model.rhythmMetric,
-                                                average: model.rhythmAverage, partial: partial) {
+            if let cached = model.charts.rhythm(
+                hours: hours, firstWeekday: first, metric: model.rhythmMetric,
+                average: model.rhythmAverage, partial: partial)
+            {
                 RhythmGrid(model: model, cacheID: cached.id, data: cached.data, days: weekdays(first: first), title: title)
             } else if model.rhythmFailed {
                 HStack {
@@ -134,8 +138,8 @@ private struct RhythmGrid: View {
             if model.rhythmMetric == .cost {
                 return amount > 0 && amount < 1 ? "<$0.01" : String(format: "$%.2f", amount / 100)
             }
-            let number = model.rhythmAverage ? (amount > 0 && amount < 0.01 ? "<0.01" :
-                amount.formatted(.number.precision(.fractionLength(0...2)))) : total.formatted()
+            let number =
+                model.rhythmAverage ? (amount > 0 && amount < 0.01 ? "<0.01" : amount.formatted(.number.precision(.fractionLength(0...2)))) : total.formatted()
             return number + " Tokens"
         }
     }
@@ -172,8 +176,9 @@ private struct RhythmGrid: View {
                                     let step = size.width / 24
                                     let rect = CGRect(x: CGFloat(hover % 24) * step, y: CGFloat(hover / 24) * 13, width: step, height: 13)
                                         .insetBy(dx: 1.2, dy: 1.2)
-                                    context.stroke(Path(roundedRect: rect.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 3),
-                                                   with: .color(.ink), lineWidth: 1.5)
+                                    context.stroke(
+                                        Path(roundedRect: rect.insetBy(dx: -0.8, dy: -0.8), cornerRadius: 3),
+                                        with: .color(.ink), lineWidth: 1.5)
                                 }
                                 .allowsHitTesting(false)
                             }
@@ -182,19 +187,20 @@ private struct RhythmGrid: View {
                             if !exporting {
                                 let i = focused ?? start
                                 let hour = data.hours[i]
-                                GridInput(layout: .rhythm(start: start), count: 168, current: focused, hovered: hover,
-                                          label: [title, interval(i), value(hour), missing(hour)].joined(separator: " "),
-                                          hover: { next in
-                                              if focused != nil { focused = nil }
-                                              if hover != next { hover = next }
-                                          },
-                                          focus: { next in
-                                              if next != nil && hover != nil { hover = nil }
-                                              if focused != next { focused = next }
-                                          },
-                                          choose: { index in
-                                              selected = selected == index ? nil : index
-                                          })
+                                GridInput(
+                                    layout: .rhythm(start: start), count: 168, current: focused, hovered: hover,
+                                    label: [title, interval(i), value(hour), missing(hour)].joined(separator: " "),
+                                    hover: { next in
+                                        if focused != nil { focused = nil }
+                                        if hover != next { hover = next }
+                                    },
+                                    focus: { next in
+                                        if next != nil && hover != nil { hover = nil }
+                                        if focused != next { focused = next }
+                                    },
+                                    choose: { index in
+                                        selected = selected == index ? nil : index
+                                    })
                             }
                         }
                 }
@@ -202,8 +208,10 @@ private struct RhythmGrid: View {
             .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color.muted)
             HStack(spacing: 4) {
                 Text(model.rhythmAverage ? model.t("Average", "平均") : model.t("Totals", "累计"))
-                    .help(model.rhythmAverage ? model.t("Average per covered date, including zeroes.", "按有记录的日期平均，包含零用量时段。") :
-                        model.t("Only dates in range count, including partial weeks.", "仅累计所选范围内的日期，不足一周按实际天数统计。"))
+                    .help(
+                        model.rhythmAverage
+                            ? model.t("Average per covered date, including zeroes.", "按有记录的日期平均，包含零用量时段。")
+                            : model.t("Only dates in range count, including partial weeks.", "仅累计所选范围内的日期，不足一周按实际天数统计。"))
                 Spacer(minLength: 2)
                 if let i = cursor ?? data.peakIndex, data.hours[i].coverage == .partial {
                     Text(missing(data.hours[i])).padding(.trailing, 4)
@@ -222,15 +230,22 @@ private struct RhythmGrid: View {
                 patterns(cursor: cursor, peak: peak)
             } else {
                 HStack {
-                    Text(data.hours.contains { $0.coveredDays > 0 } ? model.t("No data for this period", "当前周期暂无数据")
-                         : model.t("History unavailable", "历史数据不可用")).foregroundStyle(Color.muted)
+                    Text(
+                        data.hours.contains { $0.coveredDays > 0 }
+                            ? model.t("No data for this period", "当前周期暂无数据")
+                            : model.t("History unavailable", "历史数据不可用")
+                    ).foregroundStyle(Color.muted)
                     Spacer()
                 }
                 .font(.system(size: 10.5, weight: .semibold)).frame(height: 15)
             }
         }
         .lineLimit(1).minimumScaleFactor(0.76)
-        .onChange(of: model.range) { _ in hover = nil; focused = nil; selected = nil }
+        .onChange(of: model.range) { _ in
+            hover = nil
+            focused = nil
+            selected = nil
+        }
     }
 
     private func patterns(cursor: Int?, peak: Int) -> some View {
@@ -247,8 +262,10 @@ private struct RhythmGrid: View {
             HStack {
                 Text(model.t("Days active", "活跃日")).foregroundStyle(Color.muted)
                 Text(slot.coveredDays > 0 ? "\(slot.activeDays)/\(slot.coveredDays)" : "—")
-                    .help(model.t("Dates with tokens / recorded dates for the time shown above.",
-                                  "上方时段有 Token 用量的天数 / 该时段有记录的天数。"))
+                    .help(
+                        model.t(
+                            "Dates with tokens / recorded dates for the time shown above.",
+                            "上方时段有 Token 用量的天数 / 该时段有记录的天数。"))
                 Spacer()
                 if let weekend = data.weekendShare {
                     Text(model.t("Weekdays / weekend", "工作日 / 周末")).foregroundStyle(Color.muted)
@@ -265,11 +282,14 @@ private struct RhythmGrid: View {
                     Text(model.t("Top hour", "高峰时段")).foregroundStyle(Color.muted)
                     Text(time(hour))
                 }
-                .help(model.rhythmAverage
-                      ? model.t("Top day sums hourly averages. Top hour averages across recorded dates.",
-                                "高峰星期按每天 24 个时段的平均值之和比较，高峰时段按各小时在有记录日期的平均值比较。")
-                      : model.t("Compare totals by day of the week and by hour, including weekends.",
-                                "按周一至周日分别累计，再按每天的小时分别累计，两项独立比较，均包含周末。"))
+                .help(
+                    model.rhythmAverage
+                        ? model.t(
+                            "Top day sums hourly averages. Top hour averages across recorded dates.",
+                            "高峰星期按每天 24 个时段的平均值之和比较，高峰时段按各小时在有记录日期的平均值比较。")
+                        : model.t(
+                            "Compare totals by day of the week and by hour, including weekends.",
+                            "按周一至周日分别累计，再按每天的小时分别累计，两项独立比较，均包含周末。"))
             }
             if let i = data.regularIndex {
                 HStack {
@@ -292,10 +312,7 @@ private struct RhythmMatrixCanvas: View, Equatable {
     let scheme: ColorScheme
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.cacheID == rhs.cacheID &&
-        lhs.colors == rhs.colors &&
-        lhs.contrast == rhs.contrast &&
-        lhs.scheme == rhs.scheme
+        lhs.cacheID == rhs.cacheID && lhs.colors == rhs.colors && lhs.contrast == rhs.contrast && lhs.scheme == rhs.scheme
     }
 
     var body: some View {

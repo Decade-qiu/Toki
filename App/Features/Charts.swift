@@ -66,7 +66,9 @@ struct Trend: View {
                             ForEach([AgentMetric.tokens, .messages, .prompts, .sessions, .cost], id: \.self) { option in
                                 Text(title(option)).tag(option)
                             }
-                        } label: { Text(title(metric)) }
+                        } label: {
+                            Text(title(metric))
+                        }
                         .labelsHidden().pickerStyle(.inline)
                     } label: {
                         HStack(spacing: 4) {
@@ -83,8 +85,7 @@ struct Trend: View {
                     .help(metric.format.display(total, exact: true))
                 Spacer(minLength: 0)
                 if let index = focused ?? display.peak, focused != nil || display.values[index] > 0 {
-                    Text((focused == nil ? model.t("Peak · ", "峰值 · ") : "") +
-                         display.stamps[index] + " · " + metric.format.display(display.values[index]))
+                    Text((focused == nil ? model.t("Peak · ", "峰值 · ") : "") + display.stamps[index] + " · " + metric.format.display(display.values[index]))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(focused == nil ? Color.muted : accent)
                 }
@@ -130,10 +131,12 @@ struct Trend: View {
             .frame(width: proxy.size.width, height: 102, alignment: .topLeading)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                if case let .active(point) = phase, point.y <= 68 {
+                if case .active(let point) = phase, point.y <= 68 {
                     let next = Int(point.x / stride)
                     if next != hover { hover = next }
-                } else if hover != nil { hover = nil }
+                } else if hover != nil {
+                    hover = nil
+                }
             }
         }.frame(height: 102)
     }

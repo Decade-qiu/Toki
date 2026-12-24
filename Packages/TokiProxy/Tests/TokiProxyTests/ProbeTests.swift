@@ -1,5 +1,6 @@
-import XCTest
 import Network
+import XCTest
+
 @testable import TokiProxy
 
 final class ProbeTests: XCTestCase {
@@ -17,15 +18,20 @@ final class ProbeTests: XCTestCase {
         server.newConnectionHandler = { client in
             client.start(queue: queue)
             client.receive(minimumIncompleteLength: kind == .http ? 9 : 3, maximumLength: 512) { data, _, _, _ in
-                if kind == .http { XCTAssertTrue(data?.starts(with: Data("OPTIONS *".utf8)) == true) }
-                else { XCTAssertEqual(data, Data([5, 1, auth ? 2 : 0])) }
+                if kind == .http {
+                    XCTAssertTrue(data?.starts(with: Data("OPTIONS *".utf8)) == true)
+                } else {
+                    XCTAssertEqual(data, Data([5, 1, auth ? 2 : 0]))
+                }
                 if auth {
-                    client.send(content: Data([5, 2]), completion: .contentProcessed { _ in
-                        client.receive(minimumIncompleteLength: 5, maximumLength: 5) { data, _, _, _ in
-                            XCTAssertEqual(data, Data([1, 1, 97, 1, 98]))
-                            client.send(content: reply, completion: .contentProcessed { _ in client.cancel() })
-                        }
-                    })
+                    client.send(
+                        content: Data([5, 2]),
+                        completion: .contentProcessed { _ in
+                            client.receive(minimumIncompleteLength: 5, maximumLength: 5) { data, _, _, _ in
+                                XCTAssertEqual(data, Data([1, 1, 97, 1, 98]))
+                                client.send(content: reply, completion: .contentProcessed { _ in client.cancel() })
+                            }
+                        })
                 } else if !reply.isEmpty {
                     client.send(content: reply, completion: .contentProcessed { _ in client.cancel() })
                 } else {
@@ -37,8 +43,9 @@ final class ProbeTests: XCTestCase {
         defer { server.cancel() }
         await fulfillment(of: [ready], timeout: 3)
         let port = try XCTUnwrap(server.port)
-        let endpoint = Endpoint(name: "Fixture", kind: kind, host: "127.0.0.1", port: Int(port.rawValue),
-                                username: auth ? "a" : nil, credentialID: auth ? UUID() : nil)
+        let endpoint = Endpoint(
+            name: "Fixture", kind: kind, host: "127.0.0.1", port: Int(port.rawValue),
+            username: auth ? "a" : nil, credentialID: auth ? UUID() : nil)
         return await EndpointProbe.test(endpoint, secret: auth ? "b" : nil, timeout: 1)
     }
 

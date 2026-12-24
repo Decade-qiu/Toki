@@ -83,7 +83,8 @@ enum ClashConfigSync {
 
             let proxyName: String? = {
                 if let direct = clashProxyByID[app.endpointID],
-                   enabledRules.contains(where: { $0.endpointID == nil || $0.endpointID == app.endpointID }) {
+                    enabledRules.contains(where: { $0.endpointID == nil || $0.endpointID == app.endpointID })
+                {
                     return direct
                 }
                 for rule in enabledRules {
@@ -95,15 +96,17 @@ enum ClashConfigSync {
                 return nil
             }()
             guard let proxyName,
-                  !proxyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  proxyName.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
+                !proxyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                proxyName.rangeOfCharacter(from: .controlCharacters) == nil
+            else { continue }
 
             let rawProcessNames = [app.executable] + app.helpers.map { ($0 as NSString).lastPathComponent }
             for raw in rawProcessNames {
                 let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty,
-                      !name.contains(","),
-                      name.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
+                    !name.contains(","),
+                    name.rangeOfCharacter(from: .controlCharacters) == nil
+                else { continue }
                 if seenProcesses.insert(name).inserted {
                     result.append(ClashProcessRule(processName: name, proxyName: proxyName))
                 }
@@ -328,8 +331,9 @@ enum ClashConfigSync {
 
     static func collapseBlankLine(in lines: inout [String], around index: Int) {
         if index > 0 && index < lines.count,
-           lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty,
-           lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+            lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty,
+            lines[index].trimmingCharacters(in: .whitespaces).isEmpty
+        {
             lines.remove(at: index)
         }
     }

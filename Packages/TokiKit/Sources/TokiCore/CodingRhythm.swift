@@ -60,7 +60,8 @@ public struct CodingRhythm: Equatable, Sendable {
         var weekdays = Array(repeating: 0.0, count: 7)
         var clock = Array(repeating: 0.0, count: 24)
         var samples = Array(repeating: 0, count: 24)
-        var total = 0.0, weekend = 0.0
+        var total = 0.0
+        var weekend = 0.0
         for i in cells.indices {
             if partial { cells[i].coveredDays = cells[i].activeDays }
             let amount = Double(cells[i].total(metric))
@@ -93,7 +94,8 @@ public struct CodingRhythm: Equatable, Sendable {
         // Require repeat observations. Prefer more dates, then a higher
         // recurrence rate, then the selected metric as the final tie-break.
         regularIndex = cells.indices.filter { cells[$0].activeDays >= 2 && amounts[$0] > 0 }.max { a, b in
-            let x = cells[a], y = cells[b]
+            let x = cells[a]
+            let y = cells[b]
             if x.activeDays != y.activeDays { return x.activeDays < y.activeDays }
             if x.coveredDays != y.coveredDays { return x.coveredDays > y.coveredDays }
             return amounts[a] < amounts[b]

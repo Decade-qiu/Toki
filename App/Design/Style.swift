@@ -13,11 +13,13 @@ extension QuotaSeverity {
 
 extension Color {
     private static func pair(_ light: Int, _ dark: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
-        })
+        Color(
+            nsColor: NSColor(name: nil) { appearance in
+                let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+                return NSColor(
+                    srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: 1)
+            })
     }
 
     static let surface = pair(0xffffff, 0x181e25)
@@ -58,8 +60,10 @@ struct TinyButtonStyle: ButtonStyle {
         configuration.label
             .frame(width: 24, height: 25)
             .contentShape(Rectangle())
-            .background(Color.ink.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0),
-                        in: RoundedRectangle(cornerRadius: 6))
+            .background(
+                Color.ink.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0),
+                in: RoundedRectangle(cornerRadius: 6)
+            )
             .onHover { hover = $0 }
     }
 }
