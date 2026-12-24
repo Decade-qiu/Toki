@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/decade-app/decade/internal/atomicfile"
 )
 
 // --- Loading conversations ---
@@ -334,21 +336,11 @@ func loadAntigravityGMCache(stateDir string) *antigravityGMCache {
 
 func saveAntigravityGMCache(stateDir string, cache *antigravityGMCache) {
 	path := antigravityGMCachePath(stateDir)
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	data, err := json.Marshal(cache)
-	if err != nil {
-		return
+	// The cache is an optimisation: a failed write only costs a refetch on the
+	// next scan, so log and continue instead of failing the parser.
+	if err := atomicfile.WriteJSON(path, cache, atomicfile.WithTempPattern(".ag-gm-cache-*.tmp")); err != nil {
+		logf("  antigravity: save gm cache: %v", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ag-gm-cache-*.json")
-	if err != nil {
-		return
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-	_, _ = tmp.Write(data)
-	_ = tmp.Chmod(0o600)
-	_ = tmp.Close()
-	_ = os.Rename(tmpPath, path)
 }
 
 // --- Concurrent fetching ---

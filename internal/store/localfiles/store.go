@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/decade-app/decade/internal/atomicfile"
 	"github.com/decade-app/decade/internal/domain"
 )
 
@@ -413,50 +414,16 @@ func (s *Store) writeShardLocked(shard monthFile) error {
 		return fmt.Errorf("invalid month %q", shard.Month)
 	}
 	destination := filepath.Join(s.usageDir, shard.Month+".json")
-	temp, err := os.CreateTemp(s.usageDir, "."+shard.Month+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	committed := false
-	defer func() {
-		_ = temp.Close()
-		if !committed {
-			_ = os.Remove(tempPath)
-		}
-	}()
-
-	if err := temp.Chmod(0o600); err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(temp)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(shard); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tempPath, destination); err != nil {
-		return err
-	}
-	if err := syncDirectory(s.usageDir); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+	return atomicfile.WriteJSON(
+		destination,
+		shard,
+		atomicfile.WithTempPattern("."+shard.Month+"-*.tmp"),
+		atomicfile.WithSyncDir(true),
+	)
 }
 
 func syncDirectory(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = dir.Close() }()
-	return dir.Sync()
+	return atomicfile.SyncDir(path)
 }
 
 // ReadHistory skips writer setup (mkdir/chmod). Include older shards since

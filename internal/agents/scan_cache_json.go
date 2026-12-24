@@ -3,10 +3,10 @@ package agents
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/decade-app/decade/internal/atomicfile"
 	"os"
-	"path/filepath"
 	"strconv"
+
+	"github.com/decade-app/decade/internal/atomicfile"
 )
 
 type legacyScanCache struct {
@@ -153,34 +153,7 @@ func newLegacyScanCache() *legacyScanCache {
 
 func saveLegacyScanCache(stateDir string, cache *legacyScanCache) error {
 	path := scanCachePathIn(stateDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-
-	data, err := json.Marshal(cache)
-	if err != nil {
-		return err
-	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".scan-cache-*.json")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := atomicfile.Replace(tmpPath, path); err != nil {
+	if err := atomicfile.WriteJSON(path, cache, atomicfile.WithTempPattern(".scan-cache-*.tmp")); err != nil {
 		return err
 	}
 	cache.dirty = false

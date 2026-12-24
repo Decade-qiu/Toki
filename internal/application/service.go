@@ -2,15 +2,13 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/decade-app/decade/internal/analytics"
+	"github.com/decade-app/decade/internal/atomicfile"
 	"github.com/decade-app/decade/internal/collector"
 	"github.com/decade-app/decade/internal/domain"
 )
@@ -166,47 +164,9 @@ func (s *Service) Snapshot(ctx context.Context) (analytics.Snapshot, error) {
 	}
 	snapshot := analytics.Build(events, quotaCards, time.Now(), refresh)
 	if strings.TrimSpace(s.snapshotFile) != "" {
-		if err := writeJSONAtomic(s.snapshotFile, snapshot); err != nil {
+		if err := atomicfile.WriteJSON(s.snapshotFile, snapshot, atomicfile.WithTempPattern(".snapshot-*.tmp")); err != nil {
 			return analytics.Snapshot{}, fmt.Errorf("write snapshot cache: %w", err)
 		}
 	}
 	return snapshot, nil
-}
-
-func writeJSONAtomic(path string, value any) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, ".snapshot-*.tmp")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	committed := false
-	defer func() {
-		_ = temp.Close()
-		if !committed {
-			_ = os.Remove(tempPath)
-		}
-	}()
-	if err := temp.Chmod(0o600); err != nil {
-		return err
-	}
-	encoder := json.NewEncoder(temp)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tempPath, path); err != nil {
-		return err
-	}
-	committed = true
-	return nil
 }

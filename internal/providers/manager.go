@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/decade-app/decade/internal/atomicfile"
 	"github.com/decade-app/decade/internal/domain"
 )
 
@@ -146,42 +146,10 @@ func (m *Manager) load() error {
 }
 
 func (m *Manager) save(now time.Time, cards []domain.QuotaCard) error {
-	dir := filepath.Dir(m.cachePath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, ".quota-*.tmp")
-	if err != nil {
-		return err
-	}
-	tempPath := temp.Name()
-	committed := false
-	defer func() {
-		_ = temp.Close()
-		if !committed {
-			_ = os.Remove(tempPath)
-		}
-	}()
-	if err := temp.Chmod(0o600); err != nil {
-		return err
-	}
 	cache := quotaCacheFile{
 		SchemaVersion: domain.QuotaCacheSchemaVersion,
 		UpdatedAt:     now,
 		Cards:         cards,
 	}
-	if err := json.NewEncoder(temp).Encode(cache); err != nil {
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tempPath, m.cachePath); err != nil {
-		return err
-	}
-	committed = true
-	return nil
+	return atomicfile.WriteJSON(m.cachePath, cache, atomicfile.WithTempPattern(".quota-*.tmp"))
 }
