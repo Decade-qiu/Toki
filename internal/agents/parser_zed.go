@@ -416,7 +416,7 @@ func zedLoadWorktreeMap() map[string]string {
 			WHERE session_id IS NOT NULL AND session_id != ''
 		`)
 		if err != nil {
-			db.Close()
+			_ = db.Close()
 			continue
 		}
 		for rows.Next() {
@@ -432,8 +432,8 @@ func zedLoadWorktreeMap() map[string]string {
 				result[sessionID] = path
 			}
 		}
-		rows.Close()
-		db.Close()
+		_ = rows.Close()
+		_ = db.Close()
 	}
 	return result
 }
