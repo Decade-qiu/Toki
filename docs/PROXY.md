@@ -25,6 +25,14 @@ The screenshots use sample data. **Sample** and read-only previews use a separat
 
 Several apps can share one endpoint. To reuse a fixed macOS proxy, choose **Endpoints → Import macOS proxy**, review the server and save it. Toki copies the settings once. Later system changes do not update the saved endpoint. PAC scripts are excluded.
 
+### Import from Clash / Mihomo
+
+If you run a mihomo-based macOS client (such as **Clash Verge Rev**, **Clash Party / Mihomo Party**, **Clash Nyanpasu**, or **ClashX Meta**), choose **Endpoints → Import from Clash** to bind different apps to different proxy groups or nodes without disturbing your client’s default port (such as `7890`).
+
+- **Auto-detection & node selection.** Toki detects running clients, reads available proxy groups and nodes from the local External Controller API (loopback only), and assigns each selected node an isolated local `mixed` listener port starting from `17891`. Optional controller secrets are stored in macOS Keychain.
+- **Dual-route config sync.** Toki automatically updates the client’s configuration using a marked block—preferring a **JS global override script** (with runtime filtering so renamed or removed subscription nodes never break reloads) and falling back to **YAML** for clients without JS overrides (such as ClashX Meta). Each sync writes both `listeners` (for direct TCP traffic intercepted by ProxyBridge) and prepended `PROCESS-NAME` rules (for apps like Chrome or Safari that route through macOS System Proxy). A `.toki.bak` backup is created before writing; if a file cannot be updated safely, Toki shows the generated snippet to paste manually.
+- **Unified activity tracking.** While a session is running with enabled Clash-bound apps, Toki polls the local controller’s `/connections` endpoint (every 2 s when the panel is open, every 10 s when hidden) to display matching `PROCESS-NAME` connections alongside ProxyBridge counts, automatically skipping `toki-` listeners to avoid double-counting.
+
 In **Settings → Defaults**, choose the initial endpoint and TCP ports for new apps. **Probe interval** sets how often Toki checks active endpoints. **Timeout** limits how long a test can wait for a response.
 
 ### Authentication

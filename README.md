@@ -55,7 +55,7 @@ See [docs/SOURCE_SUPPORT.md](docs/SOURCE_SUPPORT.md) for collection methods and 
 
 ## Proxy Management (Optional)
 
-Open **Proxy** (`⌘4`) to add an endpoint and choose an app. Forwarding requires [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge). Usage tracking and quotas work independently. See the [Proxy guide](docs/PROXY.md) for setup and examples.
+Open **Proxy** (`⌘4`) to add an endpoint (or import nodes directly from a local Clash / Mihomo client) and choose an app. Forwarding requires [ProxyBridge for macOS](https://github.com/InterceptSuite/ProxyBridge). Usage tracking and quotas work independently. See the [Proxy guide](docs/PROXY.md) for setup and examples.
 
 ## Build & Run
 
