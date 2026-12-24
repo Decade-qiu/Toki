@@ -44,12 +44,39 @@ public struct SnapshotFileSource: DashboardSource {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .custom { decoder in
             let value = try decoder.singleValueContainer().decode(String.self)
-            if let date = try? Date(value, strategy: .iso8601.time(includingFractionalSeconds: true)) {
+            if let date = parseISO8601Date(value) {
                 return date
             }
-            return try Date(value, strategy: .iso8601)
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Invalid ISO8601 date: \(value)")
+            )
         }
         return decoder
+    }
+
+    /// Parses RFC3339 / RFC3339Nano timestamps across macOS 13–26.
+    /// Foundation's `iso8601.time(includingFractionalSeconds: true)` rejects
+    /// 9-digit nanosecond timestamps emitted by Go on macOS 15 and earlier.
+    private static func parseISO8601Date(_ value: String) -> Date? {
+        if let tIndex = value.firstIndex(of: "T") ?? value.firstIndex(of: "t"),
+           let dotIndex = value[tIndex...].firstIndex(of: ".") {
+            let fracStart = value.index(after: dotIndex)
+            var fracEnd = fracStart
+            while fracEnd < value.endIndex, value[fracEnd].isASCII, value[fracEnd].isNumber {
+                fracEnd = value.index(after: fracEnd)
+            }
+            if fracEnd > fracStart,
+               let fraction = Double("0." + value[fracStart..<fracEnd]) {
+                let withoutFraction = String(value[..<dotIndex]) + String(value[fracEnd...])
+                if let base = try? Date(withoutFraction, strategy: .iso8601) {
+                    return base.addingTimeInterval(fraction)
+                }
+            }
+        }
+        if let date = try? Date(value, strategy: .iso8601.time(includingFractionalSeconds: true)) {
+            return date
+        }
+        return try? Date(value, strategy: .iso8601)
     }
 
     public static func decode(_ data: Data, settings: Data? = nil) throws -> Dashboard {

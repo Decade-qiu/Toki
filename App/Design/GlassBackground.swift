@@ -34,6 +34,7 @@ struct WindowCanvasBackground: View {
 
     @ViewBuilder
     private var glassSurface: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let tintAlpha = min(0.55, opacity * 0.65)
             let overlayAlpha = pow(opacity, 1.35) * 0.82
@@ -50,29 +51,37 @@ struct WindowCanvasBackground: View {
                 }
             }
         } else {
-            let overlayAlpha = opacity * 0.82
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            ZStack {
-                FrostedGlassBackdrop(dark: dark, active: active, cornerRadius: cornerRadius)
-                if overlayAlpha > 0.005 {
-                    canvas.opacity(overlayAlpha)
-                }
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(dark ? 0.22 : 0.65),
-                            Color.white.opacity(dark ? 0.06 : 0.22)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
+            frostedGlassSurface
+        }
+        #else
+        frostedGlassSurface
+        #endif
+    }
+
+    private var frostedGlassSurface: some View {
+        let overlayAlpha = opacity * 0.82
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return ZStack {
+            FrostedGlassBackdrop(dark: dark, active: active, cornerRadius: cornerRadius)
+            if overlayAlpha > 0.005 {
+                canvas.opacity(overlayAlpha)
             }
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(dark ? 0.22 : 0.65),
+                        Color.white.opacity(dark ? 0.06 : 0.22)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
+            )
         }
     }
 }
 
+#if compiler(>=6.2)
 @available(macOS 26.0, *)
 private struct LiquidGlassBackdrop: NSViewRepresentable {
     let canvas: Color
@@ -119,6 +128,7 @@ private struct LiquidGlassBackdrop: NSViewRepresentable {
         }
     }
 }
+#endif
 
 private struct FrostedGlassBackdrop: NSViewRepresentable {
     let dark: Bool
