@@ -19,16 +19,12 @@ var (
 	collectMu sync.Mutex
 
 	statePaths struct {
-		root              string
-		cursorCache       string
-		cursorCredentials string
+		root string
 	}
 )
 
 func applyOptions(opts Options) {
 	statePaths.root = opts.StateDir
-	statePaths.cursorCache = opts.CursorCachePath
-	statePaths.cursorCredentials = opts.CursorCredentialsPath
 }
 
 // statePath resolves a collector-owned file inside the directory the caller

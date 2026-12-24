@@ -62,21 +62,16 @@ func (s *AgentLogs) scan(ctx context.Context, fresh bool) ([]domain.UsageEvent, 
 	}
 
 	stateDir := filepath.Join(dataDir, "collector")
-	cursorDir := filepath.Join(stateDir, "cursor-cache")
-	for _, dir := range []string{stateDir, cursorDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("create %s: %w", dir, err)
-		}
-		if err := os.Chmod(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("secure %s: %w", dir, err)
-		}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create %s: %w", stateDir, err)
+	}
+	if err := os.Chmod(stateDir, 0o700); err != nil {
+		return nil, fmt.Errorf("secure %s: %w", stateDir, err)
 	}
 
 	result, err := agents.Collect(ctx, agents.Options{
-		ForceReparse:          fresh,
-		StateDir:              stateDir,
-		CursorCachePath:       filepath.Join(cursorDir, "usage.csv"),
-		CursorCredentialsPath: filepath.Join(dataDir, "cursor-credentials.json"),
+		ForceReparse: fresh,
+		StateDir:     stateDir,
 	})
 	if err != nil {
 		return nil, err

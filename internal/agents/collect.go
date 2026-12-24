@@ -1,9 +1,7 @@
 // Package agents reads the logs that locally installed AI coding agents leave
 // on disk and turns them into half-hour token buckets and per-session records.
 //
-// Everything here is filesystem work. The one exception is Cursor, which keeps
-// its usage history server side and is fetched over HTTPS using the login the
-// user already has; see cursor.go. Nothing in this package reports anywhere.
+// Everything here is filesystem work. Nothing in this package reports anywhere.
 package agents
 
 import (
@@ -25,13 +23,6 @@ type Options struct {
 
 	// StateDir holds the scan cache and the small per-source state files.
 	StateDir string
-
-	// CursorCachePath is where the downloaded Cursor usage CSV is kept.
-	CursorCachePath string
-
-	// CursorCredentialsPath is an optional manually supplied Cursor token,
-	// used when neither Cursor Desktop nor Cursor Agent is logged in.
-	CursorCredentialsPath string
 }
 
 // Result is one full pass over everything this machine can see.

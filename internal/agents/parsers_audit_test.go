@@ -198,50 +198,46 @@ func TestCacheWriteClassificationAcrossParsers(t *testing.T) {
 	}
 }
 
-func TestCursorMergeNoDoubleCountAndCSVFilter(t *testing.T) {
-	csvText := "Date,Kind,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Cost\n" +
-		"2026-06-01T10:05:00Z,Included,claude-sonnet-4-5,100,50,400,60,$0.05\n" +
-		"2026-06-01T10:10:00Z,\"Errored, Not Charged\",claude-sonnet-4-5,999,999,999,999,$0.00\n"
-	csvEntries := parseCursorCSV(csvText)
-	if len(csvEntries) != 1 {
-		t.Fatalf("expected errored row skipped, got %d entries: %+v", len(csvEntries), csvEntries)
-	}
-
+func TestCursorMergePrefersHooksOverWorkspaces(t *testing.T) {
 	tsCovered, _ := time.Parse(time.RFC3339, "2026-06-01T10:12:00Z")
 	tsUncovered, _ := time.Parse(time.RFC3339, "2026-06-01T11:05:00Z")
 	hooksRes := &ParseResult{
 		Entries: []TokenEntry{
 			{Source: "cursor", Model: "claude-sonnet-4-5", Project: "app", Timestamp: tsCovered, InputTokens: 50, OutputTokens: 60},
-			{Source: "cursor", Model: "claude-sonnet-4-5", Project: "app", Timestamp: tsUncovered, InputTokens: 70, OutputTokens: 30},
 		},
 		Events: []SessionEvent{
 			{SessionID: "s1", Source: "cursor", Project: "app", Timestamp: tsCovered, Role: "assistant"},
 		},
 	}
-	merged := mergeCursorResultsWithHooks(&ParseResult{Entries: csvEntries}, &ParseResult{}, hooksRes)
-	// Covered bucket (10:00) comes only from CSV; uncovered bucket (11:00) comes from Hooks.
+	wsRes := &ParseResult{
+		Entries: []TokenEntry{
+			{Source: "cursor", Model: "claude-sonnet-4-5", Project: "app", Timestamp: tsCovered, InputTokens: 1, OutputTokens: 1},
+			{Source: "cursor", Model: "claude-sonnet-4-5", Project: "app", Timestamp: tsUncovered, InputTokens: 70, OutputTokens: 30},
+		},
+	}
+	merged := mergeCursorLocalResults(wsRes, hooksRes)
 	if len(merged.Entries) != 2 {
-		t.Fatalf("expected 2 non-overlapping cursor entries, got %d: %+v", len(merged.Entries), merged.Entries)
+		t.Fatalf("expected hook bucket plus uncovered workspace bucket, got %d: %+v", len(merged.Entries), merged.Entries)
+	}
+	if merged.Entries[0].InputTokens != 50 {
+		t.Fatalf("expected hooks to win the overlapping bucket, got %+v", merged.Entries)
 	}
 	if len(merged.Events) != 1 {
 		t.Fatalf("expected hook events preserved, got %d", len(merged.Events))
 	}
 
-	// Verify aggregateCursorResults preserves local hooks when CSV is unavailable.
 	agg := newUsageScanAggregator([]scanJob{
-		{name: "cursor-csv"},
 		{name: "cursor-workspaces"},
 		{name: "cursor-hooks"},
 	}, time.Now().Add(-time.Hour), time.Now())
-	_ = agg.consume(scanJobCompletion{index: 0, result: scanJobResult{name: "cursor-csv", err: errCursorSourceUnavailable}})
-	_ = agg.consume(scanJobCompletion{index: 1, result: scanJobResult{name: "cursor-workspaces", result: &ParseResult{}}})
-	_ = agg.consume(scanJobCompletion{index: 2, result: scanJobResult{name: "cursor-hooks", result: hooksRes}})
+	_ = agg.consume(scanJobCompletion{index: 0, result: scanJobResult{name: "cursor-workspaces", result: wsRes}})
+	_ = agg.consume(scanJobCompletion{index: 1, result: scanJobResult{name: "cursor-hooks", result: hooksRes}})
 	out, err := agg.finish()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(out.buckets) != 2 {
-		t.Fatalf("expected local hooks buckets preserved when CSV unavailable, got %+v", out.buckets)
+		t.Fatalf("expected merged local cursor buckets, got %+v", out.buckets)
 	}
 }
 

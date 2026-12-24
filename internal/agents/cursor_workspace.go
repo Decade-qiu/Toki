@@ -335,9 +335,8 @@ func parseCursorGlobalDiskKVToSink(dbPath string, sink fullReportFileSink) error
 }
 
 // parseCursorGlobalDiskKVWithVisitors reads modern Cursor Agent/Composer bubble
-// records from globalStorage/state.vscdb's cursorDiskKV table. Local tokenCount
-// values are best-effort fallback data when official Cursor CSV export is
-// unavailable; missing tables or zero-token bubbles are silently skipped.
+// records from globalStorage/state.vscdb's cursorDiskKV table. Missing tables
+// or zero-token bubbles are silently skipped.
 func parseCursorGlobalDiskKVWithVisitors(dbPath string, visitEntry func(TokenEntry), visitEvent func(SessionEvent)) error {
 	db, err := sql.Open(sqliteDriver, dbPath+"?mode=ro")
 	if err != nil {
@@ -469,22 +468,12 @@ func parseCursorGlobalDiskKVWithVisitors(dbPath string, visitEntry func(TokenEnt
 	return rows.Err()
 }
 
-// mergeCursorResults combines CSV-based entries with workspace-based entries.
-func mergeCursorResults(csvResult, wsResult *ParseResult) *ParseResult {
-	return mergeCursorResultsWithHooks(csvResult, wsResult, nil)
-}
-
-// mergeCursorResultsWithHooks combines official Cursor CSV entries with local
-// hooks and workspace fallback sources without double-counting:
-//   - Official CSV entries are authoritative for billed token totals.
-//   - Hooks and workspace entries always contribute SessionEvents, and only
-//     contribute TokenEntries for half-hour buckets (or UTC dates, when CSV
-//     rows are daily midnight aggregates) not already covered by CSV.
-func mergeCursorResultsWithHooks(csvResult, wsResult, hooksResult *ParseResult) *ParseResult {
+// mergeCursorLocalResults combines local hooks and workspace sources without
+// double-counting. Both always contribute SessionEvents. TokenEntries prefer
+// hooks over workspace SQLite for the same half-hour bucket because hooks
+// carry full cache-read/cache-write breakdowns and workspace project names.
+func mergeCursorLocalResults(wsResult, hooksResult *ParseResult) *ParseResult {
 	merged := &ParseResult{}
-	if csvResult != nil {
-		merged.Entries = append(merged.Entries, csvResult.Entries...)
-	}
 	if hooksResult != nil {
 		merged.Events = append(merged.Events, hooksResult.Events...)
 	}
@@ -492,43 +481,15 @@ func mergeCursorResultsWithHooks(csvResult, wsResult, hooksResult *ParseResult) 
 		merged.Events = append(merged.Events, wsResult.Events...)
 	}
 
-	coveredHalfHours := make(map[string]bool)
-	coveredDays := make(map[string]bool)
-	if csvResult != nil {
-		for _, e := range csvResult.Entries {
-			utc := e.Timestamp.UTC()
-			coveredHalfHours[RoundToHalfHour(utc).Format(time.RFC3339)] = true
-			// Cursor CSV v1/daily rows parse "YYYY-MM-DD" to midnight UTC; cover
-			// the entire UTC date so hourly hooks/ws rows on that day do not double-count.
-			if utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 && utc.Nanosecond() == 0 {
-				coveredDays[utc.Format("2006-01-02")] = true
-			}
-		}
-	}
-
-	isCSVCovered := func(ts time.Time) bool {
-		utc := ts.UTC()
-		return coveredHalfHours[RoundToHalfHour(utc).Format(time.RFC3339)] ||
-			coveredDays[utc.Format("2006-01-02")]
-	}
-
-	// Prefer hooks over workspace SQLite for uncovered buckets because hooks
-	// carry full cache-read/cache-write breakdowns and workspace project names.
 	hooksCoveredHalfHours := make(map[string]bool)
 	if hooksResult != nil {
 		for _, e := range hooksResult.Entries {
-			if isCSVCovered(e.Timestamp) {
-				continue
-			}
 			merged.Entries = append(merged.Entries, e)
 			hooksCoveredHalfHours[RoundToHalfHour(e.Timestamp.UTC()).Format(time.RFC3339)] = true
 		}
 	}
 	if wsResult != nil {
 		for _, e := range wsResult.Entries {
-			if isCSVCovered(e.Timestamp) {
-				continue
-			}
 			if hooksCoveredHalfHours[RoundToHalfHour(e.Timestamp.UTC()).Format(time.RFC3339)] {
 				continue
 			}

@@ -9,7 +9,6 @@ import (
 )
 
 var cursorGroupedScanJobs = [...]string{
-	"cursor-csv",
 	"cursor-workspaces",
 	"cursor-hooks",
 }
@@ -24,7 +23,7 @@ var canonicalUsageScanAggregationOrder = [...]string{
 	"codex",
 	grokBuildSource,
 	"gemini-cli",
-	"cursor-csv",
+	"cursor-workspaces",
 	"opencode",
 	"zed",
 	"amp",
@@ -434,28 +433,13 @@ func aggregateAntigravityScanResult(job scanJobResult, windowStart, windowEnd ti
 }
 
 func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
-	cursorCSVJob := a.cursorResults["cursor-csv"]
 	cursorWSJob := a.cursorResults["cursor-workspaces"]
 	cursorHooksJob := a.cursorResults["cursor-hooks"]
 	a.cursorResults = make(map[string]scanJobResult, len(cursorGroupedScanJobs))
-	defer releaseScanJobResult(&cursorCSVJob)
 	defer releaseScanJobResult(&cursorWSJob)
 	defer releaseScanJobResult(&cursorHooksJob)
 
 	var logs []string
-	cursorCSVResult := cursorCSVJob.result
-	if cursorCSVJob.err != nil {
-		if !errors.Is(cursorCSVJob.err, errCursorSourceUnavailable) {
-			logs = append(logs, fmt.Sprintf("  cursor-csv: %v", cursorCSVJob.err))
-		}
-		if cursorCSVResult == nil {
-			cursorCSVResult = &ParseResult{}
-		}
-	}
-	if cursorCSVResult == nil {
-		cursorCSVResult = &ParseResult{}
-	}
-
 	cursorWSResult := cursorWSJob.result
 	if cursorWSJob.err != nil {
 		logs = append(logs, fmt.Sprintf("  cursor-workspaces: %v", cursorWSJob.err))
@@ -478,17 +462,8 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 		cursorHooksResult = &ParseResult{}
 	}
 
-	cursorCSVDegraded := cursorCSVResult.Degraded
-	degradedReason := strings.TrimSpace(cursorCSVResult.DegradedReason)
-	cursorAutonomyOK := cursorCSVJob.err == nil && cursorWSJob.err == nil && cursorHooksJob.err == nil && !cursorCSVDegraded
+	cursorAutonomyOK := cursorWSJob.err == nil && cursorHooksJob.err == nil
 
-	// Only include results from sub-parsers that succeeded. A missing/expired
-	// Cursor CSV token must NOT discard valid local hooks or workspace data, and
-	// CSV + Hooks must be merged non-overlapping so enabled hooks never double-count.
-	csvForMerge := &ParseResult{}
-	if cursorCSVJob.err == nil {
-		csvForMerge = cursorCSVResult
-	}
 	wsForMerge := &ParseResult{}
 	if cursorWSJob.err == nil {
 		wsForMerge = cursorWSResult
@@ -498,26 +473,20 @@ func (a *usageScanAggregator) aggregateCursorResults() usageScanOutput {
 		hooksForMerge = cursorHooksResult
 	}
 
-	cursorResult := mergeCursorResultsWithHooks(csvForMerge, wsForMerge, hooksForMerge)
+	cursorResult := mergeCursorLocalResults(wsForMerge, hooksForMerge)
 	defer releaseParseResult(cursorResult)
 
 	output := usageScanOutput{logs: logs}
 	cursorHasData := hasParseResultData(cursorResult)
 	if cursorAutonomyOK {
 		output.autonomyStatuses = append(output.autonomyStatuses, AutonomySourceStatusPayload{Source: "cursor", Status: "ok"})
-	} else if cursorCSVDegraded ||
-		cursorHasData ||
-		cursorParserFailed(cursorCSVJob.err) ||
+	} else if cursorHasData ||
 		cursorParserFailed(cursorWSJob.err) ||
 		cursorParserFailed(cursorHooksJob.err) {
-		errorMessage := "one or more cursor parsers failed"
-		if cursorCSVDegraded && degradedReason != "" {
-			errorMessage = degradedReason
-		}
 		output.autonomyStatuses = append(output.autonomyStatuses, AutonomySourceStatusPayload{
 			Source: "cursor",
 			Status: "failed",
-			Error:  errorMessage,
+			Error:  "one or more cursor parsers failed",
 		})
 	}
 

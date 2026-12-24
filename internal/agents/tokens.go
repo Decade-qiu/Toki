@@ -17,7 +17,6 @@ import (
 // along with a bucket.
 
 var (
-	errCursorSourceUnavailable      = errors.New("cursor source unavailable")
 	errJSONLRecordTooLarge          = errors.New("JSONL record exceeds maximum byte limit")
 	errFullReportOversizedJSONLLine = errJSONLRecordTooLarge
 )
@@ -201,7 +200,7 @@ func AggregateToBuckets(entries []TokenEntry) []BucketPayload {
 // AggregateToBuckets already deduplicates within one parser's output, but
 // gatherAllUsageData runs AggregateToBuckets per parser and concatenates the
 // results. Two parsers that emit the same `Source` string (today: the cursor
-// CSV/workspace branch and the cursor-hooks branch both emit Source="cursor")
+// workspace branch and the cursor-hooks branch both emit Source="cursor")
 // can therefore produce two buckets with identical conflict keys, which is
 // what trips the upsert. Calling this function once after the concatenation
 // fixes it without forcing every parser to know about its siblings.

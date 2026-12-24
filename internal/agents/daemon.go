@@ -146,7 +146,7 @@ func appendAutonomyOKStatusesBySource(statuses []AutonomySourceStatusPayload, fa
 }
 
 func cursorParserFailed(err error) bool {
-	return err != nil && !errors.Is(err, errCursorSourceUnavailable)
+	return err != nil
 }
 
 // gatherAllUsageData runs every parser and aggregates their output into a
@@ -201,15 +201,6 @@ func gatherAllUsageData(cfg *Config, opts scanOptions) ([]BucketPayload, []Sessi
 			run: func() scanJobResult {
 				r, err := timedParseResult("parse.gemini-cli", func() (*ParseResult, error) {
 					return ParseGeminiCLIWithOptions(opts)
-				})
-				return scanJobResult{result: r, err: err}
-			},
-		},
-		scanJob{
-			name: "cursor-csv",
-			run: func() scanJobResult {
-				r, err := timedParseResult("parse.cursor-csv", func() (*ParseResult, error) {
-					return ParseCursorWithOptions(cfg.StateDBPath, opts)
 				})
 				return scanJobResult{result: r, err: err}
 			},
@@ -422,7 +413,7 @@ func strictScanCacheRebuildJobsError(results map[string]scanJobResult) error {
 			continue
 		}
 		err := result.err
-		if err == nil || errors.Is(err, errCursorSourceUnavailable) {
+		if err == nil {
 			continue
 		}
 		out = errors.Join(out, fmt.Errorf("%w: parser %s failed: %v", errScanCacheBackgroundRebuildIncomplete, name, err))
