@@ -86,7 +86,17 @@ extension Panel {
                 choice(t("Timeout", "连接超时"), selection: preference(\.timeout)) {
                     ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) s").tag($0) }
                 }.padding(.vertical, 9)
+                line
+                toggleRow(
+                    t("Parse Clash connections", "解析 Clash 连接统计"),
+                    Binding(
+                        get: { m.config.trackClashConnections },
+                        set: { enabled in update { $0.clashConnectionTracking = enabled } }
+                    )
+                )
             }.disabled(locked)
+            hint(t("When off, Toki does not poll Clash /connections and only displays connections intercepted by ProxyBridge.",
+                   "关闭后不再请求 Clash 连接数据，仅显示和统计 ProxyBridge 拦截的连接。"))
         }
     }
 

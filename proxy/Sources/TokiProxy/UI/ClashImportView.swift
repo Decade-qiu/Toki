@@ -279,6 +279,14 @@ struct ClashImportView: View {
                     Text("YAML").tag(ClashSyncFormat.yaml)
                 }.pickerStyle(.segmented).padding(.vertical, 8)
                 panel.line
+                panel.toggleRow(
+                    t("Parse Clash connections", "解析 Clash 连接统计"),
+                    Binding(
+                        get: { m.config.trackClashConnections },
+                        set: { enabled in panel.update { $0.clashConnectionTracking = enabled } }
+                    )
+                ).disabled(panel.locked)
+                panel.line
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t("Target file", "目标文件"))

@@ -155,7 +155,10 @@ struct ProxyRuntime {
     }
 
     private func updateClashPolling(immediate: Bool) {
-        guard !simulated, phase == .running, ClashConnectionTracker.hasActiveClashBoundApps(in: config) else {
+        guard !simulated,
+              phase == .running,
+              config.trackClashConnections,
+              ClashConnectionTracker.hasActiveClashBoundApps(in: config) else {
             stopClashPolling(resetTracker: true)
             return
         }
@@ -176,6 +179,7 @@ struct ProxyRuntime {
             while !Task.isCancelled {
                 guard self.clashPollGeneration == generation,
                       self.phase == .running,
+                      self.config.trackClashConnections,
                       let clash = self.config.clash,
                       ClashConnectionTracker.hasActiveClashBoundApps(in: self.config) else {
                     break

@@ -153,6 +153,8 @@ struct ProxyConfiguration: Codable, Equatable {
     var interval = 180
     var defaultPorts = "443"
     var clash: ClashIntegrationConfig?
+    var clashConnectionTracking: Bool?
+    var trackClashConnections: Bool { clashConnectionTracking ?? false }
     var active: [ProxyApplication] { applications.filter { $0.enabled && $0.rules.contains(where: \.enabled) } }
     var activeIDs: Set<UUID> {
         Set(active.flatMap { app in app.rules.filter(\.enabled).map { $0.endpointID ?? app.endpointID } })

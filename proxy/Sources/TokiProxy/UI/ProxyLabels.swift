@@ -98,6 +98,7 @@ enum ProxyLabels {
         "Open System Settings": ["システム設定を開く", "시스템 설정 열기", "Abrir ajustes del sistema", "Ouvrir Réglages Système", "Systemeinstellungen öffnen", "Abrir Ajustes do Sistema", "Открыть системные настройки", "Apri impostazioni di sistema"],
         "Open app": ["アプリを開く", "앱 열기", "Abrir app", "Ouvrir l’app", "App öffnen", "Abrir app", "Открыть приложение", "Apri app"],
         "Other apps": ["その他のアプリ", "기타 앱", "Otras apps", "Autres apps", "Weitere Apps", "Outros apps", "Другие приложения", "Altre app"],
+        "Parse Clash connections": ["Clash 接続統計を解析", "Clash 연결 통계 분석", "Analizar conexiones de Clash", "Analyser les connexions Clash", "Clash-Verbindungen auswerten", "Analisar conexões do Clash", "Анализировать подключения Clash", "Analizza connessioni Clash"],
         "Password": ["パスワード", "암호", "Contraseña", "Mot de passe", "Passwort", "Senha", "Пароль", "Password"],
         "Port": ["ポート", "포트", "Puerto", "Port", "Port", "Porta", "Порт", "Porta"],
         "Presets": ["プリセット", "프리셋", "Plantillas", "Préréglages", "Vorlagen", "Modelos", "Шаблоны", "Modelli"],

@@ -220,7 +220,8 @@ final class ClashConnectionTrackerTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = ConfigurationStore(file: dir.appending(path: "proxy.json"))
-        let (config, _, _) = makeConfig()
+        var (config, _, _) = makeConfig()
+        config.clashConnectionTracking = true
         try store.save(config)
 
         let recorder = PollRecorder(snapshots: [
@@ -304,5 +305,74 @@ final class ClashConnectionTrackerTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(120))
         let countLater = await recorder.count
         XCTAssertEqual(countLater, countAfterStop)
+    }
+
+    @MainActor
+    func testDisablingClashConnectionTrackingStopsAndPreventsAllRequests() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"))
+        let (config, _, _) = makeConfig()
+        XCTAssertNil(config.clashConnectionTracking)
+        XCTAssertFalse(config.trackClashConnections)
+        try store.save(config)
+
+        let recorder = PollRecorder(snapshots: [
+            [makeConn(id: "c-1")],
+            [makeConn(id: "c-1"), makeConn(id: "c-2")]
+        ])
+
+        let stub = StubSession()
+        var runtime = ProxyRuntime(
+            check: { EngineCheck(checked: true, cli: URL(fileURLWithPath: "/fixture")) },
+            resolve: { $0 },
+            running: { [] },
+            probe: { _, _, _ in .success(2) },
+            makeSession: { stub }
+        )
+        runtime.clashPollVisibleInterval = .milliseconds(30)
+        runtime.clashPollHiddenInterval = .milliseconds(30)
+        runtime.fetchClashConnections = { _, _, _ in
+            await recorder.next()
+        }
+
+        let model = Model(store: store, runtime: runtime)
+        model.load()
+        XCTAssertFalse(model.config.trackClashConnections)
+
+        // Start proxy with toggle OFF -> zero polling, zero requests
+        model.start()
+        for _ in 0..<200 where model.phase != .running {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(model.phase, .running)
+        XCTAssertFalse(model.isPollingClashConnections)
+        try await Task.sleep(for: .milliseconds(100))
+        let countWhileOff = await recorder.count
+        XCTAssertEqual(countWhileOff, 0)
+
+        // Turning toggle ON live while running starts polling without restarting ProxyBridge
+        var enabled = model.config
+        enabled.clashConnectionTracking = true
+        try model.save(enabled)
+        XCTAssertEqual(model.phase, .running)
+        XCTAssertTrue(model.isPollingClashConnections)
+        for _ in 0..<100 where model.session.count < 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.session.count, 1)
+
+        // Turning toggle OFF live immediately cancels polling without restarting ProxyBridge
+        var disabled = model.config
+        disabled.clashConnectionTracking = false
+        try model.save(disabled)
+        XCTAssertEqual(model.phase, .running)
+        XCTAssertFalse(model.isPollingClashConnections)
+        let countAfterDisable = await recorder.count
+        try await Task.sleep(for: .milliseconds(100))
+        let countLater = await recorder.count
+        XCTAssertEqual(countLater, countAfterDisable)
+
+        model.stop()
     }
 }
