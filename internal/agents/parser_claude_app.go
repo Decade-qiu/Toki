@@ -97,7 +97,7 @@ func claudeCodeKnownSessions() map[string]bool {
 		if !fileExists(root) {
 			continue
 		}
-		filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 			if err != nil || info == nil || info.IsDir() {
 				return nil
 			}
@@ -212,7 +212,7 @@ func readChromiumLocalStorageValue(srcDir, origin, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 
 	db, err := leveldb.OpenFile(dir, &opt.Options{ReadOnly: true})
 	if err != nil {
@@ -258,7 +258,7 @@ func snapshotLevelDB(src string) (string, error) {
 	cleanup := true
 	defer func() {
 		if cleanup {
-			os.RemoveAll(dst)
+			_ = os.RemoveAll(dst)
 		}
 	}()
 
@@ -287,13 +287,13 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()

@@ -341,7 +341,7 @@ func reconcileDroidUsageSnapshots(ctx context.Context, stateDir string, snapshot
 	if err != nil {
 		return nil, err
 	}
-	defer ledger.close()
+	defer func() { _ = ledger.close() }()
 	return ledger.reconcile(ctx, snapshots)
 }
 

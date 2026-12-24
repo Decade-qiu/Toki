@@ -131,7 +131,7 @@ func (c *Codex) fetch(ctx context.Context, endpoint, accessToken, accountID stri
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:

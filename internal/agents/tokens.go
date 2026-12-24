@@ -908,18 +908,3 @@ func sessionEventSource(fallback string, ev SessionEvent) string {
 	}
 	return fallback
 }
-
-func appendFullReportResultSource(sources []string, source string) []string {
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return sources
-	}
-	for _, existing := range sources {
-		if existing == source {
-			return sources
-		}
-	}
-	sources = append(sources, source)
-	sort.Strings(sources)
-	return sources
-}

@@ -97,7 +97,7 @@ func parseOpenCodeLegacyDB(db *sql.DB, defaultSource string, sessionOverrides ma
 		FROM messages WHERE role = 'user' AND created_at > 0
 	`)
 	if err == nil {
-		defer userRows.Close()
+		defer func() { _ = userRows.Close() }()
 		for userRows.Next() {
 			var sessionID string
 			var createdAt int64

@@ -101,10 +101,6 @@ type hubConversation struct {
 	branch  bool
 }
 
-func readHubConversation(path string, names map[string]string) (*hubConversation, error) {
-	return readHubConversationWithSource(path, "antigravity", names)
-}
-
 func readHubConversationWithSource(path, source string, names map[string]string) (*hubConversation, error) {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
 	db, err := sql.Open(sqliteDriver, uri.String())
@@ -168,7 +164,7 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 	if err != nil {
 		return conv, nil
 	}
-	defer models.Close()
+	defer func() { _ = models.Close() }()
 	for len(missing) > 0 && models.Next() {
 		var data sql.RawBytes
 		if err := models.Scan(&data); err != nil {

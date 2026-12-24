@@ -184,35 +184,35 @@ func (z *ZAI) fetch(ctx context.Context, endpoint, apiKey string, cred ProviderC
 			return &out, nil
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
-			return nil, errors.New("Z.ai quota API is rate limited")
+			return nil, errors.New("z.ai quota API is rate limited")
 		}
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			lastErr = errors.New("Z.ai API key rejected")
+			lastErr = errors.New("z.ai API key rejected")
 			continue
 		}
-		return nil, fmt.Errorf("Z.ai quota API returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("z.ai quota API returned HTTP %d", resp.StatusCode)
 	}
 	return nil, lastErr
 }
 
 func checkZAIResponseStatus(out *zaiQuotaResponse) (err error, retryAuth bool) {
 	if out == nil {
-		return errors.New("empty Z.ai response"), false
+		return errors.New("empty z.ai response"), false
 	}
 	if out.Success != nil && !*out.Success {
 		if isZAIAuthErrorCode(out.Code, out.Msg) {
-			return errors.New("Z.ai API key rejected"), true
+			return errors.New("z.ai API key rejected"), true
 		}
 		if out.Code != 0 {
-			return fmt.Errorf("Z.ai quota API returned code %d", out.Code), false
+			return fmt.Errorf("z.ai quota API returned code %d", out.Code), false
 		}
-		return errors.New("Z.ai quota API returned unsuccessful response"), false
+		return errors.New("z.ai quota API returned unsuccessful response"), false
 	}
 	if out.Code != 0 && out.Code != 200 {
 		if isZAIAuthErrorCode(out.Code, out.Msg) {
-			return errors.New("Z.ai API key rejected"), true
+			return errors.New("z.ai API key rejected"), true
 		}
-		return fmt.Errorf("Z.ai quota API returned code %d", out.Code), false
+		return fmt.Errorf("z.ai quota API returned code %d", out.Code), false
 	}
 	return nil, false
 }

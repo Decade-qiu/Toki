@@ -112,19 +112,19 @@ func (l *zedRequestLedger) anchorTimestamps(ctx context.Context, candidates map[
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	selectStmt, err := tx.PrepareContext(ctx, `SELECT first_seen_ns FROM zed_request_anchors WHERE thread_id=? AND req_id=?`)
 	if err != nil {
 		return nil, err
 	}
-	defer selectStmt.Close()
+	defer func() { _ = selectStmt.Close() }()
 
 	insertStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO zed_request_anchors(thread_id, req_id, first_seen_ns) VALUES (?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
-	defer insertStmt.Close()
+	defer func() { _ = insertStmt.Close() }()
 
 	for key, fallback := range candidates {
 		if fallback.IsZero() {

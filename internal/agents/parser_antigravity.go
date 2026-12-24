@@ -344,7 +344,7 @@ func saveAntigravityGMCache(stateDir string, cache *antigravityGMCache) {
 		return
 	}
 	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 	_, _ = tmp.Write(data)
 	_ = tmp.Chmod(0o600)
 	_ = tmp.Close()

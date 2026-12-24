@@ -77,7 +77,7 @@ func parseWorkspaceDBWithVisitors(dbPath, workspacePath string, visitEntry func(
 	if err != nil {
 		return fmt.Errorf("open cursor workspace db %s: %w", dbPath, err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	project := filepath.Base(workspacePath)
 	if project == "" || project == "." {
@@ -93,7 +93,7 @@ func parseWorkspaceDBWithVisitors(dbPath, workspacePath string, visitEntry func(
 	if err != nil {
 		return fmt.Errorf("query cursor workspace db %s: %w", dbPath, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var key, value string
@@ -290,7 +290,7 @@ func parseCursorGlobalDiskKVWithVisitors(dbPath string, visitEntry func(TokenEnt
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	type cursorBubble struct {
 		BubbleID   string      `json:"bubbleId"`

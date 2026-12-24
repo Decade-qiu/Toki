@@ -67,7 +67,7 @@ func ParseAmpWithOptions(opts scanOptions) (*ParseResult, error) {
 
 func findAmpThreadFiles(dir string) []string {
 	var results []string
-	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() {
 			return nil
 		}
@@ -153,7 +153,7 @@ func ampThreadMetaAndLedger(path, sessionID, project string) (time.Time, []Token
 	if err != nil {
 		return time.Time{}, nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	dec := json.NewDecoder(f)
 	dec.UseNumber()
@@ -260,7 +260,7 @@ func forEachAmpThreadJSONMessage(path string, visit func(map[string]interface{})
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	dec := json.NewDecoder(f)
 	dec.UseNumber()

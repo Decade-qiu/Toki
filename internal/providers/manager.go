@@ -133,7 +133,7 @@ func (m *Manager) load() error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	var cache quotaCacheFile
 	if err := json.NewDecoder(file).Decode(&cache); err != nil {
 		return fmt.Errorf("decode quota cache: %w", err)

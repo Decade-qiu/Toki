@@ -44,7 +44,7 @@ func backup(root string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(temp)
+	defer func() { _ = os.RemoveAll(temp) }()
 	for _, name := range []string{"usage", "collector", "settings.json", "quota-cache.json", "snapshot-cache.json", "scan-index.json"} {
 		src, dst := filepath.Join(root, name), filepath.Join(temp, name)
 		info, err := os.Lstat(src)

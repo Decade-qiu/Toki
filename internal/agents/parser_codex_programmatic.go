@@ -170,7 +170,7 @@ func tokenizeCodexProgrammaticJS(src string) []codexJSToken {
 				continue
 			case '*':
 				i += 2
-				for i+1 < len(src) && !(src[i] == '*' && src[i+1] == '/') {
+				for i+1 < len(src) && (src[i] != '*' || src[i+1] != '/') {
 					i++
 				}
 				if i+1 < len(src) {
@@ -232,18 +232,6 @@ func tokenizeCodexProgrammaticJS(src string) []codexJSToken {
 		i++
 	}
 	return tokens
-}
-
-func codexProgrammaticAwaitContext(tokens []codexJSToken, i int) bool {
-	if i == 0 {
-		return true
-	}
-	switch tokens[i-1].text {
-	case "=", "(", ";", "return":
-		return true
-	default:
-		return false
-	}
 }
 
 type codexOutputGate struct {

@@ -189,13 +189,6 @@ func antigravityAppInstalled() bool {
 	return false
 }
 
-// fetchAntigravityHTTP is the production probe. It starts with known loopback
-// ports, and optionally prepends local process-discovered candidates.
-func fetchAntigravityHTTP(ctx context.Context, localDiscovery bool) (*antigravityUserStatusResponse, error) {
-	resp, _, err := fetchAntigravityHTTPWithSource(ctx, AntigravityPlanOptions{LocalDiscovery: localDiscovery})
-	return resp, err
-}
-
 func fetchAntigravityHTTPWithSource(ctx context.Context, opts AntigravityPlanOptions) (*antigravityUserStatusResponse, string, error) {
 	opts.ManualBaseURL = strings.TrimSpace(opts.ManualBaseURL)
 	opts.ManualCSRFToken = strings.TrimSpace(opts.ManualCSRFToken)
@@ -369,7 +362,7 @@ func antigravityRequest(ctx context.Context, client *http.Client, endpoint strin
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("antigravity HTTP %d", resp.StatusCode)
 	}
@@ -404,11 +397,6 @@ func antigravityPlanName(status *antigravityUserStatus) string {
 		return strings.TrimSpace(status.PlanStatus.PlanInfo.PlanName)
 	}
 	return ""
-}
-
-func antigravityQuotas(status *antigravityUserStatus, now time.Time) []MenubarPlanQuota {
-	quotas, _ := antigravityQuotasWithState(status, now)
-	return quotas
 }
 
 func antigravityQuotasWithState(status *antigravityUserStatus, now time.Time) ([]MenubarPlanQuota, string) {
@@ -710,15 +698,6 @@ func isAntigravityCLIProcess(command string) bool {
 	exe := strings.Trim(fields[0], `"'`)
 	base := strings.ToLower(filepath.Base(exe))
 	return base == "agy"
-}
-
-func firstPID(line string) (int, bool) {
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(fields[0])
-	return pid, err == nil && pid > 0
 }
 
 func extractProcessArg(commandLine, name string) string {

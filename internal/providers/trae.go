@@ -221,11 +221,6 @@ func (t *Trae) fetchEnterprise(ctx context.Context, now time.Time, resolved trae
 	return card, nil
 }
 
-func resolveTraeToken(cred ProviderCredential) (token, region, source string) {
-	r := resolveTraeAuth(cred)
-	return r.token, r.region, r.source
-}
-
 func resolveTraeAuth(cred ProviderCredential) traeAuthResolved {
 	if manual := cred.Secret(); manual != "" {
 		return traeAuthResolved{token: stripCloudIDEPrefix(manual), source: "manual"}
@@ -240,11 +235,12 @@ func resolveTraeAuth(cred ProviderCredential) traeAuthResolved {
 			}
 			if tok != "" {
 				region := cand.region
-				if host == traeCNHost {
+				switch host {
+				case traeCNHost:
 					region = "cn"
-				} else if host == traeIntlSGHost || host == traeIntlUSHost {
+				case traeIntlSGHost, traeIntlUSHost:
 					region = "intl"
-				} else if host == traeEnterpriseHost {
+				case traeEnterpriseHost:
 					region = "enterprise"
 				}
 				return traeAuthResolved{
@@ -291,11 +287,6 @@ func traeStorageCandidates(home string) []traeStorageCandidate {
 	default:
 		return nil
 	}
-}
-
-func readTraeStorageToken(path string) string {
-	tok, _ := readTraeStorageTokenState(path)
-	return tok
 }
 
 func readTraeStorageTokenState(path string) (token string, encrypted bool) {

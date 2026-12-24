@@ -205,7 +205,7 @@ func (l *droidUsageLedger) reconcile(ctx context.Context, snapshots []droidSessi
 	if err != nil {
 		return nil, fmt.Errorf("droid: begin usage ledger update: %w", err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	for _, snapshot := range snapshots {
 		if err := checkContext(ctx); err != nil {
@@ -398,7 +398,7 @@ func readDroidUsageLedgerEntries(ctx context.Context, tx *sql.Tx) ([]TokenEntry,
 	if err != nil {
 		return nil, fmt.Errorf("droid: read usage ledger entries: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
 	for rows.Next() {

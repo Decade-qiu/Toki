@@ -68,7 +68,8 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 window.performKeyEquivalent(with: event) else { throw Failure.shortcut(line: #line) }
         }
         try command("2", key: 19)
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(200))
+        view.layoutSubtreeIfNeeded()
         guard model.page == .activity, model.activityRange == 180 else { throw Failure.shortcut(line: #line) }
         // Full Keyboard Access adds other buttons to the tab order.
         if !NSApp.isFullKeyboardAccessEnabled {
@@ -92,14 +93,25 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
                 }
                 return false
             }
-            for _ in 0..<8 where !movedInRhythm { movedInRhythm = try await advanceFocus() }
-            guard movedInRhythm, model.range == period, model.rhythmMetric == .cost else { throw Failure.shortcut(line: #line) }
+            for _ in 0..<16 where !(movedInRhythm && model.rhythmMetric == .cost) {
+                if try await advanceFocus() { movedInRhythm = true }
+            }
+            guard movedInRhythm, model.range == period, model.rhythmMetric == .cost else {
+                print("Activity shortcut check failed", "movedInRhythm:", movedInRhythm, "range:", model.range, "rhythmMetric:", model.rhythmMetric, "firstResponder:", String(describing: window.firstResponder))
+                throw Failure.shortcut(line: #line)
+            }
             try command("3", key: 20)
             guard model.page == .insights else { throw Failure.navigation }
             try await Task.sleep(for: .milliseconds(200))
-            for _ in 0..<6 where model.skillMetric == nil { _ = try await advanceFocus() }
+            view.layoutSubtreeIfNeeded()
+            for _ in 0..<12 where !(model.modelMetric == .cost && model.agentMetric == .prompts && model.skillMetric == .calls) {
+                _ = try await advanceFocus()
+            }
             guard model.modelMetric == .cost, model.agentMetric == .prompts, model.skillMetric == .calls
-            else { throw Failure.shortcut(line: #line) }
+            else {
+                print("Insights shortcut check failed", "modelMetric:", model.modelMetric, "agentMetric:", String(describing: model.agentMetric), "skillMetric:", String(describing: model.skillMetric))
+                throw Failure.shortcut(line: #line)
+            }
             model.rhythmMetric = .tokens
             model.modelMetric = .tokens
             model.agentMetric = nil

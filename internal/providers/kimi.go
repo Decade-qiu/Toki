@@ -308,10 +308,6 @@ func writeKimiCodeCredentials(path string, creds *kimiCodeCredentials) error {
 	return os.Rename(tmp, path)
 }
 
-func fetchKimiCodeUsagesHTTP(ctx context.Context, accessToken string) (*kimiCodeUsagesResponse, error) {
-	return fetchKimiCodeUsagesHTTPWithClient(ctx, nil, accessToken)
-}
-
 func fetchKimiCodeUsagesHTTPWithClient(ctx context.Context, client *http.Client, accessToken string) (*kimiCodeUsagesResponse, error) {
 	if strings.TrimSpace(accessToken) == "" {
 		return nil, errors.New("missing access token")

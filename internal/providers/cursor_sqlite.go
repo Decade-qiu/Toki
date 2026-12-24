@@ -42,7 +42,7 @@ func readCursorDesktopToken(home string) string {
 	if err != nil {
 		return ""
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var token string
 	if err := db.QueryRow("SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'").Scan(&token); err != nil {

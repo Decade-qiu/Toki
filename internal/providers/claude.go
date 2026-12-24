@@ -241,7 +241,7 @@ func (c *Claude) fetchOAuth(ctx context.Context, token string, customHeaders map
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:

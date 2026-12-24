@@ -302,7 +302,7 @@ func Append(logDir string, entry Entry, maxBytes int64) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if err := file.Chmod(0o600); err != nil {
 		return err
 	}

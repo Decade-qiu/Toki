@@ -41,7 +41,7 @@ func readWindsurfDesktopAPIKey(home string) string {
 	if err != nil {
 		return ""
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var raw string
 	if err := db.QueryRow("SELECT value FROM ItemTable WHERE key = 'windsurfAuthStatus'").Scan(&raw); err != nil {

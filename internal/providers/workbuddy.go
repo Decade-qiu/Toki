@@ -163,11 +163,6 @@ func (w *WorkBuddy) Fetch(ctx context.Context, now time.Time) (domain.QuotaCard,
 	return card, lastErr
 }
 
-func resolveWorkBuddyToken(cred ProviderCredential) (token, region, source string) {
-	r := resolveWorkBuddyAuth(cred)
-	return r.token, r.region, r.source
-}
-
 func resolveWorkBuddyAuth(cred ProviderCredential) workBuddyAuthResolved {
 	if manual := cred.Secret(); manual != "" {
 		return workBuddyAuthResolved{token: manual, source: "manual"}

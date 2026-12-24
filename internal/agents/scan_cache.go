@@ -150,9 +150,9 @@ func scanCacheSourceFingerprint(source string, stated []statedScanFile) string {
 		return ordered[i].file.Path < ordered[j].file.Path
 	})
 	h := sha256.New()
-	fmt.Fprintf(h, "v%d\x00%s\x00%d\x00", scanCacheVersion, source, len(ordered))
+	_, _ = fmt.Fprintf(h, "v%d\x00%s\x00%d\x00", scanCacheVersion, source, len(ordered))
 	for _, sf := range ordered {
-		fmt.Fprintf(h, "%s\x00%d\x00%d\n", sf.file.Path, sf.info.Size(), sf.info.ModTime().UnixNano())
+		_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\n", sf.file.Path, sf.info.Size(), sf.info.ModTime().UnixNano())
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

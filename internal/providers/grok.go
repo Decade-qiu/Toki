@@ -317,20 +317,6 @@ func grokQuotasFromResponse(resp *grokBillingResponse, now time.Time) []MenubarP
 	return out
 }
 
-func grokQuotasFromBilling(cfg *grokBillingConfig, now time.Time) []MenubarPlanQuota {
-	if cfg == nil {
-		return nil
-	}
-	out := make([]MenubarPlanQuota, 0, 2)
-	if q, ok := grokQuotaFromAmounts(PlanQuotaGrokMonthly, "mo", cfg.Used, cfg.MonthlyLimit, cfg.BillingPeriodEnd, now); ok {
-		out = append(out, q)
-	}
-	if q, ok := grokQuotaFromAmounts(PlanQuotaGrokOnDemand, "OD", cfg.OnDemandUsed, cfg.OnDemandCap, cfg.BillingPeriodEnd, now); ok {
-		out = append(out, q)
-	}
-	return out
-}
-
 func grokQuotaFromAmounts(key, label string, used, limit *grokMoneyVal, resetsAt string, now time.Time) (MenubarPlanQuota, bool) {
 	if limit == nil || limit.Val <= 0 {
 		return MenubarPlanQuota{}, false
@@ -360,16 +346,8 @@ func grokQuotaFromAmounts(key, label string, used, limit *grokMoneyVal, resetsAt
 const grokBillingURL = "https://cli-chat-proxy.grok.com/v1/billing"
 const grokSettingsURL = "https://cli-chat-proxy.grok.com/v1/settings"
 
-func fetchGrokUsageHTTP(ctx context.Context, accessToken string) (*grokUsageBundle, error) {
-	return fetchGrokUsageHTTPWithClient(ctx, nil, accessToken, nil)
-}
-
-func fetchGrokUsageHTTPWithHeaders(ctx context.Context, accessToken string, customHeaders map[string]string) (*grokUsageBundle, error) {
-	return fetchGrokUsageHTTPWithClient(ctx, nil, accessToken, customHeaders)
-}
-
 func fetchGrokUsageHTTPWithClient(ctx context.Context, client *http.Client, accessToken string, customHeaders map[string]string) (*grokUsageBundle, error) {
-	if strings.TrimSpace(accessToken) == "" && (customHeaders == nil || len(customHeaders) == 0) {
+	if strings.TrimSpace(accessToken) == "" && len(customHeaders) == 0 {
 		return nil, errors.New("missing access token")
 	}
 	if client == nil {

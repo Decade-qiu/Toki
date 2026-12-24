@@ -385,7 +385,7 @@ func readMonthFile(path string) (monthFile, error) {
 	if err != nil {
 		return monthFile{}, fmt.Errorf("open usage file %s: %w", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	var shard monthFile
 	decoder := json.NewDecoder(io.LimitReader(file, 256<<20))
@@ -455,7 +455,7 @@ func syncDirectory(path string) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	return dir.Sync()
 }
 

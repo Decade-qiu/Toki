@@ -75,7 +75,7 @@ func forEachJSONLLineUntilFromContext(ctx context.Context, path string, offset i
 		if err != nil {
 			return err
 		}
-		defer dec.Close()
+		defer func() { _ = dec.Close() }()
 		r = dec
 	}
 

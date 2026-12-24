@@ -486,7 +486,7 @@ func zedParseTime(s string) time.Time {
 // token usage so dedupe skips already-seen requests across scans.
 func zedRequestDedupKey(threadID, reqID, model string, u *zedTokenUsage) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "zed|%s|%s|%s|%d|%d|%d|%d",
+	_, _ = fmt.Fprintf(h, "zed|%s|%s|%s|%d|%d|%d|%d",
 		threadID, reqID, model, u.InputTokens, u.OutputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens)
 	return zedSourceName + ":" + hex.EncodeToString(h.Sum(nil)[:16])
 }

@@ -59,7 +59,7 @@ func run(args []string) int {
 	if err != nil {
 		return failed
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	if !compatible(paths) {
 		recordDiagnostic(paths.LogDir, diagnostics.Entry{
 			Command: command,
