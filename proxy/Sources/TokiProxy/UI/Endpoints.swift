@@ -26,6 +26,14 @@ extension Panel {
                     chevron
                 }.contentShape(Rectangle()).padding(.horizontal, 4)
             }.buttonStyle(.plain).disabled(locked)
+            Button { detail = .clash } label: {
+                HStack {
+                    Image(systemName: "arrow.triangle.branch")
+                    Text(t("Import from Clash", "从 Clash 导入节点"))
+                    Spacer()
+                    chevron
+                }.contentShape(Rectangle()).padding(.horizontal, 4)
+            }.buttonStyle(.plain).disabled(locked)
         }
     }
 
@@ -43,6 +51,14 @@ extension Panel {
                         }
                         Text(node.address).font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(p.textSecondary).lineLimit(1).truncationMode(.middle)
+                        if let binding = node.clashBinding {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.triangle.branch").font(.system(size: 9.5))
+                                Text("Clash · \(binding.proxyName)").lineLimit(1)
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(p.accent)
+                        }
                         hint(node.kind.label + "  ·  " + t("Apps", "应用") + " \(m.config.users(node.id).count)")
                     }
                     Spacer(minLength: 0)
@@ -77,6 +93,7 @@ extension Panel {
                 copy.name += " 2"
                 copy.username = nil
                 copy.credentialID = nil
+                copy.clashBinding = nil
                 detail = .endpoint(copy)
             }.disabled(locked)
         }
@@ -155,6 +172,9 @@ struct EndpointEditor: View {
             if auth {
                 panel.hint(t("Credentials are kept in Keychain. Use only trusted networks and servers. Proxy authentication is unencrypted.",
                              "密码保存在钥匙串中。代理认证未加密，请仅使用可信网络和节点。"))
+            }
+            if let binding = draft.clashBinding {
+                panel.hint(t("Managed by Clash sync", "由 Clash 自动同步管理") + " · \(binding.proxyName) (\(binding.listenerName))")
             }
             let names = m.config.users(draft.id).map(\.name)
             if !names.isEmpty { panel.hint(t("Used by ", "引用应用 · ") + names.joined(separator: ", ")) }

@@ -28,6 +28,39 @@ enum EndpointKind: String, Codable, CaseIterable {
     var label: String { rawValue.uppercased() }
 }
 
+enum ClashSyncFormat: String, Codable, Equatable, CaseIterable {
+    case javascript
+    case yaml
+}
+
+enum ClashClientKind: String, Codable, Equatable, CaseIterable {
+    case clashVergeRev
+    case clashParty
+    case clashNyanpasu
+    case clashXMeta
+    case custom
+}
+
+struct ClashBinding: Codable, Equatable {
+    var listenerName: String
+    var proxyName: String
+    var isGroup: Bool
+
+    static func validListenerName(_ name: String) -> Bool {
+        guard name.hasPrefix("toki-"), name.count > 5, name.count <= 64 else { return false }
+        return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+}
+
+struct ClashIntegrationConfig: Codable, Equatable {
+    var clientKind: ClashClientKind = .clashVergeRev
+    var host: String = "127.0.0.1"
+    var port: Int = 9097
+    var secretCredentialID: UUID?
+    var targetFilePath: String?
+    var syncFormat: ClashSyncFormat = .javascript
+}
+
 struct Endpoint: Codable, Equatable, Identifiable {
     var id = UUID()
     var name: String
@@ -36,6 +69,7 @@ struct Endpoint: Codable, Equatable, Identifiable {
     var port: Int
     var username: String?
     var credentialID: UUID?
+    var clashBinding: ClashBinding?
     var address: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
     var logLabel: String { "\(kind.label) \(host):\(port)" }
 
@@ -47,6 +81,11 @@ struct Endpoint: Codable, Equatable, Identifiable {
         if let username {
             guard (1...255).contains(username.utf8.count), !username.contains(":"),
                   username.rangeOfCharacter(from: .controlCharacters) == nil else { throw ProxyIssue.password }
+        }
+        if let clashBinding {
+            guard ClashBinding.validListenerName(clashBinding.listenerName),
+                  !clashBinding.proxyName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw ProxyIssue.invalid }
         }
     }
 
@@ -113,6 +152,7 @@ struct ProxyConfiguration: Codable, Equatable {
     var timeout = 3
     var interval = 180
     var defaultPorts = "443"
+    var clash: ClashIntegrationConfig?
     var active: [ProxyApplication] { applications.filter { $0.enabled && $0.rules.contains(where: \.enabled) } }
     var activeIDs: Set<UUID> {
         Set(active.flatMap { app in app.rules.filter(\.enabled).map { $0.endpointID ?? app.endpointID } })
@@ -141,12 +181,20 @@ struct ProxyConfiguration: Codable, Equatable {
     func validate() throws {
         let ids = Set(endpoints.map(\.id))
         let credentials = endpoints.compactMap(\.credentialID)
+        let listenerNames = endpoints.compactMap { $0.clashBinding?.listenerName }
         guard schemaVersion == 1, ids.count == endpoints.count,
               Set(credentials).count == credentials.count, endpoints.count <= 100,
+              Set(listenerNames).count == listenerNames.count,
               defaultEndpointID.map(ids.contains) ?? endpoints.isEmpty,
               (1...60).contains(timeout), (30...3600).contains(interval),
               Set(applications.map { $0.id.lowercased() }).count == applications.count,
               applications.flatMap(\.rules).count <= 5000 else { throw ProxyIssue.invalid }
+        if let clash {
+            guard (1...65535).contains(clash.port), Endpoint.validHost(clash.host) else { throw ProxyIssue.invalid }
+            if let secretID = clash.secretCredentialID, Set(credentials).contains(secretID) {
+                throw ProxyIssue.invalid
+            }
+        }
         _ = try ForwardRule(ports: defaultPorts).ranges()
         for endpoint in endpoints { try endpoint.validate() }
         for app in applications {

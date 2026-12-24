@@ -23,7 +23,7 @@ extension Model {
 }
 
 enum Detail {
-    case picker, catalog, app(ProxyApplication), endpoint(Endpoint), system
+    case picker, catalog, app(ProxyApplication), endpoint(Endpoint), system, clash
 }
 
 struct Panel: View {
@@ -59,6 +59,11 @@ struct Panel: View {
         .background(m.glassBackground ? Color.clear : p.canvas)
         .tint(p.accent)
         .onChange(of: m.selectedTab) { _ in close() }
+        .sheet(item: $m.clashFallback) { presentation in
+            ClashManualFallbackSheet(m: m, p: p, presentation: presentation, onRetryWithFile: nil) {
+                m.clashFallback = nil
+            }
+        }
     }
 
     @ViewBuilder var content: some View {
@@ -68,6 +73,7 @@ struct Panel: View {
         case .app(let app): ApplicationEditor(m: m, panel: self, app: app)
         case .endpoint(let node): EndpointEditor(m: m, panel: self, initial: node)
         case .system: systemProxies
+        case .clash: ClashImportView(m: m, panel: self)
         case nil:
             switch m.selectedTab {
             case .apps: apps
@@ -84,6 +90,7 @@ struct Panel: View {
         case .catalog: return t("Available apps", "可选应用")
         case .app: return t("App settings", "应用配置")
         case .system: return t("System proxies", "系统代理")
+        case .clash: return t("Import from Clash", "从 Clash 导入节点")
         case .endpoint(let node): return m.config.endpoint(node.id) == nil ? t("Add endpoint", "添加节点") : t("Edit endpoint", "编辑节点")
         case nil: return "Proxy"
         }
@@ -235,7 +242,6 @@ struct Panel: View {
     func editorFooter(_ issue: ProxyIssue?, remove: (() -> Void)?, save: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let issue { Text(m.text(issue)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-            if m.phase == .running { hint(t("Routing changes briefly restart forwarding.", "修改转发配置会短暂中断并重启代理。")) }
             HStack {
                 if let remove {
                     Button(t("Remove", "移除"), role: .destructive, action: remove).disabled(locked)

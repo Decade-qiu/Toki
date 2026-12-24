@@ -64,8 +64,10 @@ struct ConfigurationStore {
     func save(_ config: ProxyConfiguration, replacing old: ProxyConfiguration = .init(),
               newSecret: (UUID, String)? = nil) throws {
         try config.validate()
-        let previous = Set(old.endpoints.compactMap(\.credentialID))
-        let next = Set(config.endpoints.compactMap(\.credentialID))
+        var previous = Set(old.endpoints.compactMap(\.credentialID))
+        if let oldClashSecret = old.clash?.secretCredentialID { previous.insert(oldClashSecret) }
+        var next = Set(config.endpoints.compactMap(\.credentialID))
+        if let nextClashSecret = config.clash?.secretCredentialID { next.insert(nextClashSecret) }
         if let (id, password) = newSecret {
             guard next.contains(id), !previous.contains(id) else { throw ProxyIssue.password }
             try credentials.add(password, id: id)

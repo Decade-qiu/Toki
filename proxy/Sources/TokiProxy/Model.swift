@@ -16,6 +16,11 @@ struct ProxyRuntime {
     var running = { Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)) }
     var probe: (Endpoint, String?, Int) async -> ProbeResult = EndpointProbe.test
     var makeSession: () -> BridgeSession = { BridgeProcess() }
+    var fetchClashConnections: (String, Int, String?) async throws -> [ClashConnection] = { host, port, secret in
+        try await ClashClient.fetchConnections(host: host, port: port, secret: secret)
+    }
+    var clashPollVisibleInterval: Duration = .seconds(2)
+    var clashPollHiddenInterval: Duration = .seconds(10)
 }
 
 @MainActor final class Model: ObservableObject {
@@ -37,6 +42,8 @@ struct ProxyRuntime {
     @Published var glassBackground = false
     @Published var language = "zh"
     @Published var storageFailed = false
+    @Published var clashFallback: ClashFallbackPresentation?
+    @Published private(set) var panelVisible = false
     let simulated: Bool
     var onChange: (() -> Void)?
     private let store: ConfigurationStore
@@ -55,6 +62,14 @@ struct ProxyRuntime {
     private var loaded = false
     private var cleanupUnconfirmed = false
     private var lastProbe = Date.distantPast
+    private var clashTracker = ClashConnectionTracker()
+    private var clashPollTask: Task<Void, Never>?
+    private var clashPollGeneration = UUID()
+
+    var activeClashPollInterval: Duration {
+        panelVisible ? runtime.clashPollVisibleInterval : runtime.clashPollHiddenInterval
+    }
+    var isPollingClashConnections: Bool { clashPollTask != nil }
 
     init(simulated: Bool = false, store: ConfigurationStore = ConfigurationStore(), runtime: ProxyRuntime = ProxyRuntime()) {
         self.runtime = runtime
@@ -101,7 +116,7 @@ struct ProxyRuntime {
                            kind: .connection, appID: id))
     }
 
-    func save(_ updated: ProxyConfiguration, secret: (UUID, String)? = nil) throws {
+    func save(_ updated: ProxyConfiguration, secret: (UUID, String)? = nil, syncClash: Bool = true) throws {
         guard loaded, !simulated, !phase.busy else { throw ProxyIssue.invalid }
         try store.save(updated, replacing: config, newSecret: secret)
         let old = config
@@ -111,13 +126,97 @@ struct ProxyRuntime {
             note(.init("Configuration saved", "已保存配置"), kind: .routing, appID: app.id)
         }
         checks = checks.filter { updated.endpoint($0.key) == old.endpoint($0.key) }
+        if syncClash, ClashConfigSync.signature(for: old) != ClashConfigSync.signature(for: updated) {
+            if case .manualFallback(let format, let snippet, let issue) = syncClashIfConfigured() {
+                clashFallback = ClashFallbackPresentation(
+                    format: format,
+                    snippet: snippet,
+                    issue: issue,
+                    targetPath: config.clash?.targetFilePath
+                )
+            }
+        }
         if phase == .running, let profile {
             let next = try? Profile(updated)
             if next.map({ profile.sameRouting(as: $0) }) != true {
                 stop(reload: next != nil)
+            } else {
+                updateClashPolling(immediate: true)
             }
         }
         inspect()
+    }
+
+    func setPanelVisible(_ visible: Bool) {
+        guard panelVisible != visible else { return }
+        panelVisible = visible
+        guard clashPollTask != nil else { return }
+        startClashPolling(immediate: visible)
+    }
+
+    private func updateClashPolling(immediate: Bool) {
+        guard !simulated, phase == .running, ClashConnectionTracker.hasActiveClashBoundApps(in: config) else {
+            stopClashPolling(resetTracker: true)
+            return
+        }
+        if clashPollTask == nil {
+            startClashPolling(immediate: immediate)
+        }
+    }
+
+    private func startClashPolling(immediate: Bool) {
+        clashPollTask?.cancel()
+        let generation = UUID()
+        clashPollGeneration = generation
+        clashPollTask = Task { [weak self] in
+            guard let self else { return }
+            if !immediate {
+                try? await Task.sleep(for: self.activeClashPollInterval)
+            }
+            while !Task.isCancelled {
+                guard self.clashPollGeneration == generation,
+                      self.phase == .running,
+                      let clash = self.config.clash,
+                      ClashConnectionTracker.hasActiveClashBoundApps(in: self.config) else {
+                    break
+                }
+                let host = clash.host
+                let port = clash.port
+                let secret = self.readClashSecret()
+                let fetcher = self.runtime.fetchClashConnections
+
+                let fetched: [ClashConnection]? = await Task.detached(priority: .utility) {
+                    try? await fetcher(host, port, secret)
+                }.value
+
+                guard !Task.isCancelled,
+                      self.clashPollGeneration == generation,
+                      self.phase == .running else {
+                    break
+                }
+
+                if let fetched {
+                    let matches = self.clashTracker.ingest(fetched, config: self.config, now: Date())
+                    for hit in matches {
+                        self.recordConnection(hit.connection, at: hit.time)
+                    }
+                }
+
+                try? await Task.sleep(for: self.activeClashPollInterval)
+            }
+            if self.clashPollGeneration == generation {
+                self.clashPollTask = nil
+            }
+        }
+    }
+
+    private func stopClashPolling(resetTracker: Bool = true) {
+        clashPollGeneration = UUID()
+        clashPollTask?.cancel()
+        clashPollTask = nil
+        if resetTracker {
+            clashTracker.reset()
+        }
     }
 
     func inspect() {
@@ -155,6 +254,39 @@ struct ProxyRuntime {
             let secret = try password ?? node.credentialID.map { try store.credentials.read($0) }
             return await runtime.probe(node, secret, config.timeout)
         } catch { return .auth }
+    }
+
+    func readClashSecret() -> String? {
+        guard !simulated, let id = config.clash?.secretCredentialID else { return nil }
+        return try? store.credentials.read(id)
+    }
+
+    func syncClashIfConfigured(validProxyNames: Set<String>? = nil) -> ClashSyncOutcome? {
+        guard !simulated, let clash = config.clash,
+              let path = clash.targetFilePath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !path.isEmpty else { return nil }
+        let outcome = ClashConfigSync.sync(
+            endpoints: config.endpoints,
+            applications: config.applications,
+            targetURL: URL(fileURLWithPath: path),
+            format: clash.syncFormat,
+            validProxyNames: validProxyNames
+        )
+        switch outcome {
+        case .applied:
+            note(.init("Clash listeners & rules synced", "Clash 监听与分流规则已自动同步"), kind: .endpoint)
+            if clash.syncFormat == .yaml {
+                let secret = readClashSecret()
+                let host = clash.host
+                let port = clash.port
+                Task.detached(priority: .utility) {
+                    _ = await ClashClient.triggerReload(host: host, port: port, secret: secret, configPath: path)
+                }
+            }
+        case .manualFallback(_, _, let issue):
+            note(issue, warning: true, kind: .endpoint)
+        }
+        return outcome
     }
 
     func probe(_ nodes: [Endpoint], user: Bool = false) {
@@ -271,6 +403,8 @@ struct ProxyRuntime {
             for id in Set(profile.routes.map(\.bundle)).sorted() {
                 note(.init("Rules applied", "规则已生效"), kind: .routing, appID: id)
             }
+            clashTracker.reset()
+            updateClashPolling(immediate: true)
         case .forwarded(let connection):
             guard phase == .running else { return }
             recordConnection(connection, at: Date())
@@ -280,6 +414,7 @@ struct ProxyRuntime {
     }
 
     private func fail(_ error: ProxyIssue) {
+        stopClashPolling(resetTracker: true)
         failure = error
         issue = error
         note(error, warning: true, kind: .error)
@@ -289,6 +424,7 @@ struct ProxyRuntime {
     func stop(reload: Bool = false) {
         token = UUID()
         restart = reload
+        stopClashPolling(resetTracker: true)
         if let child {
             if phase != .stopping {
                 phase = .stopping
@@ -303,6 +439,7 @@ struct ProxyRuntime {
     private static let cleanup = ProxyIssue("Rule cleanup unconfirmed. Check ProxyBridge before restarting Toki.",
                                             "未确认规则清理，请检查 ProxyBridge 后重新打开 Toki。")
     private func finished(_ code: Int32) {
+        stopClashPolling(resetTracker: true)
         session.finish(at: Date())
         child = nil
         profile = nil

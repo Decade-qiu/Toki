@@ -6,7 +6,9 @@ import Combine
     let model: Model
 
     init(model: Model) { self.model = model }
-    var nativePageVisible = false
+    var nativePageVisible = false {
+        didSet { model.setPanelVisible(nativePageVisible) }
+    }
     private var timer: Timer?
 
     private var check: AnyCancellable?
@@ -61,6 +63,7 @@ import Combine
     }
 
     func shutdown() {
+        nativePageVisible = false
         check = nil
         timer?.invalidate()
         timer = nil

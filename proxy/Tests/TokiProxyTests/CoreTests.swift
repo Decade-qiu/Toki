@@ -341,4 +341,144 @@ extension CoreTests {
             XCTAssertNotEqual(ProxyLabels.localize("Settings", language: lang), "Settings")
         }
     }
+
+    func testBackwardCompatibleLegacyProxyJSONAndClashValidation() throws {
+        // Legacy proxy.json without `clash` or `clashBinding` fields
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "endpoints": [
+            {
+              "id": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+              "name": "Local",
+              "kind": "socks5",
+              "host": "127.0.0.1",
+              "port": 7890
+            }
+          ],
+          "defaultEndpointID": "BCBD0411-70A7-43AF-AEFE-93FBF95799BA",
+          "applications": [],
+          "timeout": 3,
+          "interval": 180,
+          "defaultPorts": "443"
+        }
+        """
+        let decoded = try JSONDecoder().decode(ProxyConfiguration.self, from: Data(legacyJSON.utf8))
+        try decoded.validate()
+        XCTAssertNil(decoded.clash)
+        XCTAssertNil(decoded.endpoints.first?.clashBinding)
+
+        // Clash validation: invalid listenerName prefix
+        var config = decoded
+        config.endpoints.append(Endpoint(
+            name: "US",
+            host: "127.0.0.1",
+            port: 17891,
+            clashBinding: ClashBinding(listenerName: "bad-prefix", proxyName: "US", isGroup: true)
+        ))
+        XCTAssertThrowsError(try config.validate())
+
+        // Duplicate listenerName
+        config.endpoints[1].clashBinding?.listenerName = "toki-11111111"
+        try config.validate()
+        config.endpoints.append(Endpoint(
+            name: "SG",
+            host: "127.0.0.1",
+            port: 17892,
+            clashBinding: ClashBinding(listenerName: "toki-11111111", proxyName: "SG", isGroup: true)
+        ))
+        XCTAssertThrowsError(try config.validate())
+        config.endpoints[2].clashBinding?.listenerName = "toki-22222222"
+
+        // Clash secretCredentialID must not collide with endpoint credentialID
+        let sharedID = UUID()
+        config.endpoints[0].username = "u"
+        config.endpoints[0].credentialID = sharedID
+        config.clash = ClashIntegrationConfig(
+            clientKind: .clashVergeRev,
+            host: "127.0.0.1",
+            port: 9097,
+            secretCredentialID: sharedID,
+            targetFilePath: "/tmp/Script.js",
+            syncFormat: .javascript
+        )
+        XCTAssertThrowsError(try config.validate())
+
+        // Distinct secretCredentialID passes validation and manages Keychain lifecycle
+        let clashSecretID = UUID()
+        config.clash?.secretCredentialID = clashSecretID
+        try config.validate()
+
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let secrets = MemoryCredentials()
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"), credentials: secrets)
+        var initial = config
+        initial.endpoints[0].username = nil
+        initial.endpoints[0].credentialID = nil
+        try store.save(initial, newSecret: (clashSecretID, "clash-api-secret"))
+        XCTAssertEqual(try secrets.read(clashSecretID), "clash-api-secret")
+        XCTAssertFalse(try String(contentsOf: store.file).contains("clash-api-secret"))
+
+        // Clearing clash secret removes it from Keychain
+        var cleared = initial
+        cleared.clash?.secretCredentialID = nil
+        try store.save(cleared, replacing: initial)
+        XCTAssertNil(secrets.secrets[clashSecretID])
+    }
+
+    func testEmbeddedToolsScansNestedFrameworkHelpers() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fm = FileManager.default
+
+        let appURL = dir.appending(path: "Google Chrome.app")
+        let frameworkURL = appURL.appending(path: "Contents/Frameworks/Google Chrome Framework.framework")
+        let versionDir = frameworkURL.appending(path: "Versions/131.0.6778.86")
+        let helperApp = versionDir.appending(path: "Helpers/Google Chrome Helper.app")
+        let helperMacOS = helperApp.appending(path: "Contents/MacOS")
+        try fm.createDirectory(at: helperMacOS, withIntermediateDirectories: true)
+
+        let infoPlist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>Google Chrome Helper</string>
+            <key>CFBundleIdentifier</key><string>com.google.Chrome.helper</string>
+        </dict></plist>
+        """
+        try Data(infoPlist.utf8).write(to: helperApp.appending(path: "Contents/Info.plist"))
+
+        let helperExec = helperMacOS.appending(path: "Google Chrome Helper")
+        try Data("#!/bin/sh\n".utf8).write(to: helperExec)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperExec.path)
+
+        // Create relative Versions/Current symlink just like Chromium/Chrome bundles
+        try fm.createSymbolicLink(
+            atPath: frameworkURL.appending(path: "Versions/Current").path,
+            withDestinationPath: "131.0.6778.86"
+        )
+
+        let found = EmbeddedTools.candidates(in: appURL.path)
+        XCTAssertEqual(
+            found,
+            ["Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0.6778.86/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper"]
+        )
+
+        // Ensure discovered path passes ProxyConfiguration.validate()
+        var config = ProxyConfiguration()
+        let ep = Endpoint(name: "US", host: "127.0.0.1", port: 17891)
+        config.put(ep, preferred: true)
+        config.applications = [
+            ProxyApplication(
+                bundleID: "com.google.Chrome",
+                name: "Google Chrome",
+                executable: "Google Chrome",
+                path: appURL.path,
+                endpointID: ep.id,
+                helperPaths: found
+            )
+        ]
+        try config.validate()
+    }
 }

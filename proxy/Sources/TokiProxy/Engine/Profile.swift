@@ -109,7 +109,7 @@ struct ForwardedConnection: Equatable {
     let port: UInt16
     let proxyKind: EndpointKind
     let endpointID: UUID?
-
+    var viaClashRule: Bool = false
     var destination: String {
         guard let host else { return "—:\(port)" }
         return host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"

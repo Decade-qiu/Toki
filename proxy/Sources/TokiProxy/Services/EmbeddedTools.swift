@@ -13,22 +13,59 @@ enum EmbeddedTools {
         guard root.pathExtension == "app", safePattern(root.path) else { return [] }
         let fm = FileManager.default
         var result = Set<String>()
-        for folder in ["Frameworks", "Helpers", "XPCServices", "Library/LoginItems"] {
-            let directory = root.appending(path: "Contents/\(folder)")
+
+        func record(_ executable: URL) {
+            let real = executable.resolvingSymlinksInPath().path
+            guard real.hasPrefix(root.path + "/Contents/"), safePattern(real),
+                  fm.isExecutableFile(atPath: real),
+                  (try? executable.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return }
+            result.insert(String(real.dropFirst(root.path.count + 1)))
+        }
+
+        func scanDirectory(_ directory: URL, allowRawExecutables: Bool) {
             let items = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
                                                      options: .skipsHiddenFiles)) ?? []
             for item in items {
-                let executable: URL
-                if ["app", "xpc"].contains(item.pathExtension), let url = Bundle(url: item)?.executableURL {
-                    executable = url
-                } else if folder == "Helpers" { executable = item }
-                else { continue }
-                let real = executable.resolvingSymlinksInPath().path
-                guard real.hasPrefix(root.path + "/Contents/"), safePattern(real),
-                      fm.isExecutableFile(atPath: real),
-                      (try? executable.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
-                result.insert(String(real.dropFirst(root.path.count + 1)))
+                let ext = item.pathExtension.lowercased()
+                if ext == "app" || ext == "xpc" {
+                    if let url = Bundle(url: item)?.executableURL { record(url) }
+                } else if ext == "framework" {
+                    scanFramework(item)
+                } else if allowRawExecutables && ext != "dylib" && ext != "so" {
+                    record(item)
+                }
             }
+        }
+
+        func scanFramework(_ framework: URL) {
+            var visitedDirs = Set<String>()
+            var bases = [URL]()
+            let currentVersion = framework.appending(path: "Versions/Current")
+            if fm.fileExists(atPath: currentVersion.path) {
+                bases.append(currentVersion)
+            } else {
+                let versionsDir = framework.appending(path: "Versions")
+                if let versions = try? fm.contentsOfDirectory(at: versionsDir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles),
+                   versions.count == 1 {
+                    bases.append(versions[0])
+                }
+            }
+            bases.append(framework)
+
+            for base in bases {
+                for sub in ["Helpers", "XPCServices"] {
+                    let subDir = base.appending(path: sub)
+                    let realSub = subDir.resolvingSymlinksInPath().path
+                    guard realSub.hasPrefix(root.path + "/Contents/"),
+                          visitedDirs.insert(realSub).inserted,
+                          fm.fileExists(atPath: realSub) else { continue }
+                    scanDirectory(subDir, allowRawExecutables: sub == "Helpers")
+                }
+            }
+        }
+
+        for folder in ["Frameworks", "Helpers", "XPCServices", "Library/LoginItems"] {
+            scanDirectory(root.appending(path: "Contents/\(folder)"), allowRawExecutables: folder == "Helpers")
         }
         return result.sorted()
     }

@@ -289,6 +289,28 @@ struct ApplicationEditor: View {
     @State private var advanced = false
     var exists: Bool { m.config.applications.contains { $0.id == app.id } }
 
+    private var usesClashEndpoint: Bool {
+        if m.config.endpoint(app.endpointID)?.clashBinding != nil { return true }
+        return app.rules.contains { $0.enabled && m.config.endpoint($0.endpointID ?? app.endpointID)?.clashBinding != nil }
+    }
+
+    private var isBrowserApp: Bool {
+        let id = app.id.lowercased()
+        let name = app.name.lowercased()
+        let browserIDs = [
+            "com.google.chrome", "com.brave.browser", "com.microsoft.edgemac",
+            "company.thebrowser.browser", "com.vivaldi.vivaldi", "org.chromium.chromium",
+            "com.operasoftware.opera", "org.mozilla.firefox", "com.apple.safari"
+        ]
+        if browserIDs.contains(where: { id.hasPrefix($0) }) { return true }
+        return ["chrome", "edge", "brave", "vivaldi", "chromium", "firefox", "safari"].contains { name.contains($0) }
+    }
+
+    private var recommendedNetworkHelper: String? {
+        let expected = app.executable + " Helper"
+        return tools.first { ($0 as NSString).lastPathComponent == expected }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -311,6 +333,28 @@ struct ApplicationEditor: View {
                 panel.toggleRow(m.t("Stop after last followed app exits", "最后一个跟随应用退出时停止"),
                                 Binding(get: { app.stopOnExit ?? true }, set: { app.stopOnExit = $0 }))
                 panel.hint(m.t("Starts all enabled rules. Manual sessions stay on.", "启动全部已启用规则，手动开启的代理不会自动停止。"))
+            }
+            if usesClashEndpoint && isBrowserApp && !tools.isEmpty && app.helpers.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        m.t("Browsers like Chrome send network requests from a Helper process. Select its Helper below so Clash PROCESS-NAME rules match reliably.",
+                            "Chrome 等浏览器的网络请求由 Helper 进程发出，请勾选下方辅助进程（如 \(app.executable) Helper）以确保命中 Clash 独立节点。"),
+                        systemImage: "info.circle"
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(panel.p.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    if let helper = recommendedNetworkHelper {
+                        Button(m.t("Select \((helper as NSString).lastPathComponent)", "一键勾选 \((helper as NSString).lastPathComponent)")) {
+                            app.helperPaths = [helper]
+                            advanced = true
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                    }
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(panel.p.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
             }
             if !tools.isEmpty || !app.helpers.isEmpty {
                 DisclosureGroup(m.t("Helper processes", "辅助进程") + " · \(app.helpers.count)", isExpanded: $advanced) {

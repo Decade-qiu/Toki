@@ -102,7 +102,8 @@ struct ActivityPage: View {
     private func connectionRow(_ connection: ForwardedConnection, app: String?, number: Int, node: String?) -> some View {
         let source = app ?? connection.process
         let helper = connection.process != source && connection.process != connection.appID ? connection.process : nil
-        let route = ["TCP", connection.proxyKind.label, node, helper].compactMap { $0 }.joined(separator: " · ")
+        let transport = connection.viaClashRule ? "Clash" : connection.proxyKind.label
+        let route = ["TCP", transport, node, helper].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Text(source).fontWeight(.medium).lineLimit(1)
