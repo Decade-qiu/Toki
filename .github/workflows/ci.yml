@@ -42,6 +42,32 @@ jobs:
           version: latest
           args: --config .golangci.yml
 
+  swift-format:
+    name: Swift Format & Lint
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      # swift-format output can drift between toolchain releases, so pin the
+      # same Xcode used locally (26.2 / swift-format 6.2.3) instead of the
+      # runner default (16.4). Building and testing stay on Xcode 16.4.
+      - name: Select Xcode for swift-format
+        run: |
+          xcode="/Applications/Xcode_26.2.app"
+          if [ ! -d "$xcode" ]; then
+            xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          if [ -z "$xcode" ]; then
+            echo "No Xcode 26 toolchain found on runner" >&2
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Run swift-format lint
+        run: |
+          xcrun swift-format --version
+          make swift-lint
+
   swift-packages:
     name: Swift Packages (TokiProxy + TokiKit)
     runs-on: macos-15
