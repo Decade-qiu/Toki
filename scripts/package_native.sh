@@ -44,4 +44,5 @@ if [[ "${1:-}" == release ]]; then
     fi
     shasum -a 256 "$zip" > "$zip.sha256"
     cat "$zip.sha256"
+    bash scripts/package_dmg.sh "$app"
 fi

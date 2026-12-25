@@ -16,6 +16,7 @@ snapshot-cache.json
 *.tgz
 *.tar.gz
 *.zip
+*.dmg
 .local/
 
 # Native macOS build products and per-user state

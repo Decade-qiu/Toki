@@ -12,14 +12,17 @@ SWIFT_FORMAT ?= xcrun swift-format
 SWIFT_SOURCES = App Tests \
 	Packages/TokiKit/Package.swift Packages/TokiKit/Sources Packages/TokiKit/Tests \
 	Packages/TokiProxy/Package.swift Packages/TokiProxy/Sources Packages/TokiProxy/Tests Packages/TokiProxy/IntegrationTests
-.PHONY: build app native-app run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt go-fmt swift-fmt swift-lint l10n-check lint
+.PHONY: build app native-app dmg run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt go-fmt swift-fmt swift-lint l10n-check lint
 
 build:
 	$(NATIVE_BUILD) -configuration Release -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" build
 
 app native-app release: build
-	bash scripts/package_native.sh $@
+	SIGN_IDENTITY="$(SIGN_IDENTITY)" bash scripts/package_native.sh $@
 	bash scripts/check_collector.sh "$(CURDIR)/dist/Toki.app/Contents/Helpers/TokiCollector"
+
+dmg: app
+	SIGN_IDENTITY="$(SIGN_IDENTITY)" bash scripts/package_dmg.sh dist/Toki.app
 
 run:
 	@test -d dist/Toki.app || $(MAKE) app
