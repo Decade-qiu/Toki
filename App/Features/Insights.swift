@@ -15,85 +15,123 @@ extension AppModel {
 
 struct Insights: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var reports: ReportState
+
+    init(model: AppModel) {
+        self.model = model
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     var body: some View {
-        if let r = model.report {
+        if let r = reports.report {
             let models = r.tokenRows
             let indices = seriesIndices(models.map(\.name))
             VStack(alignment: .leading, spacing: 13) {
-                agentBreakdown(r)
+                AgentBreakdown(model: model, report: r, pie: model.settings[styleFor: .agents] == .pie)
                 Color.line.frame(height: 1)
-                modelBreakdown(r, rows: models, indices: indices)
+                ModelBreakdown(model: model, report: r, rows: models, indices: indices, pie: model.settings[styleFor: .models] == .pie)
                 Color.line.frame(height: 1)
-                ModelCache(model: model, report: r, indices: indices)
+                ModelCache(model: model, report: r, indices: indices, pie: model.settings[styleFor: .cache] == .pie)
                 if r.hasSkillTokens || r.hasSkillCalls {
                     Color.line.frame(height: 1)
-                    SkillBreakdown(model: model, report: r)
+                    SkillBreakdown(model: model, report: r, pie: model.settings[styleFor: .skills] == .pie)
                 }
                 if !r.mcpRows.isEmpty {
                     Color.line.frame(height: 1)
-                    MCPBreakdown(model: model, report: r)
+                    MCPBreakdown(model: model, report: r, pie: model.settings[styleFor: .mcp] == .pie)
                 }
             }
         }
     }
+}
 
-    private func modelBreakdown(_ report: Report, rows: [InsightRow], indices: [String: Int]) -> some View {
-        let cost = model.modelMetric == .cost
+private struct ModelBreakdown: View {
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
+    let report: Report
+    let rows: [InsightRow]
+    let indices: [String: Int]
+    let pie: Bool
+
+    init(model: AppModel, report: Report, rows: [InsightRow], indices: [String: Int], pie: Bool) {
+        self.model = model
+        self.report = report
+        self.rows = rows
+        self.indices = indices
+        self.pie = pie
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
+
+    var body: some View {
+        let cost = interaction.modelMetric == .cost
         let values = cost ? report.costRows : rows
         let format: UsageFormat = cost ? .cost : .tokens
-        return InsightBlock(model: model, section: .models, summary: format.display(values.reduce(0) { $0 + $1.value })) {
-            let unpriced = model.modelMetric == .cost ? report.unpriced : []
+        InsightBlock(model: model, section: .models, summary: format.display(values.reduce(0) { $0 + $1.value }), pie: pie) {
+            let unpriced = interaction.modelMetric == .cost ? report.unpriced : []
             if !unpriced.isEmpty {
                 Text(model.counted("Unpriced count", unpriced.count, "{count} unpriced", "{count} 个未计价"))
                     .font(.caption).foregroundStyle(Color.muted).help(unpriced.joined(separator: "\n"))
             }
             MetricSwitch(
                 options: [(.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用"))],
-                selection: model.modelMetric
-            ) { model.modelMetric = $0 }
+                selection: interaction.modelMetric
+            ) { interaction.modelMetric = $0 }
         } content: {
-            BreakdownRows(model: model, section: .models, rows: values, format: format, indices: indices)
+            BreakdownRows(model: model, section: .models, rows: values, format: format, pie: pie, indices: indices)
         }
     }
+}
 
-    private func agentBreakdown(_ report: Report) -> some View {
-        let rawMetric = model.agentMetric ?? report.defaultAgentMetric
+private struct AgentBreakdown: View {
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
+    let report: Report
+    let pie: Bool
+
+    init(model: AppModel, report: Report, pie: Bool) {
+        self.model = model
+        self.report = report
+        self.pie = pie
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
+
+    var body: some View {
+        let rawMetric = interaction.agentMetric ?? report.defaultAgentMetric
         let metric = rawMetric == .messages ? report.defaultAgentMetric : rawMetric
         let rows = report.sourceRows(for: metric)
         let summary =
             rows.isEmpty
             ? model.t("No data for this period", "当前周期暂无数据")
             : metric.format.display(rows.reduce(0) { $0 + $1.value }) + " · " + "\(rows.count) " + model.t("agents", "个工具")
-        return InsightBlock(model: model, section: .agents, summary: summary) {
+        InsightBlock(model: model, section: .agents, summary: summary, pie: pie) {
             MetricSwitch(
                 options: [
                     (.tokens, model.t("Tokens", "Tokens")), (.cost, model.t("Cost", "费用")),
                     (.sessions, model.t("Sessions", "会话")), (.prompts, model.t("Prompts", "用户消息")),
                 ], selection: metric
-            ) { model.agentMetric = $0 }
+            ) { interaction.agentMetric = $0 }
         } content: {
             if metric == .prompts, (report.userMessages ?? 0) > 0, rows.isEmpty {
                 Text(model.t("Refresh to view prompt details", "刷新后可查看用户消息明细")).foregroundStyle(Color.muted)
             } else {
                 BreakdownRows(
                     model: model, section: .agents, rows: rows,
-                    format: metric.format, indices: seriesIndices((report.bySource ?? []).map(\.name)))
+                    format: metric.format, pie: pie, indices: seriesIndices((report.bySource ?? []).map(\.name)))
             }
         }
     }
 }
 
 private struct InsightBlock<Controls: View, Content: View>: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     let section: InsightSection
     let summary: String
+    let pie: Bool
     @ViewBuilder let controls: () -> Controls
     @ViewBuilder let content: () -> Content
     @Environment(\.exportingPage) private var exporting
 
     var body: some View {
-        let pie = model.settings[styleFor: section] == .pie
         let title = model.insightTitle(section)
         VStack(alignment: .leading, spacing: 11) {
             ViewThatFits(in: .horizontal) {
@@ -208,17 +246,26 @@ private func shareText(_ share: Double) -> String {
 }
 
 private struct MoreRows: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
     let section: InsightSection
     let count: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.tokiAccent) private var accent
+
+    init(model: AppModel, section: InsightSection, count: Int) {
+        self.model = model
+        self.section = section
+        self.count = count
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
+
     var body: some View {
         if count > 5 {
-            let open = model.breakdowns.contains(section)
+            let open = interaction.breakdowns.contains(section)
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                    if open { model.breakdowns.remove(section) } else { model.breakdowns.insert(section) }
+                    if open { interaction.breakdowns.remove(section) } else { interaction.breakdowns.insert(section) }
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -232,10 +279,13 @@ private struct MoreRows: View {
 }
 
 private struct BreakdownRows: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
+    @ObservedObject private var reports: ReportState
     let section: InsightSection
     let rows: [InsightRow]
     let format: UsageFormat
+    let pie: Bool
     var indices: [String: Int] = [:]
     var hitRate: ((Int) -> Double)?
     var detail: ((Int) -> String)?
@@ -243,7 +293,21 @@ private struct BreakdownRows: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focus: Int?
 
-    private var pie: Bool { model.settings[styleFor: section] == .pie }
+    init(
+        model: AppModel, section: InsightSection, rows: [InsightRow], format: UsageFormat, pie: Bool, indices: [String: Int] = [:],
+        hitRate: ((Int) -> Double)? = nil, detail: ((Int) -> String)? = nil
+    ) {
+        self.model = model
+        self.section = section
+        self.rows = rows
+        self.format = format
+        self.pie = pie
+        self.indices = indices
+        self.hitRate = hitRate
+        self.detail = detail
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     var body: some View {
         let total = rows.reduce(Int64(0)) { $0 + $1.value }
@@ -262,7 +326,7 @@ private struct BreakdownRows: View {
                 }
                 .frame(minHeight: 104)
             }
-            .onChange(of: model.range) { _ in focus = nil }
+            .onChange(of: reports.range) { _ in focus = nil }
             .onChange(of: rows.map(\.name)) { _ in focus = nil }
             .onDisappear { focus = nil }
         } else {
@@ -273,13 +337,13 @@ private struct BreakdownRows: View {
     private func color(_ i: Int) -> Color { seriesColor(indices[rows[i].name] ?? i, accent) }
 
     @ViewBuilder private func entries(total: Int64) -> some View {
-        let expanded = model.breakdowns.contains(section)
+        let expanded = interaction.breakdowns.contains(section)
         ForEach(0..<(expanded ? rows.count : min(5, rows.count)), id: \.self) { i in
             let item = rows[i]
             let share = Double(item.value) / Double(max(1, total))
             let info = detail?(i) ?? (item.name + " · " + format.display(item.value, exact: true))
             let key = (section == .skills ? "skill:" : "mcp:") + item.name
-            let open = model.drilldowns.contains(key)
+            let open = interaction.drilldowns.contains(key)
             VStack(alignment: .leading, spacing: 5) {
                 Group {
                     if item.models.isEmpty {
@@ -287,7 +351,7 @@ private struct BreakdownRows: View {
                     } else {
                         Button {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                                if open { model.drilldowns.remove(key) } else { model.drilldowns.insert(key) }
+                                if open { interaction.drilldowns.remove(key) } else { interaction.drilldowns.insert(key) }
                             }
                         } label: {
                             label(i, share: share, open: open)
@@ -385,9 +449,10 @@ private struct BreakdownRows: View {
 }
 
 private struct ModelCache: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     let report: Report
     let indices: [String: Int]
+    let pie: Bool
 
     var body: some View {
         let rows = report.cacheRows
@@ -396,7 +461,7 @@ private struct ModelCache: View {
         let overallRate = totalPrompt > 0 ? Double(totalCached) / Double(totalPrompt) : report.totals.cacheHitRate
 
         let summary = rows.isEmpty ? "—" : compact(totalCached) + " · " + shareText(overallRate) + " " + model.t("hit", "命中")
-        InsightBlock(model: model, section: .cache, summary: summary) {
+        InsightBlock(model: model, section: .cache, summary: summary, pie: pie) {
             Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
         } content: {
             if rows.isEmpty {
@@ -411,7 +476,7 @@ private struct ModelCache: View {
                 BreakdownRows(
                     model: model, section: .cache,
                     rows: rows.map { InsightRow(name: $0.name, value: $0.cached) },
-                    format: .tokens, indices: indices,
+                    format: .tokens, pie: pie, indices: indices,
                     hitRate: { rows[$0].hitRate }, detail: { tooltip(rows[$0]) })
             }
         }
@@ -421,7 +486,7 @@ private struct ModelCache: View {
         var parts = [
             row.name,
             model.t("Hit rate ", "命中率 ") + shareText(row.hitRate),
-            model.t("Cached ", "缓存读取 ") + row.cached.formatted(),
+            model.t("Cache read ", "缓存读取 ") + row.cached.formatted(),
             model.t("Uncached input ", "未命中输入 ") + row.input.formatted(),
         ]
         if row.cacheCreation > 0 {
@@ -432,12 +497,21 @@ private struct ModelCache: View {
 }
 
 private struct SkillBreakdown: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
     let report: Report
+    let pie: Bool
+
+    init(model: AppModel, report: Report, pie: Bool) {
+        self.model = model
+        self.report = report
+        self.pie = pie
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
 
     var body: some View {
         let hasBoth = report.hasSkillTokens && report.hasSkillCalls
-        let activeMetric: SkillMetric = hasBoth ? (model.skillMetric ?? report.defaultSkillMetric) : report.defaultSkillMetric
+        let activeMetric: SkillMetric = hasBoth ? (interaction.skillMetric ?? report.defaultSkillMetric) : report.defaultSkillMetric
         let isCount = activeMetric == .calls
         let rows = report.skillRows(for: activeMetric)
         let total = rows.reduce(Int64(0)) { $0 + $1.value }
@@ -445,18 +519,18 @@ private struct SkillBreakdown: View {
             isCount
             ? model.counted("Call count", Int(total), "{count} calls", "{count} 次调用")
             : compact(total) + " Tokens"
-        InsightBlock(model: model, section: .skills, summary: summary) {
+        InsightBlock(model: model, section: .skills, summary: summary, pie: pie) {
             if hasBoth {
                 MetricSwitch(
                     options: [(.tokens, model.t("Tokens", "Tokens")), (.calls, model.t("Calls", "调用"))],
                     selection: activeMetric
-                ) { model.skillMetric = $0 }
+                ) { interaction.skillMetric = $0 }
             } else {
                 Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
             }
         } content: {
             BreakdownRows(
-                model: model, section: .skills, rows: rows, format: isCount ? .count : .tokens,
+                model: model, section: .skills, rows: rows, format: isCount ? .count : .tokens, pie: pie,
                 detail: { skillTooltip(rows[$0], isCount: isCount) })
         }
     }
@@ -479,18 +553,19 @@ private struct SkillBreakdown: View {
 }
 
 private struct MCPBreakdown: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     let report: Report
+    let pie: Bool
 
     var body: some View {
         let rows = report.mcpRows
         let total = rows.reduce(Int64(0)) { $0 + $1.value }
         let summary = total.formatted() + " · " + "\(rows.count) " + model.t("servers", "个服务")
-        InsightBlock(model: model, section: .mcp, summary: summary) {
+        InsightBlock(model: model, section: .mcp, summary: summary, pie: pie) {
             Text(summary).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted)
         } content: {
             BreakdownRows(
-                model: model, section: .mcp, rows: rows, format: .count,
+                model: model, section: .mcp, rows: rows, format: .count, pie: pie,
                 detail: { i in
                     rows[i].name + " · " + model.counted("Call count", Int(rows[i].value), "{count} calls", "{count} 次调用")
                 })
@@ -499,7 +574,7 @@ private struct MCPBreakdown: View {
 }
 
 private struct ModelDrilldownList: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     let rows: [ModelBreakdownRow]
     let count: Bool
     let narrow: Bool

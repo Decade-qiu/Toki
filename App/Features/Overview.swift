@@ -5,12 +5,19 @@ import TokiProxy
 
 struct Overview: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var reports: ReportState
     @Environment(\.tokiAccent) private var accent
     @Environment(\.exportingPage) private var exporting
     let data: Dashboard
 
+    init(model: AppModel, data: Dashboard) {
+        self.model = model
+        self.data = data
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
+
     var body: some View {
-        if let report = model.report {
+        if let report = reports.report {
             VStack(spacing: 16) {
                 if model.isPanelVisible && !exporting {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -39,7 +46,7 @@ struct Overview: View {
             if data.settings.visualDesign == "legacy" {
                 ClassicSummary(model: model, report: report)
             } else {
-                Hero(model: model, report: report, generated: data.snapshot.generatedAt, now: now)
+                Hero(model: model, report: report, generated: data.snapshot.generatedAt, now: now, canCompare: model.canCompare)
             }
             if !data.providers.isEmpty {
                 Quotas(model: model, data: data, now: now)
@@ -49,11 +56,12 @@ struct Overview: View {
 }
 
 private struct Hero: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @Environment(\.tokiAccent) private var accent
     let report: Report
     let generated: Date
     let now: Date
+    let canCompare: Bool
 
     var body: some View {
         let totals = report.totals
@@ -66,7 +74,7 @@ private struct Hero: View {
                             .font(.system(size: 28, weight: .bold, design: .monospaced))
                             .minimumScaleFactor(0.65)
                             .help(totals.total.formatted())
-                        if let delta = report.deltaTokensPercent, delta != 0, model.canCompare {
+                        if let delta = report.deltaTokensPercent, delta != 0, canCompare {
                             let tint: Color = delta > 0 ? .dangerInk : accent
                             Text((delta > 0 ? "▲" : "▼") + String(format: "%.1f%%", abs(delta)))
                                 .font(.system(size: 10, weight: .bold)).minimumScaleFactor(0.75)
@@ -123,11 +131,19 @@ private struct Hero: View {
 }
 
 private struct Quotas: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
     @Environment(\.tokiAccent) private var accent
     let data: Dashboard
     let now: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(model: AppModel, data: Dashboard, now: Date) {
+        self.model = model
+        self.data = data
+        self.now = now
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -147,7 +163,7 @@ private struct Quotas: View {
 
     private func provider(_ plan: Provider) -> some View {
         let meters = plan.meters
-        let expanded = model.expanded.contains(plan.id)
+        let expanded = interaction.expanded.contains(plan.id)
         let extra = meters.count - 2
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -160,7 +176,7 @@ private struct Quotas: View {
                 if extra > 0 {
                     Button {
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                            if expanded { model.expanded.remove(plan.id) } else { model.expanded.insert(plan.id) }
+                            if expanded { interaction.expanded.remove(plan.id) } else { interaction.expanded.insert(plan.id) }
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -243,9 +259,16 @@ private struct Quotas: View {
 }
 
 private struct ClassicSummary: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var reports: ReportState
     let report: Report
     @Environment(\.tokiAccent) private var accent
+
+    init(model: AppModel, report: Report) {
+        self.model = model
+        self.report = report
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -256,8 +279,8 @@ private struct ClassicSummary: View {
                         model.selectRange(.preset(period))
                     } label: {
                         Text(text[period] ?? "").frame(maxWidth: .infinity).padding(.vertical, 5)
-                            .background(model.range == .preset(period) ? accent.opacity(0.16) : .clear, in: Capsule())
-                            .foregroundStyle(model.range == .preset(period) ? accent : Color.muted)
+                            .background(reports.range == .preset(period) ? accent.opacity(0.16) : .clear, in: Capsule())
+                            .foregroundStyle(reports.range == .preset(period) ? accent : Color.muted)
                     }.buttonStyle(.plain)
                 }
             }

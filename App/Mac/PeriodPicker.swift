@@ -3,7 +3,13 @@ import SwiftUI
 import TokiCore
 
 struct PeriodPicker: NSViewRepresentable {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var reports: ReportState
+
+    init(model: AppModel) {
+        self.model = model
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     private final class MenuControl: NSPopUpButton {
         override func draw(_ dirtyRect: NSRect) {}
@@ -31,7 +37,8 @@ struct PeriodPicker: NSViewRepresentable {
             button.removeAllItems()
             button.addItems(withTitles: titles)
         }
-        button.selectItem(at: context.coordinator.selectedIndex)
+        let selected = UsageRange.shortcuts.firstIndex(of: reports.range) ?? UsageRange.shortcuts.count
+        button.selectItem(at: selected)
         button.setAccessibilityValue(model.periodName)
     }
 
@@ -57,13 +64,17 @@ struct PeriodPicker: NSViewRepresentable {
 }
 
 struct DateRangeEditor: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var reports: ReportState
+    @ObservedObject private var interaction: ViewInteractionState
     @State private var start: Date
     @State private var end: Date
     let today: Date
 
     init(model: AppModel) {
         self.model = model
+        _reports = ObservedObject(wrappedValue: model.reports)
+        _interaction = ObservedObject(wrappedValue: model.interaction)
         let cal = model.calendar
         let now = model.dashboard?.snapshot.generatedAt ?? .now
         today = cal.startOfDay(for: now)
@@ -92,11 +103,11 @@ struct DateRangeEditor: View {
             }
             HStack {
                 Spacer()
-                Button(model.t("Cancel", "取消")) { model.editingDates = false }.keyboardShortcut(.cancelAction)
+                Button(model.t("Cancel", "取消")) { interaction.editingDates = false }.keyboardShortcut(.cancelAction)
                 Button(model.t("Apply", "应用")) {
-                    model.customDates = value
+                    reports.customDates = value
                     model.selectRange(value)
-                    model.editingDates = false
+                    interaction.editingDates = false
                 }.keyboardShortcut(.defaultAction).disabled(!valid)
             }
         }.padding(16).frame(width: 284).environment(\.calendar, cal)

@@ -1,3 +1,4 @@
+import Combine
 import TokiCore
 import TokiData
 import XCTest
@@ -115,6 +116,7 @@ final class AppModelTests: XCTestCase {
 
         model.expanded.insert("codex")
         model.modelMetric = .cost
+        model.editingDates = true
         model.reload(useSample: false)
         for _ in 0..<40 where model.dashboard == nil && model.failure == nil {
             try? await Task.sleep(for: .milliseconds(10))
@@ -123,6 +125,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.sample)
         XCTAssertTrue(model.expanded.isEmpty)
         XCTAssertEqual(model.modelMetric, .tokens)
+        XCTAssertTrue(model.interaction.expanded.isEmpty)
+        XCTAssertEqual(model.interaction.modelMetric, .tokens)
+        XCTAssertEqual(model.reports.range, .preset(.month))
+        XCTAssertFalse(model.editingDates)
         XCTAssertNotNil(model.dashboard)
+    }
+
+    func testInteractionChangesDoNotPublishAppModel() {
+        let model = makeModel()
+        var appModelChanges = 0
+        var interactionChanges = 0
+        let appModelSink = model.objectWillChange.sink { _ in appModelChanges += 1 }
+        let interactionSink = model.interaction.objectWillChange.sink { _ in interactionChanges += 1 }
+
+        model.interaction.expanded.insert("codex")
+        model.interaction.trendMetric = .cost
+        model.interaction.selectedDay = LocalDay(Date(), calendar: model.calendar)
+
+        XCTAssertEqual(appModelChanges, 0)
+        XCTAssertEqual(interactionChanges, 3)
+        withExtendedLifetime((appModelSink, interactionSink)) {}
+    }
+
+    func testReportStateChangesDoNotPublishAppModel() {
+        let model = makeModel()
+        var appModelChanges = 0
+        var reportChanges = 0
+        let appModelSink = model.objectWillChange.sink { _ in appModelChanges += 1 }
+        let reportSink = model.reports.objectWillChange.sink { _ in reportChanges += 1 }
+
+        model.reports.range = .preset(.week)
+        model.reports.rhythmFilter.source = "codex"
+
+        XCTAssertEqual(appModelChanges, 0)
+        XCTAssertGreaterThanOrEqual(reportChanges, 2)
+        XCTAssertEqual(model.range, .preset(.week))
+        withExtendedLifetime((appModelSink, reportSink)) {}
     }
 }

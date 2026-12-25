@@ -266,7 +266,7 @@ enum ProviderCredentialsStore {
 }
 
 struct ProviderCredentialEditor: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @Environment(\.tokiAccent) private var accent
     let spec: ProviderCredentialSpec
     let existing: ProviderCredentialEntry

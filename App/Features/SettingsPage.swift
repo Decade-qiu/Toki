@@ -7,6 +7,7 @@ import TokiProxy
 
 struct SettingsPage: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
     @Environment(\.colorScheme) var scheme
     @Environment(\.tokiAccent) var accent
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -15,6 +16,11 @@ struct SettingsPage: View {
     @State private var noticeTask: Task<Void, Never>?
     @State var expandedCredentialID: String?
     @State var credentialsDoc = ProviderCredentialsDocument()
+
+    init(model: AppModel) {
+        self.model = model
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
 
     var settings: Preferences { model.settings }
     func t(_ en: String, _ zh: String) -> String { model.t(en, zh) }
@@ -30,7 +36,7 @@ struct SettingsPage: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(model.settingsSection.map(sectionTitle) ?? t("Settings", "设置"))
+                Text(interaction.settingsSection.map(sectionTitle) ?? t("Settings", "设置"))
                     .font(.system(size: 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.horizontal, 56)
                 HStack {
@@ -49,7 +55,7 @@ struct SettingsPage: View {
             Color.line.frame(height: 1)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
-                    switch model.settingsSection {
+                    switch interaction.settingsSection {
                     case .statusBar: statusBar
                     case .providers: providers
                     case .window: window
@@ -72,7 +78,7 @@ struct SettingsPage: View {
                         general
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 14)
-            }.id(model.settingsSection)
+            }.id(interaction.settingsSection)
         }
         .font(.system(size: 11.5, weight: .semibold))
         .foregroundStyle(Color.ink)
@@ -80,7 +86,7 @@ struct SettingsPage: View {
         .onAppear {
             shortcut = settings.popoverHotkey ?? "Cmd+Shift+K"
         }
-        .onChange(of: model.settingsSection) { next in
+        .onChange(of: interaction.settingsSection) { next in
             expandedCredentialID = nil
             credentialsDoc = next == .providers ? ProviderCredentialsStore.load() : ProviderCredentialsDocument()
         }
@@ -232,7 +238,7 @@ struct SettingsPage: View {
                 Text(t("Week starts on", "每周开始于"))
                 Spacer()
                 Picker("", selection: binding(\.firstWeekday, 0)) {
-                    Text(t("System", "跟随系统")).tag(0)
+                    Text(t("Follow system", "跟随系统")).tag(0)
                     Text(t("Monday", "星期一")).tag(2)
                     Text(t("Sunday", "星期日")).tag(1)
                 }.labelsHidden().frame(width: 125)
@@ -360,7 +366,7 @@ struct SettingsPage: View {
 
     private func link(_ section: SettingsSection, _ icon: String) -> some View {
         Button {
-            model.settingsSection = section
+            interaction.settingsSection = section
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: icon).foregroundStyle(accent).frame(width: 18)

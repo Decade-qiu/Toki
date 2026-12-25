@@ -47,7 +47,8 @@ struct Activity: View {
 }
 
 private struct ActivityWeeks: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
     let series: ChartCache.ActivityData
     let points: [Bucket]
     let peak: Int64
@@ -60,6 +61,22 @@ private struct ActivityWeeks: View {
     @Environment(\.colorScheme) private var scheme
     @State private var hover: Int?
     @State private var focused: Int?
+
+    init(
+        model: AppModel, series: ChartCache.ActivityData, points: [Bucket], peak: Int64, colors: [Color], span: Int,
+        label: String, language: String, exporting: Bool
+    ) {
+        self.model = model
+        self.series = series
+        self.points = points
+        self.peak = peak
+        self.colors = colors
+        self.span = span
+        self.label = label
+        self.language = language
+        self.exporting = exporting
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
 
     private func detail(_ index: Int) -> ActivityDetail {
         let day = points[index]
@@ -86,7 +103,7 @@ private struct ActivityWeeks: View {
         let selected =
             exporting
             ? nil
-            : model.selectedDay?.date(in: model.calendar).flatMap { date in
+            : interaction.selectedDay?.date(in: model.calendar).flatMap { date in
                 points.firstIndex { $0.date == date }
             }
         let peakDay = series.peakIndex
@@ -138,7 +155,7 @@ private struct ActivityWeeks: View {
                 ) { index in
                     guard points.indices.contains(index) else { return }
                     let day = LocalDay(points[index].date, calendar: model.calendar)
-                    model.selectedDay = model.selectedDay == day ? nil : day
+                    interaction.selectedDay = interaction.selectedDay == day ? nil : day
                 }
             }
         }
@@ -191,9 +208,9 @@ private struct ActivityWeeks: View {
         .padding(.top, 8)
         Button {
             if expanded {
-                model.selectedDay = nil
+                interaction.selectedDay = nil
             } else if let target = displayed {
-                model.selectedDay = LocalDay(points[target].date, calendar: model.calendar)
+                interaction.selectedDay = LocalDay(points[target].date, calendar: model.calendar)
             }
         } label: {
             HStack(spacing: 4) {
@@ -221,7 +238,7 @@ private struct ActivityWeeks: View {
         .buttonStyle(.plain)
         .disabled(displayed == nil)
         .padding(.top, 8)
-        if let selected, let day = model.selectedDay {
+        if let selected, let day = interaction.selectedDay {
             let activeIndex = activeHover ?? activeFocused ?? selected
             ActivityDetailPanel(
                 model: model, detail: detail(activeIndex),

@@ -3,7 +3,14 @@ import TokiCore
 
 struct DashboardView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var reports: ReportState
     var exporting = false
+
+    init(model: AppModel, exporting: Bool = false) {
+        self.model = model
+        self.exporting = exporting
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     var body: some View {
         let scheme = model.colorScheme ?? systemScheme
@@ -14,6 +21,7 @@ struct DashboardView: View {
             default: dashboard
             }
         }
+        .id(model.language)
         .background {
             WindowCanvasBackground(
                 canvas: palette.canvas,
@@ -43,7 +51,7 @@ struct DashboardView: View {
             } else {
                 ScrollView(showsIndicators: false) {
                     content.background {
-                        if model.report != nil {
+                        if reports.report != nil {
                             DashboardScrollAnchor(navigation: model.activityNavigation, page: model.page)
                         }
                     }
@@ -62,25 +70,17 @@ struct DashboardView: View {
                     Text(model.message + (model.collection == .partial ? "" : model.t(" · Last known values", " · 上次读取的数值")))
                         .font(.caption).foregroundStyle(Color.fresh)
                 }
-                if model.reportFailed {
+                if reports.reportFailed {
                     Text(model.t("History unavailable", "历史数据不可用"))
                     Button(model.t("Retry", "重试")) { model.loadReport() }
-                } else if model.report == nil {
+                } else if reports.report == nil {
                     ProgressView().controlSize(.small).padding(.top, 48)
                 }
                 if model.page == .insights, let original = model.activityNavigation.previous, !exporting {
-                    HStack {
-                        Text(model.selectedDay?.key ?? model.periodName).monospacedDigit()
-                        Spacer()
-                        Button {
-                            model.navigate(.activity)
-                        } label: {
-                            Label(model.name(original), systemImage: "arrow.uturn.backward")
-                        }.buttonStyle(.borderless)
-                    }
+                    DailyInsightsReturn(model: model, previous: original)
                     Color.line.frame(height: 1)
                 }
-                if let report = model.report {
+                if let report = reports.report {
                     switch model.page {
                     case .overview: Overview(model: model, data: data)
                     case .activity:
@@ -133,8 +133,40 @@ private struct ExportRoundedClip: ViewModifier {
     }
 }
 
+private struct DailyInsightsReturn: View {
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
+    @ObservedObject private var reports: ReportState
+    let previous: UsageRange
+
+    init(model: AppModel, previous: UsageRange) {
+        self.model = model
+        self.previous = previous
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
+
+    var body: some View {
+        HStack {
+            Text(interaction.selectedDay?.key ?? model.periodName).monospacedDigit()
+            Spacer()
+            Button {
+                model.navigate(.activity)
+            } label: {
+                Label(model.name(previous), systemImage: "arrow.uturn.backward")
+            }.buttonStyle(.borderless)
+        }
+    }
+}
+
 private struct Header: View {
     @ObservedObject var model: AppModel
+    @ObservedObject private var reports: ReportState
+
+    init(model: AppModel) {
+        self.model = model
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
     private static let logo: NSImage = {
         if let url = Bundle.main.url(forResource: "toki", withExtension: "png"),
             let image = NSImage(contentsOf: url)
@@ -204,7 +236,7 @@ private struct Header: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(copied == nil ? Color.muted : copied == true ? accent : Color.dangerInk)
                 }
-                .disabled(model.report == nil || (model.page == .activity && !model.rhythmFilter.isEmpty && model.filteredHours == nil))
+                .disabled(reports.report == nil || (model.page == .activity && !reports.rhythmFilter.isEmpty && reports.filteredHours == nil))
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .help(model.t("Copy full page", "复制完整页面") + " (⇧⌘C)")
                 .accessibilityLabel(model.t("Copy full page", "复制完整页面"))
@@ -254,14 +286,33 @@ private struct Header: View {
         .frame(height: 46)
     }
 
+    private var period: some View {
+        PeriodChrome(model: model, exporting: exporting)
+    }
+}
+
+private struct PeriodChrome: View {
+    let model: AppModel
+    @ObservedObject private var reports: ReportState
+    @ObservedObject private var interaction: ViewInteractionState
+    let exporting: Bool
+    @Environment(\.tokiAccent) private var accent
+
+    init(model: AppModel, exporting: Bool) {
+        self.model = model
+        self.exporting = exporting
+        _reports = ObservedObject(wrappedValue: model.reports)
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+    }
+
     private var displayPeriod: String {
-        if exporting, case .custom(let first, let last) = model.range {
+        if exporting, case .custom(let first, let last) = reports.range {
             return first == last ? first.key : first.key + " – " + last.key
         }
         return model.periodName
     }
 
-    private var period: some View {
+    var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "clock").foregroundStyle(accent).font(.system(size: 10))
             Text(displayPeriod).font(.system(size: 11.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -273,7 +324,7 @@ private struct Header: View {
         .overlay {
             if !exporting {
                 PeriodPicker(model: model)
-                    .popover(isPresented: $model.editingDates) { DateRangeEditor(model: model) }
+                    .popover(isPresented: $interaction.editingDates) { DateRangeEditor(model: model) }
             }
         }
         .help(model.t("Usage period", "用量周期"))

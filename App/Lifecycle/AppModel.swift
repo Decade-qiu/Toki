@@ -15,30 +15,120 @@ enum ModelMetric { case tokens, cost }
 
 @MainActor
 final class AppModel: ObservableObject {
+    let interaction = ViewInteractionState()
+    let reports = ReportState()
     @Published private(set) var dashboard: Dashboard?
     @Published private(set) var settings = Preferences()
     private(set) var calendar: Calendar = AppModel.makeCalendar(firstWeekday: nil)
     @Published private(set) var loading = false
     @Published private(set) var failure: SourceError?
-    @Published var range: UsageRange = .preset(.month) {
-        didSet { if range != oldValue { loadReport() } }
-    }
-    @Published var editingDates = false
-    var customDates: UsageRange?
-    @Published var report: Report?
-    @Published var reportFailed = false
-    var reportCalendar: Calendar?
-    var reportTask: Task<Void, Never>?
-    var reportCache: [(ReportWindow, Report)] = []
-    var bars: [Bucket] = []
     @Published private(set) var page: Page = .overview {
         didSet {
             if page == .activity && oldValue != page && !rhythmFilter.isEmpty && filteredHours == nil { loadRhythm() }
         }
     }
     let activityNavigation = ActivityNavigation()
-    @Published var selectedDay: LocalDay?
-    @Published var settingsSection: SettingsSection?
+    @Published private(set) var sample: Bool
+
+    // Forwarded so existing coordinators, smoke checks and tests can keep using
+    // AppModel as the façade. These are not @Published: SwiftUI views must
+    // observe `interaction` / `reports` to refresh when the values change.
+    var range: UsageRange {
+        get { reports.range }
+        set { reports.range = newValue }
+    }
+    var editingDates: Bool {
+        get { interaction.editingDates }
+        set { interaction.editingDates = newValue }
+    }
+    var customDates: UsageRange? {
+        get { reports.customDates }
+        set { reports.customDates = newValue }
+    }
+    var report: Report? {
+        get { reports.report }
+        set { reports.report = newValue }
+    }
+    var reportFailed: Bool {
+        get { reports.reportFailed }
+        set { reports.reportFailed = newValue }
+    }
+    var reportCalendar: Calendar? {
+        get { reports.reportCalendar }
+        set { reports.reportCalendar = newValue }
+    }
+    var reportTask: Task<Void, Never>? {
+        get { reports.reportTask }
+        set { reports.reportTask = newValue }
+    }
+    var reportCache: [(ReportWindow, Report)] {
+        get { reports.reportCache }
+        set { reports.reportCache = newValue }
+    }
+    var bars: [Bucket] {
+        get { reports.bars }
+        set { reports.bars = newValue }
+    }
+    var selectedDay: LocalDay? {
+        get { interaction.selectedDay }
+        set { interaction.selectedDay = newValue }
+    }
+    var settingsSection: SettingsSection? {
+        get { interaction.settingsSection }
+        set { interaction.settingsSection = newValue }
+    }
+    var expanded: Set<String> {
+        get { interaction.expanded }
+        set { interaction.expanded = newValue }
+    }
+    var breakdowns: Set<InsightSection> {
+        get { interaction.breakdowns }
+        set { interaction.breakdowns = newValue }
+    }
+    var drilldowns: Set<String> {
+        get { interaction.drilldowns }
+        set { interaction.drilldowns = newValue }
+    }
+    var trendMetric: AgentMetric {
+        get { interaction.trendMetric }
+        set { interaction.trendMetric = newValue }
+    }
+    var rhythmMetric: RhythmMetric {
+        get { interaction.rhythmMetric }
+        set { interaction.rhythmMetric = newValue }
+    }
+    var rhythmAverage: Bool {
+        get { interaction.rhythmAverage }
+        set { interaction.rhythmAverage = newValue }
+    }
+    var rhythmFilter: RhythmFilter {
+        get { reports.rhythmFilter }
+        set { reports.rhythmFilter = newValue }
+    }
+    var filteredHours: [ActivityHour]? {
+        get { reports.filteredHours }
+        set { reports.filteredHours = newValue }
+    }
+    var rhythmFailed: Bool {
+        get { reports.rhythmFailed }
+        set { reports.rhythmFailed = newValue }
+    }
+    var rhythmTask: Task<Void, Never>? {
+        get { reports.rhythmTask }
+        set { reports.rhythmTask = newValue }
+    }
+    var modelMetric: ModelMetric {
+        get { interaction.modelMetric }
+        set { interaction.modelMetric = newValue }
+    }
+    var agentMetric: AgentMetric? {
+        get { interaction.agentMetric }
+        set { interaction.agentMetric = newValue }
+    }
+    var skillMetric: SkillMetric? {
+        get { interaction.skillMetric }
+        set { interaction.skillMetric = newValue }
+    }
 
     var activityRange: Int {
         get {
@@ -75,22 +165,6 @@ final class AppModel: ObservableObject {
         range = .custom(day, day)
     }
 
-    @Published var expanded = Set<String>()
-    @Published var breakdowns = Set<InsightSection>()
-    @Published var drilldowns = Set<String>()
-    @Published var trendMetric: AgentMetric = .tokens
-    @Published var rhythmMetric: RhythmMetric = .tokens
-    @Published var rhythmAverage = false
-    @Published var rhythmFilter = RhythmFilter() {
-        didSet { if rhythmFilter != oldValue { loadRhythm() } }
-    }
-    @Published var filteredHours: [ActivityHour]?
-    @Published var rhythmFailed = false
-    var rhythmTask: Task<Void, Never>?
-    @Published var modelMetric: ModelMetric = .tokens
-    @Published var agentMetric: AgentMetric?
-    @Published var skillMetric: SkillMetric?
-    @Published private(set) var sample: Bool
     @Published private(set) var isPanelVisible = false
     @Published private(set) var proxyStatus: NativeProxy.Status = .off
     @Published var settingsError: String?
@@ -139,6 +213,8 @@ final class AppModel: ObservableObject {
         settings = original.applying(sample ? demo : local, inheritWindow: live)
         refreshCalendar()
         proxy.onChange = { [weak self] in self?.proxyStatus = $0 }
+        reports.onRangeChange = { [weak self] in self?.loadReport() }
+        reports.onRhythmFilterChange = { [weak self] in self?.loadRhythm() }
     }
 
     static func makeCalendar(firstWeekday: Int?) -> Calendar {
@@ -231,22 +307,10 @@ final class AppModel: ObservableObject {
             if page == .proxy || history.contains(.proxy) { navigate(.overview) }
             charts.clear()
             dashboard = nil
-            reportTask?.cancel()
-            reportCache.removeAll()
-            range = .preset(.month)
+            reports.reset()
             original = Preferences()
             activityNavigation.reset()
-            selectedDay = nil
-            expanded.removeAll()
-            breakdowns.removeAll()
-            drilldowns.removeAll()
-            trendMetric = .tokens
-            rhythmFilter = RhythmFilter()
-            rhythmAverage = false
-            rhythmMetric = .tokens
-            modelMetric = .tokens
-            agentMetric = nil
-            skillMetric = nil
+            interaction.reset()
             sample = useSample
             started = false
             collection = nil
@@ -327,8 +391,7 @@ final class AppModel: ObservableObject {
         shuttingDown = true
         clock?.cancel()
         task?.cancel()
-        reportTask?.cancel()
-        rhythmTask?.cancel()
+        reports.cancelTasks()
         coordinator.stop()
     }
 

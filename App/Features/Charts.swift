@@ -44,17 +44,26 @@ extension AgentMetric {
 }
 
 struct Trend: View {
-    @ObservedObject var model: AppModel
+    let model: AppModel
+    @ObservedObject private var interaction: ViewInteractionState
+    @ObservedObject private var reports: ReportState
     @Environment(\.tokiAccent) private var accent
     @Environment(\.exportingPage) private var exporting
     let report: Report
-    private var metric: AgentMetric { model.trendMetric }
+    private var metric: AgentMetric { interaction.trendMetric }
     @State private var hover: Int?
+
+    init(model: AppModel, report: Report) {
+        self.model = model
+        self.report = report
+        _interaction = ObservedObject(wrappedValue: model.interaction)
+        _reports = ObservedObject(wrappedValue: model.reports)
+    }
 
     var body: some View {
         let total = metric.total(in: report)
-        let bars = model.bars
-        let display = model.charts.trendDisplay(bars: bars, metric: metric, range: model.range, language: model.language)
+        let bars = reports.bars
+        let display = model.charts.trendDisplay(bars: bars, metric: metric, range: reports.range, language: model.language)
         let focused = hover.flatMap { bars.indices.contains($0) ? $0 : nil }
         VStack(spacing: 9) {
             HStack(spacing: 6) {
@@ -62,7 +71,7 @@ struct Trend: View {
                     Text(title(metric)).captionStyle()
                 } else {
                     Menu {
-                        Picker(selection: $model.trendMetric) {
+                        Picker(selection: $interaction.trendMetric) {
                             ForEach([AgentMetric.tokens, .messages, .prompts, .sessions, .cost], id: \.self) { option in
                                 Text(title(option)).tag(option)
                             }
@@ -98,7 +107,7 @@ struct Trend: View {
             }
         }
         .onChange(of: metric) { _ in hover = nil }
-        .onChange(of: model.range) { _ in hover = nil }
+        .onChange(of: reports.range) { _ in hover = nil }
     }
 
     private func plot(_ display: ChartCache.TrendDisplay, focused: Int?) -> some View {
