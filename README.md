@@ -69,11 +69,12 @@ Open **Proxy** (`⌘4`) to add an endpoint (or import nodes directly from a loca
 
 ```bash
 make app          # Build and verify dist/Toki.app
+make dmg          # Build dist/Toki.app and package dist/Toki-<version>-universal.dmg
 make run          # Build (if needed) and launch dist/Toki.app
 make test         # Run Swift package tests and Go unit tests
 make xcode-test   # Run Xcode App unit tests (TokiTests)
 make smoke        # Run native UI smoke checks with synthetic sample data
-make release      # Build universal Release archive + checksum ZIP
+make release      # Build universal Release ZIP + DMG installers and SHA-256 checksums
 make scan         # Run an incremental collection and print JSON
 ```
 
