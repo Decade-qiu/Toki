@@ -24,7 +24,7 @@ extension Panel {
                         Text(m.status).font(.system(size: 16, weight: .semibold))
                         if running { Circle().fill(m.needsAttention ? .orange : .green).frame(width: 7, height: 7) }
                     }
-                    let status = running ? t("Active rules", "生效规则") : t("Rules", "已配置规则")
+                    let status = running ? t("Active rules", "生效规则") : t("Configured rules", "已配置规则")
                     hint(t("Apps", "应用") + " \(apps.count)   ·   " + status + " \(rules)")
                 }
                 Spacer(minLength: 2)
@@ -50,7 +50,7 @@ extension Panel {
                         sessionTime
                         chevron.padding(.leading, 4)
                     }.font(.system(size: 12, weight: .medium)).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(t("Activity", "活动"))
+                }.buttonStyle(.plain).help(t("Activity", "日志"))
             }
         }
         .padding(14)
@@ -197,7 +197,7 @@ extension Panel {
                         }
                     }
                 }.disabled(locked)
-                Button(t("Activity", "活动")) {
+                Button(t("Activity", "日志")) {
                     m.activityKind = nil
                     m.activityApp = app.id
                     m.selectedTab = .activity
@@ -370,14 +370,19 @@ struct ApplicationEditor: View {
                     Label(
                         m.t(
                             "Browsers like Chrome send network requests from a Helper process. Select its Helper below so Clash PROCESS-NAME rules match reliably.",
-                            "Chrome 等浏览器的网络请求由 Helper 进程发出，请勾选下方辅助进程（如 \(app.executable) Helper）以确保命中 Clash 独立节点。"),
+                            "Chrome 等浏览器的网络请求由 Helper 进程发出，请勾选下方辅助进程（如 {app} Helper）以确保命中 Clash 独立节点。"
+                        )
+                        .replacingOccurrences(of: "{app}", with: app.executable),
                         systemImage: "info.circle"
                     )
                     .font(.system(size: 11.5))
                     .foregroundStyle(panel.p.accent)
                     .fixedSize(horizontal: false, vertical: true)
                     if let helper = recommendedNetworkHelper {
-                        Button(m.t("Select \((helper as NSString).lastPathComponent)", "一键勾选 \((helper as NSString).lastPathComponent)")) {
+                        Button(
+                            m.t("Select {helper}", "一键勾选 {helper}")
+                                .replacingOccurrences(of: "{helper}", with: (helper as NSString).lastPathComponent)
+                        ) {
                             app.helperPaths = [helper]
                             advanced = true
                         }

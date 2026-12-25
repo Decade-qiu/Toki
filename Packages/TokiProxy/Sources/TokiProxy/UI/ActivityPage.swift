@@ -78,7 +78,7 @@ struct ActivityPage: View {
                     Text(t("All apps", "所有应用")).tag(nil as String?)
                     ForEach(m.config.applications) { Text($0.name).tag(Optional($0.id)) }
                 }
-                Picker(t("Activity", "活动"), selection: $m.activityKind) {
+                Picker(t("Activity", "日志"), selection: $m.activityKind) {
                     Text(t("All events", "全部事件")).tag(nil as EventKind?)
                     ForEach(EventKind.allCases, id: \.self) { Text(title($0)).tag(Optional($0)) }
                 }

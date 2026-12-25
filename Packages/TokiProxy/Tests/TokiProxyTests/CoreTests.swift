@@ -355,13 +355,22 @@ extension CoreTests {
     }
 
     func testProxyLanguages() {
-        for (key, row) in ProxyLabels.labels {
-            XCTAssertEqual(row.count, ProxyLabels.languages.count, key)
-            XCTAssertFalse(row.contains(where: \.isEmpty), key)
-        }
         for lang in ProxyLabels.languages {
-            XCTAssertNotEqual(ProxyLabels.localize("Settings", language: lang), "Settings")
+            for key in ["Settings", "Apps", "Default", "Import from Clash", "Connect & fetch nodes"] {
+                let localized = ProxyLabels.localize(key, language: lang)
+                XCTAssertFalse(localized.isEmpty, "\(lang): \(key)")
+                if key == "Settings" || key == "Import from Clash" || key == "Connect & fetch nodes" {
+                    XCTAssertNotEqual(localized, key, "\(lang): \(key)")
+                }
+            }
         }
+        // Explicit Traditional Chinese translations (not mechanical Hans-Hant conversion).
+        XCTAssertEqual(ProxyLabels.localize("Default", language: "zh-hant"), "預設")
+        XCTAssertEqual(ProxyLabels.localize("Network extension", language: "zh-hant"), "網路擴充功能")
+        XCTAssertEqual(ProxyLabels.localize("Import from Clash", language: "zh-hant"), "從 Clash 匯入節點")
+        XCTAssertEqual(ProxyLabels.localize("Settings", language: "zh-hant"), "引擎")
+        // Unknown dynamic values fall back cleanly to the provided default.
+        XCTAssertEqual(ProxyLabels.localize("12 ms", language: "ja", fallback: "12 ms"), "12 ms")
     }
 
     func testBackwardCompatibleLegacyProxyJSONAndClashValidation() throws {

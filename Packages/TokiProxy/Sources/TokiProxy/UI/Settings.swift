@@ -78,7 +78,7 @@ extension Panel {
                     }.padding(.vertical, 9)
                     line
                 }
-                choice(t("TCP ports", "默认 TCP 端口"), selection: preference(\.defaultPorts)) {
+                choice(t("Default TCP ports", "默认 TCP 端口"), selection: preference(\.defaultPorts)) {
                     Text("HTTPS · 443").tag("443")
                     Text("Web · 80,443").tag("80,443")
                     Text(t("All TCP", "全部 TCP")).tag("*")

@@ -560,7 +560,7 @@ func runPreviewSmoke(model: AppModel, status: StatusItemController) async throws
         model.navigate(.overview)
         model.change { $0.language = "ja" }
         guard model.counted("Active days", 9, "{count} active days", "{count} 个活跃日").contains("9") else { throw Failure.settings }
-        guard model.t("Overview", "概览") == "概要", model.t("Insights", "分析") == "分析"
+        guard model.t("Overview", "总览") == "概要", model.t("Insights", "分析") == "分析"
         else { throw Failure.settings }
         // Exercise the actual toolbar button, not just the saved preference.
         func clickPin() async throws {

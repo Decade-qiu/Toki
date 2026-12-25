@@ -1,20 +1,9 @@
 import SwiftUI
 
 extension Model {
-    private static var traditionalCache = [String: String]()
-
     func t(_ en: String, _ zh: String) -> String {
-        if language == "zh-hant" {
-            if let cached = Self.traditionalCache[zh] { return cached }
-            let converted = zh.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? zh
-            if Self.traditionalCache.count >= 1024 {
-                Self.traditionalCache.removeAll(keepingCapacity: true)
-            }
-            Self.traditionalCache[zh] = converted
-            return converted
-        }
-        if language.hasPrefix("zh") { return zh }
-        return ProxyLabels.localize(en, language: language)
+        let fallback = language.hasPrefix("zh") ? zh : en
+        return ProxyLabels.localize(en, language: language, fallback: fallback)
     }
     func text(_ issue: ProxyIssue) -> String {
         (issue.context.map { $0 + " · " } ?? "") + t(issue.english, issue.chinese)

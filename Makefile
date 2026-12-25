@@ -12,7 +12,7 @@ SWIFT_FORMAT ?= xcrun swift-format
 SWIFT_SOURCES = App Tests \
 	Packages/TokiKit/Package.swift Packages/TokiKit/Sources Packages/TokiKit/Tests \
 	Packages/TokiProxy/Package.swift Packages/TokiProxy/Sources Packages/TokiProxy/Tests Packages/TokiProxy/IntegrationTests
-.PHONY: build app native-app run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt go-fmt swift-fmt swift-lint lint
+.PHONY: build app native-app run release scan rebuild collector test native-test xcode-test smoke native-smoke test-native fmt go-fmt swift-fmt swift-lint l10n-check lint
 
 build:
 	$(NATIVE_BUILD) -configuration Release -destination 'generic/platform=macOS' CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" build
@@ -63,5 +63,8 @@ swift-fmt:
 swift-lint:
 	$(SWIFT_FORMAT) lint --strict --recursive --parallel --configuration .swift-format $(SWIFT_SOURCES)
 
-lint: swift-lint
+l10n-check:
+	python3 scripts/check_l10n.py
+
+lint: swift-lint l10n-check
 	@unformatted="$$(gofmt -l cmd internal)"; if [ -n "$$unformatted" ]; then echo "Unformatted Go files:"; echo "$$unformatted"; exit 1; fi

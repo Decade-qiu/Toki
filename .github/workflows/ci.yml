@@ -43,10 +43,13 @@ jobs:
           args: --config .golangci.yml
 
   swift-format:
-    name: Swift Format & Lint
+    name: Swift Format, Lint & L10n
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check localization consistency
+        run: make l10n-check
 
       # swift-format output can drift between toolchain releases, so pin the
       # same Xcode used locally (26.2 / swift-format 6.2.3) instead of the

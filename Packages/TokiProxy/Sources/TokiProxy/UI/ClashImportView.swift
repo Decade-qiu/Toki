@@ -239,20 +239,25 @@ struct ClashImportView: View {
         if clientKind == .custom && detectedClients.isEmpty {
             return t("No Clash client detected", "未检测到 Clash 客户端")
         }
-        return t("\(clientKind.displayName) connection failed", "\(clientKind.displayName) 连接失败")
+        return t("{client} connection failed", "{client} 连接失败")
+            .replacingOccurrences(of: "{client}", with: clientKind.displayName)
     }
 
     private var failureDetail: String {
         let addr = "\(host):\(portText)"
         if controllerStatus == .unauthorized {
-            return t("Check Secret for \(addr) in settings below.", "请在下方设置中填写 \(addr) 的正确 Secret。")
+            return t("Check Secret for {addr} in settings below.", "请在下方设置中填写 {addr} 的正确 Secret。")
+                .replacingOccurrences(of: "{addr}", with: addr)
         }
         if clientKind == .custom && detectedClients.isEmpty {
-            return t("Cannot connect to \(addr). Check host and port below.", "无法连接 \(addr)，请在下方确认地址与端口。")
+            return t("Cannot connect to {addr}. Check host and port below.", "无法连接 {addr}，请在下方确认地址与端口。")
+                .replacingOccurrences(of: "{addr}", with: addr)
         }
         return t(
-            "Controller \(addr) is unreachable. Ensure the client is running with External Controller enabled.",
-            "控制端口 \(addr) 无法连接，请确认客户端已运行并开启外部控制。")
+            "Controller {addr} is unreachable. Ensure the client is running with External Controller enabled.",
+            "控制端口 {addr} 无法连接，请确认客户端已运行并开启外部控制。"
+        )
+        .replacingOccurrences(of: "{addr}", with: addr)
     }
 
     private func clientPickerTitle(_ client: DetectedClashClient) -> String {
@@ -265,9 +270,9 @@ struct ClashImportView: View {
             isExpanded: $showAdvanced
         ) {
             panel.card {
-                fieldRow(t("Host", "控制地址"), "127.0.0.1", $host)
+                fieldRow(t("Controller host", "控制地址"), "127.0.0.1", $host)
                 panel.line
-                fieldRow(t("Port", "控制端口"), "9097", $portText)
+                fieldRow(t("Controller port", "控制端口"), "9097", $portText)
                 panel.line
                 HStack {
                     Text("Secret").frame(minWidth: 60, alignment: .leading)
@@ -463,10 +468,13 @@ struct ClashImportView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             if !skippedYAMLProxies.isEmpty {
+                let separator = m.language.hasPrefix("zh") ? "、" : ", "
                 Label(
                     t(
-                        "Skipped missing nodes in YAML: \(skippedYAMLProxies.joined(separator: ", "))",
-                        "已自动跳过订阅中不存在的节点：\(skippedYAMLProxies.joined(separator: "、"))"),
+                        "Skipped missing nodes in YAML: {nodes}",
+                        "已自动跳过订阅中不存在的节点：{nodes}"
+                    )
+                    .replacingOccurrences(of: "{nodes}", with: skippedYAMLProxies.joined(separator: separator)),
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption)
@@ -496,7 +504,8 @@ struct ClashImportView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 panel.hint(
-                    t("Selected: \(selectedNames.count)", "已选 \(selectedNames.count) 个节点")
+                    t("Selected: {count}", "已选 {count} 个节点")
+                        .replacingOccurrences(of: "{count}", with: String(selectedNames.count))
                         + "  ·  " + (syncFormat == .javascript ? "JS" : "YAML"))
                 Spacer()
                 Button(t("Cancel", "取消")) { panel.close() }
