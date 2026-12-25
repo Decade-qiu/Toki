@@ -460,4 +460,72 @@ final class ClashConnectionTrackerTests: XCTestCase {
         try model.save(cleared, syncClash: false)
         XCTAssertNil(model.readClashSecret())
     }
+
+    @MainActor
+    func testVisibilityToggleWhileStoppedAndFailureStopsPollingCleanly() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(file: dir.appending(path: "proxy.json"))
+        var (config, _, _) = makeConfig()
+        config.clashConnectionTracking = true
+        try store.save(config)
+
+        let recorder = PollRecorder(snapshots: [
+            [makeConn(id: "base-1")],
+            [makeConn(id: "base-1"), makeConn(id: "conn-1")],
+            [makeConn(id: "base-1"), makeConn(id: "conn-1")],
+        ])
+
+        let stub = StubSession()
+        var runtime = ProxyRuntime(
+            check: { EngineCheck(checked: true, cli: URL(fileURLWithPath: "/fixture")) },
+            resolve: { $0 },
+            running: { [] },
+            probe: { _, _, _ in .success(2) },
+            makeSession: { stub }
+        )
+        runtime.clashPollVisibleInterval = .seconds(30)
+        runtime.clashPollHiddenInterval = .seconds(60)
+        runtime.fetchClashConnections = { _, _, _ in
+            await recorder.next()
+        }
+
+        let model = Model(store: store, runtime: runtime)
+        model.load()
+
+        // Toggling panel visibility before start updates the interval without starting polling.
+        model.setPanelVisible(true)
+        XCTAssertTrue(model.panelVisible)
+        XCTAssertEqual(model.activeClashPollInterval, .seconds(30))
+        XCTAssertFalse(model.isPollingClashConnections)
+        let countBeforeStart = await recorder.count
+        XCTAssertEqual(countBeforeStart, 0)
+
+        model.start()
+        for _ in 0..<200 where model.phase != .running {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(model.isPollingClashConnections)
+        for _ in 0..<100 {
+            if await recorder.count >= 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let countAfterBaseline = await recorder.count
+        XCTAssertEqual(countAfterBaseline, 1)
+
+        // Redundant same-value visibility update must not cancel/restart polling or trigger an extra fetch.
+        model.setPanelVisible(true)
+        try await Task.sleep(for: .milliseconds(60))
+        let countAfterRedundant = await recorder.count
+        XCTAssertEqual(countAfterRedundant, countAfterBaseline)
+
+        // Bridge failure must cancel Clash polling immediately and leave tracker reset.
+        stub.event?(.failure(.scope))
+        XCTAssertEqual(model.phase, .failed)
+        XCTAssertFalse(model.isPollingClashConnections)
+        XCTAssertFalse(model.clashState.tracker.hasBaseline)
+        try await Task.sleep(for: .milliseconds(60))
+        let countAfterFailure = await recorder.count
+        XCTAssertEqual(countAfterFailure, countAfterBaseline)
+    }
 }
