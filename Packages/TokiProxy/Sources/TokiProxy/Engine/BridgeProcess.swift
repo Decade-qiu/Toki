@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // Drain both channels in order. Only typed events ever reach the UI.
@@ -91,6 +92,12 @@ private final class ForwardedBatchBuffer: @unchecked Sendable {
 /// Process, Pipe, and Semaphore references are configured on start before the
 /// single background reader thread observes them; UI callbacks hop to MainActor.
 final class BridgeProcess: BridgeSession, @unchecked Sendable {
+    static let readBufferSize = 8192
+    static let maxLineBufferBytes = 65_536
+    private static let viaMarker = Array(" via ".utf8)
+    private static let socks5Prefix = Array("SOCKS5 ".utf8)
+    private static let httpPrefix = Array("HTTP ".utf8)
+
     private let process = Process()
     private let finished = DispatchSemaphore(value: 0)
     private let batchQueue = DispatchQueue(label: "TokiProxy.bridge.batch")
@@ -100,6 +107,110 @@ final class BridgeProcess: BridgeSession, @unchecked Sendable {
     private let output = Pipe()
     private let input = Pipe()
     var running: Bool { process.isRunning }
+
+    /// Fast-path filter on raw UTF-8 line bytes matching `Profile.parse(_:)`.
+    /// ProxyBridge CLI `--verbose 2` logs every unmatched system connection as
+    /// `[time] ... via Direct (no rule)`; skipping those before `String`
+    /// decoding avoids per-line allocations without altering parsed events.
+    static func shouldDecodeLine(_ bytes: ArraySlice<UInt8>) -> Bool {
+        guard let first = bytes.first else { return false }
+        guard first == UInt8(ascii: "[") else { return true }
+        guard let viaEnd = lastMatchEnd(of: viaMarker, in: bytes) else { return false }
+        let label = bytes[viaEnd...]
+        return label.starts(with: socks5Prefix) || label.starts(with: httpPrefix)
+    }
+
+    private static func lastMatchEnd(of needle: [UInt8], in haystack: ArraySlice<UInt8>) -> Int? {
+        let needleCount = needle.count
+        guard needleCount > 0, haystack.count >= needleCount else { return nil }
+        let lower = haystack.startIndex
+        var index = haystack.endIndex - needleCount
+        while index >= lower {
+            if haystack[index] == needle[0],
+                haystack[index..<(index + needleCount)].elementsEqual(needle)
+            {
+                return index + needleCount
+            }
+            index -= 1
+        }
+        return nil
+    }
+
+    /// Reads a pipe with a single reused buffer and drains an `autoreleasepool`
+    /// after every read so long-lived GCD reader loops never accumulate
+    /// Foundation/ObjC temporary objects.
+    static func drainStream<Event>(
+        fileDescriptor: Int32,
+        bufferSize: Int = readBufferSize,
+        maxLineBytes: Int = maxLineBufferBytes,
+        parse: (ArraySlice<UInt8>) -> Event?,
+        onBatch: ([Event]) -> Void
+    ) {
+        let capacity = max(64, bufferSize)
+        let retainLimit = min(maxLineBytes, capacity * 2)
+        var chunk = [UInt8](repeating: 0, count: capacity)
+        var rest = [UInt8]()
+        rest.reserveCapacity(capacity)
+        var parsed = [Event]()
+        var droppingOversizedLine = false
+
+        while true {
+            let bytesRead: Int = chunk.withUnsafeMutableBytes { raw in
+                guard let base = raw.baseAddress else { return 0 }
+                while true {
+                    let count = Darwin.read(fileDescriptor, base, raw.count)
+                    if count < 0 && errno == EINTR { continue }
+                    return count
+                }
+            }
+            if bytesRead <= 0 { break }
+
+            autoreleasepool {
+                var incomingStart = 0
+                if droppingOversizedLine {
+                    guard let newline = chunk[0..<bytesRead].firstIndex(of: 10) else {
+                        return
+                    }
+                    droppingOversizedLine = false
+                    incomingStart = newline + 1
+                }
+
+                if incomingStart < bytesRead {
+                    rest.append(contentsOf: chunk[incomingStart..<bytesRead])
+                }
+
+                var start = 0
+                while start < rest.count, let newline = rest[start...].firstIndex(of: 10) {
+                    var lineEnd = newline
+                    if lineEnd > start && rest[lineEnd - 1] == 13 {
+                        lineEnd -= 1
+                    }
+                    if lineEnd - start <= maxLineBytes, let event = parse(rest[start..<lineEnd]) {
+                        parsed.append(event)
+                    }
+                    start = newline + 1
+                }
+
+                if start > 0 {
+                    if start == rest.count {
+                        rest.removeAll(keepingCapacity: rest.capacity <= retainLimit)
+                    } else {
+                        rest.removeFirst(start)
+                    }
+                }
+
+                if rest.count > maxLineBytes {
+                    rest.removeAll(keepingCapacity: false)
+                    droppingOversizedLine = true
+                }
+
+                if !parsed.isEmpty {
+                    onBatch(parsed)
+                    parsed.removeAll(keepingCapacity: parsed.capacity <= 64)
+                }
+            }
+        }
+    }
 
     func start(profile: Profile, data: Data, cli: URL, onEvent: @escaping @MainActor (BridgeEvent) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws {
         try start(
@@ -112,6 +223,10 @@ final class BridgeProcess: BridgeSession, @unchecked Sendable {
     func start(profile: Profile, data: Data, cli: URL, onBatch: @escaping @MainActor ([BridgeEvent]) -> Void, exit: @escaping @MainActor (Int32) -> Void) throws
     {
         process.executableURL = cli
+        // ProxyBridge CLI 4.3.0 --verbose levels: 0 silent, 1 log messages only,
+        // 2 connections only, 3 both. Level 2 is required for forwarded connection
+        // tracking and scope enforcement; Direct (no rule) lines are filtered on
+        // raw UTF-8 bytes in drainStream before String decoding.
         process.arguments = ["--cli", "--profile", "-", "--verbose", "2"]
         // No Toki service environment or diagnostic arguments are passed to the CLI.
         process.environment = ProcessInfo.processInfo.environment.filter {
@@ -121,30 +236,23 @@ final class BridgeProcess: BridgeSession, @unchecked Sendable {
         process.standardError = output
         process.standardInput = input
         try process.run()
+        try? output.fileHandleForWriting.close()
         let buffer = ForwardedBatchBuffer(queue: batchQueue, onBatch: onBatch)
         DispatchQueue.global(qos: .utility).async { [self] in
-            var rest = Data()
-            while true {
-                let chunk = output.fileHandleForReading.availableData
-                if chunk.isEmpty { break }
-                rest.append(chunk)
-                var parsed = [BridgeEvent]()
-                var start = rest.startIndex
-                while start < rest.endIndex, let newline = rest[start...].firstIndex(of: 10) {
-                    let line = String(decoding: rest[start..<newline], as: UTF8.self)
-                    start = rest.index(after: newline)
-                    if let event = profile.parse(line) {
-                        parsed.append(event)
+            let readHandle = output.fileHandleForReading
+            withExtendedLifetime(readHandle) {
+                Self.drainStream(
+                    fileDescriptor: readHandle.fileDescriptor,
+                    parse: { bytes in
+                        guard Self.shouldDecodeLine(bytes) else { return nil }
+                        return profile.parse(String(decoding: bytes, as: UTF8.self))
+                    },
+                    onBatch: { batch in
+                        buffer.enqueue(batch)
                     }
-                }
-                if start > rest.startIndex {
-                    rest.removeSubrange(..<start)
-                }
-                if rest.count > 65536 { rest.removeAll() }
-                if !parsed.isEmpty {
-                    buffer.enqueue(parsed)
-                }
+                )
             }
+            try? readHandle.close()
             buffer.flush()
             process.waitUntilExit()
             finished.signal()
