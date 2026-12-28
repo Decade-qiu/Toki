@@ -72,11 +72,7 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 	if len(entries)+len(originals)+len(branches) == 0 {
 		return nil, nil
 	}
-	for i := range entries {
-		if name := names[entries[i].Model]; name != "" {
-			entries[i].Model = name
-		}
-	}
+	resolveAntigravityModels(entries, names)
 	// A branch replays the original message IDs. Give the original conversation
 	// priority even when its file sorts after a fork. A pure copy adds no session.
 	seen := make(map[string]bool)
@@ -101,16 +97,36 @@ type hubConversation struct {
 	branch  bool
 }
 
-func readHubConversationWithSource(path, source string, names map[string]string) (*hubConversation, error) {
+func resolveAntigravityModels(entries []TokenEntry, names map[string]string) {
+	for i := range entries {
+		if name := names[entries[i].Model]; name != "" {
+			entries[i].Model = name
+		}
+	}
+}
+
+func openAntigravityConversation(path string) (*sql.DB, error) {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
-	db, err := sql.Open(sqliteDriver, uri.String())
+	return sql.Open(sqliteDriver, uri.String())
+}
+
+func readHubConversationWithSource(path, source string, names map[string]string) (*hubConversation, error) {
+	db, err := openAntigravityConversation(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
+	return readAntigravitySteps(db, source, source+":"+filepath.Base(path), names)
+}
+
+// Hub, IDE and current agy databases share the same step metadata format.
+// Leave session empty for token-only scans.
+func readAntigravitySteps(db *sql.DB, source, session string, names map[string]string) (*hubConversation, error) {
 	conv := &hubConversation{}
 	// Older databases can lack parent_references or step_type.
-	_ = db.QueryRow("SELECT EXISTS(SELECT 1 FROM parent_references)").Scan(&conv.branch)
+	if session != "" {
+		_ = db.QueryRow("SELECT EXISTS(SELECT 1 FROM parent_references)").Scan(&conv.branch)
+	}
 	rows, err := db.Query("SELECT step_type, metadata FROM steps WHERE metadata IS NOT NULL")
 	if err != nil {
 		rows, err = db.Query("SELECT 0, metadata FROM steps WHERE metadata IS NOT NULL")
@@ -119,7 +135,6 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 		}
 	}
 	defer func() { _ = rows.Close() }()
-	session := source + ":" + filepath.Base(path)
 	missing := make(map[string]bool)
 	for rows.Next() {
 		var data sql.RawBytes
@@ -130,7 +145,7 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 		entry, ok := parseHubStepWithSource(data, source)
 		// User input (14) and planner response (15) are conversational
 		// messages. Tool steps and internal summaries are not messages.
-		if kind == 14 || kind == 15 || (kind == 0 && ok) {
+		if session != "" && (kind == 14 || kind == 15 || (kind == 0 && ok)) {
 			if ts := hubTime(data); !ts.IsZero() {
 				role := "assistant"
 				if kind == 14 {

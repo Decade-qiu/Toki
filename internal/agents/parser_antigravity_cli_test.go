@@ -1,0 +1,147 @@
+package agents
+
+import (
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
+)
+
+func cliNumber(n protowire.Number, v uint64) []byte {
+	return protowire.AppendVarint(protowire.AppendTag(nil, n, protowire.VarintType), v)
+}
+
+func cliBlob(n protowire.Number, b []byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, n, protowire.BytesType), b)
+}
+
+func TestAntigravityCLIUsage(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DECADE_COLLECTOR_SCAN_CACHE_BACKEND", "sqlite")
+	dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// agy stores the timestamp on the step. The generator row repeats
+	// the usage and supplies the display name, but has no legacy timestamp.
+	const model = "Claude Sonnet 4.6 (Thinking)"
+	stamp := cliBlob(1, cliNumber(1, 1797237938))
+	usage := append(cliNumber(1, 1401), cliNumber(2, 100)...)
+	usage = append(usage, cliNumber(3, 60)...)
+	usage = append(usage, cliNumber(5, 200)...)
+	usage = append(usage, cliNumber(6, 30)...)
+	usage = append(usage, cliBlob(7, []byte("shared-request"))...)
+	usage = append(usage, cliNumber(9, 20)...)
+	usage = append(usage, cliNumber(10, 40)...)
+	gen := cliBlob(1, append(cliBlob(4, usage), cliBlob(21, []byte(model))...))
+	step := append(stamp, cliBlob(9, usage)...)
+	opts := scanOptions{StateDir: t.TempDir(), AllowPreAggregatedBuckets: true}
+	var oldFiles []scanFile
+	for _, name := range []string{"original.db", "fork.db"} {
+		path := filepath.Join(dir, name)
+		db, err := sql.Open(sqliteDriver, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("CREATE TABLE steps(step_type INTEGER, metadata BLOB); CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("INSERT INTO steps VALUES(14, ?), (15, ?)", stamp, step); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("INSERT INTO gen_metadata(data) VALUES(?)", gen); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		oldFiles = append(oldFiles, scanFile{Path: path, Parse: func() (*ParseResult, error) {
+			return &ParseResult{CacheState: json.RawMessage(`"ag-cli-v2"`)}, nil
+		}})
+	}
+	// Prime both the file cache and aggregate snapshot with the old empty result.
+	if _, err := parseSourceFilesWithAggregatedCache("antigravity-cli", oldFiles, opts, dedupeTokenEntriesByKey); err != nil {
+		t.Fatal(err)
+	}
+	for _, full := range []bool{false, false, true} {
+		opts.FullScan = full
+		result, err := ParseAntigravityCLIWithOptions(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buckets := bucketsFromResult(result)
+		if len(buckets) != 1 {
+			t.Fatalf("full=%v: expected one CLI bucket, got %+v", full, buckets)
+		}
+		b := buckets[0]
+		if b.Source != "antigravity-cli" || b.Project != b.Source || b.Model != model || b.BucketStart != "2026-12-14T08:30:00Z" ||
+			b.InputTokens != 100 || b.OutputTokens != 40 || b.ReasoningOutputTokens != 20 || b.CachedInputTokens != 200 || b.CacheCreationInputTokens != 30 {
+			t.Fatalf("full=%v: unexpected CLI bucket %+v", full, b)
+		}
+	}
+}
+
+func TestAntigravityCLILegacyGenerator(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open(sqliteDriver, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB)"); err != nil {
+		t.Fatal(err)
+	}
+	usage := append(cliNumber(1, 42), cliNumber(2, 9)...)
+	chat := append(cliBlob(4, usage), cliBlob(9, cliBlob(4, cliNumber(1, 1797237938)))...)
+	chat = append(chat, cliBlob(19, []byte("gemini-pro-default"))...)
+	if _, err := db.Exec("INSERT INTO gen_metadata(data) VALUES(?)", cliBlob(1, chat)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := parseAntigravityCLIDB(path, "legacy")
+	if err != nil || len(entries) != 1 || entries[0].Model != "Gemini 3.1 Pro (High)" || entries[0].InputTokens != 42 || entries[0].OutputTokens != 9 {
+		t.Fatalf("legacy CLI usage: %+v, %v", entries, err)
+	}
+}
+
+func TestAntigravityCLIActiveStepsWithoutGenerator(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DECADE_COLLECTOR_SCAN_CACHE_BACKEND", "sqlite")
+	dir := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open(sqliteDriver, filepath.Join(dir, "active.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; CREATE TABLE steps(metadata BLOB)"); err != nil {
+		t.Fatal(err)
+	}
+	// New requests can arrive in the WAL before a model name is available.
+	opts := scanOptions{StateDir: t.TempDir(), AllowPreAggregatedBuckets: true}
+	for i, id := range []string{"first", "second"} {
+		usage := append(cliNumber(1, 123), cliNumber(2, 50)...)
+		usage = append(usage, cliBlob(7, []byte(id))...)
+		step := append(cliBlob(1, cliNumber(1, 1797237938)), cliBlob(9, usage)...)
+		if _, err := db.Exec("INSERT INTO steps VALUES(?)", step); err != nil {
+			t.Fatal(err)
+		}
+		result, err := ParseAntigravityCLIWithOptions(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buckets := bucketsFromResult(result)
+		if len(buckets) != 1 || buckets[0].Model != "MODEL_123" || buckets[0].InputTokens != int64(i+1)*50 {
+			t.Fatalf("after %s request: unexpected CLI usage %+v", id, buckets)
+		}
+	}
+}
