@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-const antigravityCLICacheState = `"ag-cli-v3"`
+const antigravityCLICacheState = `"ag-cli-v4"`
 
 func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, err := os.UserHomeDir()
@@ -49,7 +49,24 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		})
 	}
 
-	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, dedupeTokenEntriesByKey)
+	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, finalizeAntigravityCLIEntries)
+}
+
+// Keep the enum alongside each file's display name so cached conversations
+// can supply names for new WAL rows and vice versa, even across forks.
+func finalizeAntigravityCLIEntries(entries []TokenEntry) []TokenEntry {
+	names := make(map[string]string)
+	for _, e := range entries {
+		if e.ModelID != "" && e.Model != e.ModelID {
+			names[e.ModelID] = e.Model
+		}
+	}
+	for i := range entries {
+		if name := names[entries[i].ModelID]; name != "" {
+			entries[i].Model = name
+		}
+	}
+	return dedupeTokenEntriesByKey(entries)
 }
 
 func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {
@@ -90,6 +107,9 @@ func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
 			return nil, err
 		}
 		if len(conv.entries) > 0 {
+			for i := range conv.entries {
+				conv.entries[i].ModelID = conv.entries[i].Model
+			}
 			resolveAntigravityModels(conv.entries, names)
 			return conv.entries, nil
 		}
@@ -303,9 +323,11 @@ func parseTime(data []byte) int64 {
 					v = v[l2:]
 					if n2 == 1 && t2 == protowire.VarintType {
 						val, l3 := protowire.ConsumeVarint(v)
-						if l3 >= 0 {
-							ts = int64(val)
+						if l3 < 0 {
+							break
 						}
+						ts = int64(val)
+						v = v[l3:]
 					} else {
 						var ok bool
 						if v, ok = skipFieldValue(n2, t2, v); !ok {

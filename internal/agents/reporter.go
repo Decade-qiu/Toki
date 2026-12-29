@@ -3,6 +3,7 @@ package agents
 type BucketPayload struct {
 	Source                     string           `json:"source"`
 	Model                      string           `json:"model"`
+	ModelID                    string           `json:"modelId,omitempty"`
 	Project                    string           `json:"project"`
 	Skills                     []string         `json:"skills,omitempty"`
 	SkillTokens                map[string]int64 `json:"skill_tokens,omitempty"`

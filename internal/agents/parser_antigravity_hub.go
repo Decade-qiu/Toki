@@ -124,11 +124,13 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 func readAntigravitySteps(db *sql.DB, source, session string, names map[string]string) (*hubConversation, error) {
 	conv := &hubConversation{}
 	// Older databases can lack parent_references or step_type.
+	var rows *sql.Rows
+	var err error
 	if session != "" {
 		_ = db.QueryRow("SELECT EXISTS(SELECT 1 FROM parent_references)").Scan(&conv.branch)
+		rows, err = db.Query("SELECT step_type, metadata FROM steps WHERE metadata IS NOT NULL")
 	}
-	rows, err := db.Query("SELECT step_type, metadata FROM steps WHERE metadata IS NOT NULL")
-	if err != nil {
+	if session == "" || err != nil {
 		rows, err = db.Query("SELECT 0, metadata FROM steps WHERE metadata IS NOT NULL")
 		if err != nil {
 			return nil, err
