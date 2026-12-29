@@ -48,7 +48,7 @@ func AggregateToBuckets(entries []TokenEntry) []BucketPayload {
 		// For Codex rollouts, attribute only usage after the read in the
 		// current turn, before other sessions share this half-hour bucket.
 		// Keep zeroes for tool-only entries: zero is different from unknown.
-		if len(e.Skills) > 0 && e.Source == "codex" {
+		if len(e.Skills) > 0 && isCodexSource(e.Source) {
 			if b.SkillTokens == nil {
 				b.SkillTokens = make(map[string]int64)
 			}

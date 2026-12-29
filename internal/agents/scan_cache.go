@@ -20,7 +20,7 @@ import (
 // revision. Incrementing it triggers incremental or per-source cache
 // invalidation so newly parsed fields (such as reasoning tokens, edit lines,
 // MCP calls, and skill reads) are populated cleanly.
-const scanCacheVersion = 49
+const scanCacheVersion = 50
 
 const scanCacheVersionKey = "version"
 const scanCacheBackgroundRebuildPendingKey = "background_rebuild_pending"
@@ -265,11 +265,16 @@ func scanCacheCompatibleVersionNeedsSourceInvalidation(value, source string) boo
 	case grokBuildSource:
 		return version < 48
 	case "codex":
-		return version < 49
+		return version < 50
 	case "amp", "claude-code", "copilot", coworkSource, "openclaw":
 		return version < 46
 	}
 	return false
+}
+
+func scanCacheCompatibleVersionNeedsCodexPre49Migration(value string) bool {
+	version, err := strconv.Atoi(value)
+	return err == nil && version >= scanCacheMinCompatibleVersion && version < 49
 }
 
 func scanCacheShouldReturnEvents(source string, entry scanCacheEntry, opts scanOptions) bool {
@@ -284,7 +289,7 @@ func scanCacheShouldReturnEvents(source string, entry scanCacheEntry, opts scanO
 
 func scanCacheSourceRequiresFullEvents(source string) bool {
 	switch source {
-	case "openclaw", openCodeSource, dshSource, grokBuildSource:
+	case "antigravity-cli", "openclaw", openCodeSource, dshSource, grokBuildSource:
 		// These parser wrappers re-run ExtractSessions over the combined event
 		// stream for fork dedup / multi-file sessions, so skipping or windowing
 		// events would truncate session metrics.

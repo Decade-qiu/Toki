@@ -110,12 +110,15 @@ func (s *scanCacheStore) init() error {
 	}
 	for source := range scanCacheAtomicRebuildRequiredSources {
 		if scanCacheCompatibleVersionNeedsSourceInvalidation(version, source) {
-			if source == "codex" {
+			if source == "codex" && scanCacheCompatibleVersionNeedsCodexPre49Migration(version) {
 				if err := s.rememberCodexUsage(); err != nil {
 					return err
 				}
 			}
 			if _, err := s.db.Exec("DELETE FROM scan_files WHERE source = ?", source); err != nil {
+				return err
+			}
+			if _, err := s.db.Exec("DELETE FROM scan_source_snapshots WHERE source = ?", source); err != nil {
 				return err
 			}
 		}

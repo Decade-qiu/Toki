@@ -69,6 +69,10 @@ type SessionEvent struct {
 	// empty when the parser has no stable per-event id; such events skip
 	// dedup and behave like before.
 	EventID string
+	// Branch marks events read from a forked/branched conversation database
+	// (such as AntiGravity parent_references) so original conversations win
+	// cross-file EventID deduplication even when a fork sorts earlier.
+	Branch bool `json:"branch,omitempty"`
 }
 
 type ParseResult struct {

@@ -321,15 +321,18 @@ func TestResumedSessionAndAttributedSkillTokens(t *testing.T) {
 	old := session("old", "antigravity", testNow.Add(-72*time.Hour), 12)
 	old.LastMessageAt = &testNow
 	old.UserMessageCount = 4
+	oldCLI := session("old-cli", "antigravity-cli", testNow.Add(-48*time.Hour), 6)
+	oldCLI.LastMessageAt = &testNow
+	oldCLI.UserMessageCount = 3
 	usage := bucket("a", "codex", "gpt-5", testNow, 900)
 	usage.Skills = []string{"pdf", "empty"}
 	usage.SkillTokens = map[string]int64{"pdf": 120, "empty": 0}
-	p := Build([]domain.UsageEvent{old, usage}, nil, testNow, nil).Periods
+	p := Build([]domain.UsageEvent{old, oldCLI, usage}, nil, testNow, nil).Periods
 	day := p["day"]
-	if day.Sessions != 1 || day.Messages != 0 || p["week"].Sessions != 1 || p["week"].Messages != 12 || p["all"].Sessions != 1 {
+	if day.Sessions != 2 || day.Messages != 0 || p["week"].Sessions != 2 || p["week"].Messages != 18 || p["all"].Sessions != 2 {
 		t.Fatal("resumed conversation double counted")
 	}
-	if day.UserMessages != 0 || day.Daily[12].UserMessages != 0 || p["week"].Daily[0].UserMessages != 4 || p["week"].Daily[1].UserMessages != 0 {
+	if day.UserMessages != 0 || day.Daily[12].UserMessages != 0 || p["week"].Daily[0].UserMessages != 4 || p["week"].Daily[1].UserMessages != 3 || p["week"].Daily[2].UserMessages != 0 {
 		t.Fatal("resumed conversation repeated earlier prompts")
 	}
 	if len(day.Skills) != 2 || day.Skills[0].Tokens != 120 || day.Skills[1].Tokens != 0 || day.Totals.Total != 900 {

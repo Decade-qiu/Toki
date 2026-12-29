@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-const antigravityCLICacheState = `"ag-cli-v4"`
+const antigravityCLICacheState = `"ag-cli-v5"`
 
 func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, err := os.UserHomeDir()
@@ -36,11 +36,11 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 			},
 			Parse: func() (*ParseResult, error) {
 				standalone := standaloneSQLite(dbPath)
-				entries, err := parseAntigravityCLIDB(dbPath, cascadeID)
+				entries, events, err := parseAntigravityCLIDB(dbPath, cascadeID)
 				if err != nil {
 					return nil, err
 				}
-				res := &ParseResult{Entries: entries}
+				res := &ParseResult{Entries: entries, Events: events}
 				if standalone && standaloneSQLite(dbPath) {
 					res.CacheState = json.RawMessage(antigravityCLICacheState)
 				}
@@ -49,7 +49,16 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		})
 	}
 
-	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, finalizeAntigravityCLIEntries)
+	result, err := parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, finalizeAntigravityCLIEntries)
+	if result != nil {
+		if len(result.Events) > 0 {
+			result.Events = dedupeAntigravityEvents(result.Events)
+			result.Sessions = ExtractSessions(result.Events, "antigravity-cli")
+		} else {
+			result.Sessions = nil
+		}
+	}
+	return result, err
 }
 
 // Keep the enum alongside each file's display name so cached conversations
@@ -85,10 +94,10 @@ func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {
 	return convDir, databases
 }
 
-func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
+func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, []SessionEvent, error) {
 	db, err := openAntigravityConversation(dbPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = db.Close() }()
 
@@ -98,31 +107,33 @@ func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
 	if err := db.QueryRow(`SELECT
 		EXISTS(SELECT 1 FROM pragma_table_info('steps') WHERE name='metadata'),
 		EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata')`).Scan(&hasSteps, &hasGenerator); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	session := "antigravity-cli:" + filepath.Base(dbPath)
 	if hasSteps {
-		conv, err := readAntigravitySteps(db, "antigravity-cli", "", nil)
+		conv, err := readAntigravitySteps(db, "antigravity-cli", session, nil)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if len(conv.entries) > 0 {
-			return conv.entries, nil
+		if len(conv.entries) > 0 || len(conv.events) > 0 {
+			return conv.entries, conv.events, nil
 		}
 	}
 	if !hasGenerator {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return readLegacyAntigravityCLIUsage(db, cascadeID)
+	return readLegacyAntigravityCLIUsage(db, cascadeID, session)
 }
 
-func readLegacyAntigravityCLIUsage(db *sql.DB, cascadeID string) ([]TokenEntry, error) {
+func readLegacyAntigravityCLIUsage(db *sql.DB, cascadeID, session string) ([]TokenEntry, []SessionEvent, error) {
 	rows, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
 	var entries []TokenEntry
+	var firstTS, lastTS time.Time
 
 	for rows.Next() {
 		var idx int
@@ -149,14 +160,43 @@ func readLegacyAntigravityCLIUsage(db *sql.DB, cascadeID string) ([]TokenEntry, 
 			if entry.InputTokens > 0 || entry.OutputTokens > 0 || entry.CachedInputTokens > 0 ||
 				entry.CacheCreationInputTokens > 0 || entry.ReasoningOutputTokens > 0 {
 				entries = append(entries, entry)
+				if firstTS.IsZero() || entry.Timestamp.Before(firstTS) {
+					firstTS = entry.Timestamp
+				}
+				if entry.Timestamp.After(lastTS) {
+					lastTS = entry.Timestamp
+				}
 			}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return entries, nil
+	var events []SessionEvent
+	if !firstTS.IsZero() {
+		events = append(events, SessionEvent{
+			SessionID: session,
+			Source:    "antigravity-cli",
+			Project:   "antigravity-cli",
+			Timestamp: firstTS,
+			Role:      "user",
+			Synthetic: true,
+			EventID:   "antigravity-cli:legacy:" + cascadeID + ":first",
+		})
+		if !lastTS.IsZero() && !lastTS.Equal(firstTS) {
+			events = append(events, SessionEvent{
+				SessionID: session,
+				Source:    "antigravity-cli",
+				Project:   "antigravity-cli",
+				Timestamp: lastTS,
+				Role:      "assistant",
+				EventID:   "antigravity-cli:legacy:" + cascadeID + ":last",
+			})
+		}
+	}
+
+	return entries, events, nil
 }
 
 func skipFieldValue(num protowire.Number, typ protowire.Type, data []byte) ([]byte, bool) {

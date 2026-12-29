@@ -54,7 +54,7 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 	}
 	names := make(hubModelNames)
 	var entries []TokenEntry
-	var originals, branches []SessionEvent
+	var rawEvents []SessionEvent
 	for _, f := range files {
 		if !f.Type().IsRegular() || filepath.Ext(f.Name()) != ".db" {
 			continue
@@ -65,13 +65,9 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 			continue
 		}
 		entries = append(entries, conv.entries...)
-		if conv.branch {
-			branches = append(branches, conv.events...)
-		} else {
-			originals = append(originals, conv.events...)
-		}
+		rawEvents = append(rawEvents, conv.events...)
 	}
-	if len(entries)+len(originals)+len(branches) == 0 {
+	if len(entries)+len(rawEvents) == 0 {
 		return nil, nil
 	}
 	// A request copied to a fork may have a local fallback in only one
@@ -99,8 +95,27 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 	}
 	// A branch replays the original message IDs. Give the original conversation
 	// priority even when its file sorts after a fork. A pure copy adds no session.
-	seen := make(map[string]bool)
-	events := make([]SessionEvent, 0, len(originals)+len(branches))
+	events := dedupeAntigravityEvents(rawEvents)
+	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
+}
+
+// dedupeAntigravityEvents collapses fork-copied events across conversation DBs,
+// giving original conversations priority over branched copies regardless of
+// file sort order.
+func dedupeAntigravityEvents(events []SessionEvent) []SessionEvent {
+	if len(events) == 0 {
+		return events
+	}
+	var originals, branches []SessionEvent
+	for _, e := range events {
+		if e.Branch {
+			branches = append(branches, e)
+		} else {
+			originals = append(originals, e)
+		}
+	}
+	seen := make(map[string]bool, len(events))
+	out := make([]SessionEvent, 0, len(events))
 	for _, group := range [][]SessionEvent{originals, branches} {
 		for _, e := range group {
 			if e.EventID != "" {
@@ -109,10 +124,10 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 				}
 				seen[e.EventID] = true
 			}
-			events = append(events, e)
+			out = append(out, e)
 		}
 	}
-	return &ParseResult{Entries: dedupeTokenEntriesByKey(entries), Events: events}, nil
+	return out
 }
 
 type hubConversation struct {
@@ -184,11 +199,16 @@ func readAntigravitySteps(db *sql.DB, source, session string, names hubModelName
 				if kind == 14 {
 					role = "user"
 				}
-				id := string(hubBytes(data, 12))
-				if id == "" && ok {
-					id = entry.DedupKey
-				}
-				conv.events = append(conv.events, SessionEvent{Source: source, Project: source, SessionID: session, EventID: id, Timestamp: ts, Role: role})
+				id := antigravityStepEventID(kind, string(hubBytes(data, 12)), entry, ok, ts)
+				conv.events = append(conv.events, SessionEvent{
+					Source:    source,
+					Project:   source,
+					SessionID: session,
+					EventID:   id,
+					Timestamp: ts,
+					Role:      role,
+					Branch:    conv.branch,
+				})
 			}
 		}
 		if !ok {
@@ -249,6 +269,25 @@ func readAntigravitySteps(db *sql.DB, source, session string, names hubModelName
 
 func hubRequestKey(source string, id []byte) string {
 	return fmt.Sprintf("%s:request:%s", source, id)
+}
+
+// antigravityStepEventID returns a fork-stable EventID that does not collapse
+// a turn's user prompt (step_type 14) with its planner replies (step_type 15).
+// In AntiGravity DBs, field 12 is a turn UUID shared across both step types.
+func antigravityStepEventID(kind int, turnID string, entry TokenEntry, hasUsage bool, ts time.Time) string {
+	if kind == 14 {
+		if turnID != "" {
+			return turnID + ":user"
+		}
+		return ""
+	}
+	if hasUsage && entry.DedupKey != "" {
+		return entry.DedupKey
+	}
+	if turnID != "" {
+		return fmt.Sprintf("%s:assistant:%d", turnID, ts.UnixNano())
+	}
+	return ""
 }
 
 func hubModelID(usage []byte) string {

@@ -9,13 +9,44 @@ import (
 	"time"
 )
 
-// Codex CLI rollout log parser.
+// Codex CLI and Desktop rollout log parser.
+
+const (
+	codexSource    = "codex"
+	codexCLISource = "codex-cli"
+)
+
+func isCodexSource(source string) bool {
+	return source == codexSource || source == codexCLISource
+}
+
+// classifyCodexRolloutSource separates Codex terminal CLI sessions (TUI, Rust
+// CLI, and non-interactive `codex exec`) from Codex Desktop / IDE sessions.
+// `originator` takes precedence over `source` because newer Codex versions can
+// route TUI sessions through the shared app-server daemon (`source="vscode"`
+// while `originator="codex-tui"`) and mark subagents with object `source`
+// payloads.
+func classifyCodexRolloutSource(originator string, rawSource interface{}) string {
+	switch strings.ToLower(strings.TrimSpace(originator)) {
+	case "codex-tui", "codex_tui", "codex_cli_rs", "codex_exec", "codex-exec", "codex-cli", "codex_cli":
+		return codexCLISource
+	case "codex desktop", "codex_desktop", "codex_work_desktop", "codex_vscode", "codex-vscode":
+		return codexSource
+	}
+	if s, ok := rawSource.(string); ok {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "cli", "exec":
+			return codexCLISource
+		}
+	}
+	return codexSource
+}
 
 func ParseCodexDirsWithOptions(codexConfigDirs []string, opts scanOptions) (*ParseResult, error) {
 	if len(codexConfigDirs) == 0 {
 		codexConfigDirs = parseCodexDirs()
 	}
-	return parseCodexLikeDirsWithOptions("codex", codexConfigDirs, opts)
+	return parseCodexLikeDirsWithOptions(codexSource, codexConfigDirs, opts)
 }
 
 const codexRolloutKeySeparator = "\x00"
@@ -78,16 +109,20 @@ func codexConfigHomeForPath(configHomes []string, path string) string {
 	return ""
 }
 
-// readCodexRolloutLineage reads only through the first session_meta. Codex
-// Desktop stores the stable rollout id in payload.id; payload.session_id is a
-// different field and must never participate in lineage identity.
-func readCodexRolloutLineage(path string, configHomes []string) codexRolloutLineage {
-	configHome := codexConfigHomeForPath(configHomes, path)
-	if configHome == "" {
-		return codexRolloutLineage{}
-	}
+type codexRolloutMeta struct {
+	lineage codexRolloutLineage
+	source  string
+}
 
-	var lineage codexRolloutLineage
+// readCodexRolloutMeta reads only through the first session_meta. It classifies
+// whether the rollout belongs to Codex Desktop/IDE (`codex`) or Codex CLI
+// (`codex-cli`), and resolves lineage from payload.id (Codex Desktop stores the
+// stable rollout id in payload.id; payload.session_id must never participate in
+// lineage identity).
+func readCodexRolloutMeta(path string, configHomes []string) codexRolloutMeta {
+	meta := codexRolloutMeta{source: codexSource}
+	configHome := codexConfigHomeForPath(configHomes, path)
+
 	_ = forEachJSONLLineUntil(path, func(line []byte) bool {
 		var obj map[string]interface{}
 		if json.Unmarshal(line, &obj) != nil {
@@ -99,6 +134,12 @@ func readCodexRolloutLineage(path string, configHomes []string) codexRolloutLine
 
 		payload, _ := obj["payload"].(map[string]interface{})
 		if payload == nil {
+			return false
+		}
+		originator, _ := payload["originator"].(string)
+		meta.source = classifyCodexRolloutSource(originator, payload["source"])
+
+		if configHome == "" {
 			return false
 		}
 		rolloutID, _ := payload["id"].(string)
@@ -128,10 +169,10 @@ func readCodexRolloutLineage(path string, configHomes []string) codexRolloutLine
 			}
 		}
 		if len(uniqueParents) > 0 {
-			lineage.hasParentReference = true
+			meta.lineage.hasParentReference = true
 		}
 		if len(uniqueParents) > 1 {
-			logf("  %-14s lineage replay disabled: path=%s conflicting parents parent_thread_id=%q forked_from_id=%q source.subagent.thread_spawn.parent_thread_id=%q", "codex", path, parentThreadID, forkedFromID, spawnedParentID)
+			logf("  %-14s lineage replay disabled: path=%s conflicting parents parent_thread_id=%q forked_from_id=%q source.subagent.thread_spawn.parent_thread_id=%q", meta.source, path, parentThreadID, forkedFromID, spawnedParentID)
 			return false
 		}
 
@@ -142,14 +183,14 @@ func readCodexRolloutLineage(path string, configHomes []string) codexRolloutLine
 		if parentID == "" {
 			parentID = spawnedParentID
 		}
-		lineage = codexRolloutLineage{
+		meta.lineage = codexRolloutLineage{
 			rolloutKey:         rolloutKey,
 			parentRolloutKey:   codexRolloutKey(configHome, parentID),
-			hasParentReference: lineage.hasParentReference,
+			hasParentReference: meta.lineage.hasParentReference,
 		}
 		return false
 	})
-	return lineage
+	return meta
 }
 
 func parseCodexLikeDirsWithOptions(source string, configDirs []string, opts scanOptions) (*ParseResult, error) {
@@ -268,8 +309,10 @@ func parseCodexFileFrom(path string, offset int64, state json.RawMessage, source
 func parseCodexFileFromContext(ctx context.Context, path string, offset int64, state json.RawMessage, source string, providerHomes []string) (*ParseResult, error) {
 	source = strings.TrimSpace(source)
 	if source == "" {
-		source = "codex"
+		source = codexSource
 	}
+	isCodex := source == codexSource
+	entrySource := source
 	var entries []TokenEntry
 	var events []SessionEvent
 	emitEntry := func(entry TokenEntry) {
@@ -286,15 +329,17 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 	var degraded bool
 	var prevTotal codexLikeUsageTotals
 	hasPrevTotal := false
-	if source == "codex" {
-		rolloutLineage = readCodexRolloutLineage(path, providerHomes)
+	if isCodex {
+		meta := readCodexRolloutMeta(path, providerHomes)
+		rolloutLineage = meta.lineage
+		entrySource = meta.source
 	}
 	// Older files may have no session_meta.id. Still isolate unrelated logs.
 	scope := rolloutLineage.rolloutKey
-	if source == "codex" && scope == "" {
+	if isCodex && scope == "" {
 		scope = trimJSONLSuffix(filepath.Clean(path))
 	}
-	mcpAcc := newCodexMCPAccumulator(source, false)
+	mcpAcc := newCodexMCPAccumulator(entrySource, false)
 	if offset > 0 && len(state) > 0 {
 		var cached codexParseCacheState
 		if json.Unmarshal(state, &cached) == nil {
@@ -309,7 +354,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 				turnContextModel = cached.TurnContextModel
 			}
 			sessionSkills = normalizeSkills(cached.SessionSkills)
-			if source == "codex" {
+			if isCodex {
 				seenFirstTurnContext = cached.CodexSeenFirstTurnContext
 			}
 			if cached.PrevTotalUsage != nil {
@@ -365,7 +410,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		// The first semantic turn_context closes a Codex child's inherited
 		// replay prefix even when the record cannot emit a timestamped event.
 		// Model extraction and event emission remain timestamp-gated below.
-		if source == "codex" && msgType == "turn_context" {
+		if isCodex && msgType == "turn_context" {
 			seenFirstTurnContext = true
 		}
 
@@ -392,9 +437,9 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		// tokens; the token_count event below carries the real usage. The content
 		// fingerprint folds in ts + the counted tools so two genuinely distinct calls
 		// are not collapsed, while byte-identical fork replays of one read are.
-		inheritedReplay := source == "codex" && rolloutLineage.parentRolloutKey != "" && !seenFirstTurnContext
+		inheritedReplay := isCodex && rolloutLineage.parentRolloutKey != "" && !seenFirstTurnContext
 		if len(recordSkillCounts) > 0 || len(recordMCPCounts) > 0 {
-			emitEntry(codexToolCountEntry(source, turnContextModel, sessionProject, ts, recordSkillCounts, recordMCPCounts, rolloutLineage, inheritedReplay))
+			emitEntry(codexToolCountEntry(entrySource, turnContextModel, sessionProject, ts, recordSkillCounts, recordMCPCounts, rolloutLineage, inheritedReplay))
 		}
 
 		payload, _ := obj["payload"].(map[string]interface{})
@@ -422,7 +467,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		}
 		emitEvent(SessionEvent{
 			SessionID: path,
-			Source:    source,
+			Source:    entrySource,
 			Project:   sessionProject,
 			Skills:    sessionSkills,
 			Timestamp: ts,
@@ -540,12 +585,12 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		// intentionally ignores timestamp and lets total_token_usage act as the
 		// per-turn disambiguator.
 		dedupKey := codexLikeTokenDedupKey(
-			source, scope, model,
+			entrySource, scope, model,
 			normalizedInput, normalizedOutput, cachedInput, cacheCreationInput, reasoningOutput,
 			totalInput, totalOutput, totalCached, totalCacheCreation, totalReasoning, totalTokens, lastTotalTokens,
 		)
 		var replayFingerprint string
-		if source == "codex" && hasTotalSnapshot && replayTotalsComplete {
+		if isCodex && hasTotalSnapshot && replayTotalsComplete {
 			replayFingerprint = codexReplayFingerprint(
 				normalizedInput, normalizedOutput, cachedInput, cacheCreationInput, reasoningOutput,
 				totalInput, totalOutput, totalCached, totalCacheCreation, totalReasoning, totalTokens, lastTotalTokens,
@@ -553,7 +598,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		}
 
 		emitEntry(TokenEntry{
-			Source:                   source,
+			Source:                   entrySource,
 			Model:                    model,
 			Project:                  sessionProject,
 			Skills:                   sessionSkills,
@@ -567,7 +612,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 			CodexReplayFingerprint:   replayFingerprint,
 			CodexRolloutKey:          rolloutLineage.rolloutKey,
 			CodexParentRolloutKey:    rolloutLineage.parentRolloutKey,
-			CodexInheritedReplay:     source == "codex" && rolloutLineage.parentRolloutKey != "" && !seenFirstTurnContext,
+			CodexInheritedReplay:     isCodex && rolloutLineage.parentRolloutKey != "" && !seenFirstTurnContext,
 		})
 	})
 

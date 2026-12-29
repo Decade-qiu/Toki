@@ -81,7 +81,7 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 	nodes := make(map[string]*codexRolloutNode)
 	for idx := range entries {
 		entry := entryAccessor.at(idx)
-		if entry.Source != "codex" || entry.CodexRolloutKey == "" {
+		if !isCodexSource(entry.Source) || entry.CodexRolloutKey == "" {
 			continue
 		}
 		node := nodes[entry.CodexRolloutKey]
@@ -194,7 +194,7 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 
 	for idx := range entries {
 		candidate := entryAccessor.at(idx)
-		if candidate.Source != "codex" || candidate.CodexReplayFingerprint == "" ||
+		if !isCodexSource(candidate.Source) || candidate.CodexReplayFingerprint == "" ||
 			candidate.CodexRolloutKey == "" || candidate.CodexParentRolloutKey == "" {
 			continue
 		}

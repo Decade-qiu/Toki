@@ -350,3 +350,95 @@ func TestMergeReconcilesOnlyVerifiedCorrections(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeMigratesCodexSplitWithoutDoubleCounting(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tsMixed := time.Date(2026, 12, 29, 1, 0, 0, 0, time.UTC)
+	tsPureCLI := time.Date(2026, 12, 29, 1, 30, 0, 0, time.UTC)
+	tsGrowing := time.Date(2026, 12, 29, 2, 0, 0, 0, time.UTC)
+	tsMissingLog := time.Date(2026, 12, 29, 2, 30, 0, 0, time.UTC)
+
+	initial := []domain.UsageEvent{
+		// Mixed bucket (200 desktop + 100 cli previously merged under codex).
+		{EventID: "mixed-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsMixed, InputTokens: 250, OutputTokens: 50},
+		// Pure CLI bucket previously stored under codex.
+		{EventID: "pure-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsPureCLI, InputTokens: 80, OutputTokens: 20},
+		// In-flight CLI bucket that also grows during the upgrade scan.
+		{EventID: "grow-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsGrowing, InputTokens: 80, OutputTokens: 20},
+		// Partially rotated bucket where incoming cannot cover stored totals.
+		{EventID: "partial-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsMissingLog, InputTokens: 300, OutputTokens: 60},
+		// Other host's pure CLI bucket must not be touched by mac's scan.
+		{EventID: "other-host", RecordType: domain.UsageRecordBucket, Hostname: "linux", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsPureCLI, InputTokens: 80, OutputTokens: 20},
+		// CLI session previously recorded under codex.
+		{EventID: "sess-old-codex", RecordType: domain.UsageRecordSession, Hostname: "mac", Source: "codex", Model: "session", Project: "app", SessionID: "hash-cli-1", Timestamp: tsPureCLI, MessageCount: 4, UserMessageCount: 2},
+		// Desktop session that remains under codex.
+		{EventID: "sess-desktop", RecordType: domain.UsageRecordSession, Hostname: "mac", Source: "codex", Model: "session", Project: "app", SessionID: "hash-desk-1", Timestamp: tsMixed, MessageCount: 6, UserMessageCount: 3},
+	}
+	if err := store.Merge(t.Context(), initial); err != nil {
+		t.Fatal(err)
+	}
+
+	splitScan := []domain.UsageEvent{
+		{EventID: "mixed-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsMixed, InputTokens: 170, OutputTokens: 30},
+		{EventID: "mixed-cli", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex-cli", Model: "gpt-6", Project: "app", Timestamp: tsMixed, InputTokens: 80, OutputTokens: 20},
+		{EventID: "pure-cli", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex-cli", Model: "gpt-6", Project: "app", Timestamp: tsPureCLI, InputTokens: 80, OutputTokens: 20},
+		{EventID: "grow-cli", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex-cli", Model: "gpt-6", Project: "app", Timestamp: tsGrowing, InputTokens: 120, OutputTokens: 30},
+		{EventID: "partial-cli", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex-cli", Model: "gpt-6", Project: "app", Timestamp: tsMissingLog, InputTokens: 100, OutputTokens: 20},
+		{EventID: "sess-new-cli", RecordType: domain.UsageRecordSession, Hostname: "mac", Source: "codex-cli", Model: "session", Project: "app", SessionID: "hash-cli-1", Timestamp: tsPureCLI, MessageCount: 4, UserMessageCount: 2},
+		{EventID: "sess-desktop", RecordType: domain.UsageRecordSession, Hostname: "mac", Source: "codex", Model: "session", Project: "app", SessionID: "hash-desk-1", Timestamp: tsMixed, MessageCount: 6, UserMessageCount: 3},
+	}
+	if err := store.Merge(t.Context(), splitScan); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := store.ReadAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]domain.UsageEvent{}
+	for _, r := range rows {
+		byID[r.EventID] = r
+	}
+	// Mixed bucket split cleanly (200 + 100 = 300, no double counting).
+	if byID["mixed-codex"].TotalTokens() != 200 || byID["mixed-cli"].TotalTokens() != 100 {
+		t.Fatalf("mixed bucket mismatch: codex=%+v cli=%+v", byID["mixed-codex"], byID["mixed-cli"])
+	}
+	// Pure CLI bucket and growing CLI bucket replaced old codex rows.
+	if _, exists := byID["pure-codex"]; exists || byID["pure-cli"].TotalTokens() != 100 {
+		t.Fatalf("pure CLI migration failed: %+v", byID)
+	}
+	if _, exists := byID["grow-codex"]; exists || byID["grow-cli"].TotalTokens() != 150 {
+		t.Fatalf("growing CLI migration failed: %+v", byID)
+	}
+	// Partial scan did not delete unaccounted stored bucket; other host stayed intact.
+	if byID["partial-codex"].TotalTokens() != 360 || byID["other-host"].TotalTokens() != 100 {
+		t.Fatalf("conservative retention violated: partial=%+v other=%+v", byID["partial-codex"], byID["other-host"])
+	}
+	// CLI session migrated cleanly without double counting; Desktop session retained.
+	if _, exists := byID["sess-old-codex"]; exists || byID["sess-new-cli"].Source != "codex-cli" || byID["sess-desktop"].Source != "codex" {
+		t.Fatalf("session migration mismatch: %+v", byID)
+	}
+
+	// Once migrated, if CLI logs later rotate out, historical codex-cli rows must survive.
+	afterRotation := []domain.UsageEvent{
+		{EventID: "mixed-codex", RecordType: domain.UsageRecordBucket, Hostname: "mac", Source: "codex", Model: "gpt-6", Project: "app", Timestamp: tsMixed, InputTokens: 170, OutputTokens: 30},
+		{EventID: "sess-desktop", RecordType: domain.UsageRecordSession, Hostname: "mac", Source: "codex", Model: "session", Project: "app", SessionID: "hash-desk-1", Timestamp: tsMixed, MessageCount: 6, UserMessageCount: 3},
+	}
+	if err := store.Merge(t.Context(), afterRotation); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = store.ReadAll(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID = map[string]domain.UsageEvent{}
+	for _, r := range rows {
+		byID[r.EventID] = r
+	}
+	if byID["mixed-cli"].TotalTokens() != 100 || byID["pure-cli"].TotalTokens() != 100 || byID["sess-new-cli"].Source != "codex-cli" {
+		t.Fatalf("rotated codex-cli history was lost: %+v", byID)
+	}
+}

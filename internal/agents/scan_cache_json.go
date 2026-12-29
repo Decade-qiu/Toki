@@ -153,7 +153,7 @@ func loadLegacyScanCache(stateDir string) *legacyScanCache {
 	if scanCacheCompatibleVersionNeedsServerFullSync(previousVersion) {
 		cache.BackgroundServerFullSyncPending = true
 	}
-	if scanCacheCompatibleVersionNeedsSourceInvalidation(previousVersion, "codex") {
+	if scanCacheCompatibleVersionNeedsCodexPre49Migration(previousVersion) {
 		m := &codexMigration{Sizes: make(map[string]int64)}
 		var entries []TokenEntry
 		for path, file := range cache.Files {

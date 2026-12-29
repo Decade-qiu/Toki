@@ -36,6 +36,16 @@ func (t *TokenCounts) Add(e UsageEvent) {
 	t.Reasoning += e.ReasoningOutputTokens
 }
 
+// Covers reports whether every token category in t is at least other's value.
+func (t TokenCounts) Covers(other TokenCounts) bool {
+	return t.Input >= other.Input &&
+		t.Output >= other.Output &&
+		t.Cached >= other.Cached &&
+		t.CacheCreation >= other.CacheCreation &&
+		t.CacheCreation1h >= other.CacheCreation1h &&
+		t.Reasoning >= other.Reasoning
+}
+
 // UsageEvent is one deduplicated row of local usage. Bucket events carry the
 // conflict key (hostname, source, model, project, timestamp); session events
 // carry (hostname, source, session_id). Those two keys are what the aggregation

@@ -147,6 +147,9 @@ func (m *codexMigration) reconcile(seen map[string]bool, buckets []BucketPayload
 	}
 	for i := range buckets {
 		b := &buckets[i]
+		if b.Source != codexSource {
+			continue
+		}
 		k := codexBucketKey{b.Model, b.Project, b.BucketStart}
 		old := previous[k]
 		if old != nil && (old.InputTokens > b.InputTokens || old.OutputTokens > b.OutputTokens ||

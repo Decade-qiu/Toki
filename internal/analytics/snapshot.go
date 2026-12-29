@@ -311,12 +311,12 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 
 	for _, event := range events {
 		if !current.contains(event.Timestamp) {
-			// Hub stores a long-lived conversation across days. Its last
+			// AntiGravity stores long-lived conversations across days. Its last
 			// message is a verified user/planner step, unlike activity or
-			// housekeeping records in other sources. Count a resumed Hub
+			// housekeeping records in other sources. Count a resumed
 			// conversation once without importing lifetime message totals.
 			// Keep the established first-message rule for other agents.
-			if event.RecordType == domain.UsageRecordSession && event.Source == "antigravity" && event.LastMessageAt != nil && current.contains(*event.LastMessageAt) {
+			if event.RecordType == domain.UsageRecordSession && isAntigravityResumableSessionSource(event.Source) && event.LastMessageAt != nil && current.contains(*event.LastMessageAt) {
 				stats.Sessions++
 				sessionBySource.ensure(event.Source).Sessions++
 				daily.session(dateKey(*event.LastMessageAt), 0, 0)
@@ -337,7 +337,7 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 			item.Messages += event.MessageCount
 			item.UserMessages += event.UserMessageCount
 			daily.session(dateKey(event.Timestamp), event.MessageCount, event.UserMessageCount)
-			if event.Source == "antigravity" && event.LastMessageAt != nil &&
+			if isAntigravityResumableSessionSource(event.Source) && event.LastMessageAt != nil &&
 				current.contains(*event.LastMessageAt) && dateKey(*event.LastMessageAt) != dateKey(event.Timestamp) {
 				daily.session(dateKey(*event.LastMessageAt), 0, 0)
 			}
@@ -404,6 +404,10 @@ func aggregate(events []domain.UsageEvent, definition periodDefinition, current,
 		stats.Daily = daily.sorted()
 	}
 	return stats
+}
+
+func isAntigravityResumableSessionSource(source string) bool {
+	return source == "antigravity" || source == "antigravity-cli" || source == "antigravity-ide"
 }
 
 func totalsFor(events []domain.UsageEvent, w window) TokenTotals {
