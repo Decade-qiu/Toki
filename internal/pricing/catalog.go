@@ -176,6 +176,10 @@ func normalizeModelForMatch(model string) string {
 		return ""
 	}
 	s = strings.NewReplacer(" ", "-", "_", "-").Replace(s)
+	// Antigravity also reports Gemini 4 Neon without the version.
+	if s == "gemini-neon" || strings.HasPrefix(s, "gemini-neon-") {
+		s = "gemini-4-neon" + strings.TrimPrefix(s, "gemini-neon")
+	}
 	s = claudeDotVersionRE.ReplaceAllString(s, "${1}${2}-${3}")
 	return s
 }

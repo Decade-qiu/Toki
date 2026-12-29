@@ -92,6 +92,7 @@ func convertAgentResult(result agents.Result) ([]domain.UsageEvent, error) {
 				bucket.Source, bucket.Model, bucket.BucketStart, err)
 		}
 		events = append(events, domain.UsageEvent{
+			PreviousUsage: bucket.PreviousUsage,
 			EventID: eventID("bucket", bucket.Hostname, bucket.Source, bucket.ModelKey(),
 				bucket.Project, at.UTC().Format(time.RFC3339Nano)),
 			RecordType:                 domain.UsageRecordBucket,

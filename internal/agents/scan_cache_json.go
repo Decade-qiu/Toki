@@ -10,6 +10,7 @@ import (
 )
 
 type legacyScanCache struct {
+	CodexMigration                  *codexMigration           `json:"codexMigration,omitempty"`
 	Version                         int                       `json:"version"`
 	BackgroundRebuildPending        bool                      `json:"backgroundRebuildPending,omitempty"`
 	BackgroundServerFullSyncPending bool                      `json:"backgroundServerFullSyncPending,omitempty"`
@@ -22,6 +23,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 	strictBackgroundRebuild := source == "codex" && opts.FullScan && cache.BackgroundRebuildPending
 	seen := make(map[string]bool, len(files))
 	changed := cache.dirty
+	clean := true
 	fullyCached := true
 
 	var allEntries []TokenEntry
@@ -34,6 +36,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		}
 		info, err := os.Stat(file.Path)
 		if err != nil || info.IsDir() {
+			clean = false
 			continue
 		}
 
@@ -51,6 +54,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		fullyCached = false
 		parsed, err := file.Parse()
 		if err != nil {
+			clean = false
 			if strictBackgroundRebuild {
 				cache.BackgroundRebuildPending = true
 				cause := scanCacheBackgroundRebuildParseError(file.Path, err, cachedPendingMCPOverflow)
@@ -78,7 +82,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		}
 
 		firstEvent, lastEvent := scanCacheEventRange(parsed.Events)
-		cache.Files[file.Path] = scanCacheEntry{
+		entry := scanCacheEntry{
 			Source:             source,
 			Size:               info.Size(),
 			ModTimeUnixNano:    info.ModTime().UnixNano(),
@@ -89,6 +93,11 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 			Sessions:           sessions,
 			CompleteLineEnd:    jsonlCompleteLineEnd(file.Path, info.Size()),
 			ParserState:        parsed.CacheState,
+		}
+		if parsed.Degraded && cache.CodexMigration != nil {
+			clean = false
+		} else {
+			cache.Files[file.Path] = entry
 		}
 		changed = true
 
@@ -104,6 +113,15 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		}
 	}
 
+	var buckets []BucketPayload
+	if clean && source == "codex" && !opts.FullScan && opts.AllowPreAggregatedBuckets && cache.CodexMigration != nil {
+		buckets = codexBuckets(allEntries)
+		allEntries = nil
+		if cache.CodexMigration.reconcile(seen, buckets) {
+			cache.CodexMigration = nil
+			changed = true
+		}
+	}
 	if changed || opts.FullScan {
 		if err := saveLegacyScanCache(opts.StateDir, cache); err != nil {
 			if strictBackgroundRebuild {
@@ -116,7 +134,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		logf("  %-14s scan cache hit: %d files", source, len(files))
 	}
 
-	return &ParseResult{Entries: allEntries, Events: allEvents, Sessions: allSessions}, nil
+	return &ParseResult{Buckets: buckets, Entries: allEntries, Events: allEvents, Sessions: allSessions}, nil
 }
 
 func loadLegacyScanCache(stateDir string) *legacyScanCache {
@@ -136,6 +154,20 @@ func loadLegacyScanCache(stateDir string) *legacyScanCache {
 	}
 	if scanCacheCompatibleVersionNeedsServerFullSync(previousVersion) {
 		cache.BackgroundServerFullSyncPending = true
+	}
+	if scanCacheCompatibleVersionNeedsSourceInvalidation(previousVersion, "codex") {
+		m := &codexMigration{Sizes: make(map[string]int64)}
+		var entries []TokenEntry
+		for path, file := range cache.Files {
+			if file.Source == "codex" {
+				m.Sizes[path] = file.Size
+				entries = append(entries, file.Entries...)
+			}
+		}
+		if len(m.Sizes) > 0 {
+			m.Buckets = codexBuckets(entries)
+			cache.CodexMigration = m
+		}
 	}
 	for path, entry := range cache.Files {
 		if scanCacheCompatibleVersionNeedsSourceInvalidation(previousVersion, entry.Source) {

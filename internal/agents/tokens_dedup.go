@@ -59,12 +59,9 @@ func (a codexReplayEntryAccessor) at(idx int) *TokenEntry {
 	return &a.entries[idx]
 }
 
-// dedupeCodexInheritedReplay reconciles the one Codex Desktop replay shape
-// that the model-aware DedupKey intentionally cannot collapse: a modern child
-// rollout can copy ancestor token_count rows before its first turn_context,
-// leaving the copied rows model-less ("unknown") while the original ancestor
-// has a real model. Only lineage-proven, model-less inherited rows participate;
-// every ambiguous or incomplete graph is kept fail-safe.
+// Token keys are rollout-local. Collapse copies across rollouts only when
+// the complete ancestry and running totals match. A missing child model is
+// acceptable only in the inherited prefix before its first turn_context.
 func dedupeCodexInheritedReplay(entries []TokenEntry) []TokenEntry {
 	return dedupeCodexInheritedReplayWithEntryAccessObserver(entries, nil)
 }
@@ -179,10 +176,10 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 				resolution.ambiguousModel = true
 			}
 			resolution.ambiguousModel = resolution.ambiguousModel || parent.ambiguousModel
-			if resolution.firstEntry < 0 {
+			if parent.firstEntry >= 0 {
 				resolution.firstEntry = parent.firstEntry
 			}
-			if resolution.firstNonReplay < 0 {
+			if parent.firstNonReplay >= 0 {
 				resolution.firstNonReplay = parent.firstNonReplay
 			}
 		}
@@ -197,8 +194,7 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 
 	for idx := range entries {
 		candidate := entryAccessor.at(idx)
-		if candidate.Source != "codex" || !candidate.CodexInheritedReplay ||
-			!isUnknownModel(candidate.Model) || candidate.CodexReplayFingerprint == "" ||
+		if candidate.Source != "codex" || candidate.CodexReplayFingerprint == "" ||
 			candidate.CodexRolloutKey == "" || candidate.CodexParentRolloutKey == "" {
 			continue
 		}
@@ -210,6 +206,14 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 
 		resolution := resolveAncestors(candidate.CodexParentRolloutKey, candidate.CodexReplayFingerprint)
 		if !resolution.valid || resolution.model == "" || resolution.ambiguousModel || resolution.firstEntry < 0 {
+			continue
+		}
+
+		if isUnknownModel(candidate.Model) {
+			if !candidate.CodexInheritedReplay {
+				continue
+			}
+		} else if strings.TrimSpace(candidate.Model) != resolution.model {
 			continue
 		}
 
@@ -334,12 +338,15 @@ func contentDedupKey(source string, ts time.Time, model string, in, out, cached,
 // timestamps while preserving both last_token_usage and total_token_usage, so
 // including wall-clock time lets replayed historical rows slip past
 // deduplication.
-func codexLikeTokenDedupKey(source, model string, in, out, cached, cacheCreate, reasoning int64, totals ...int64) string {
+func codexLikeTokenDedupKey(source, scope, model string, in, out, cached, cacheCreate, reasoning int64, totals ...int64) string {
 	source = strings.TrimSpace(source)
 	if source == "" {
 		source = "codex"
 	}
 	h := sha256.New()
+	if scope != "" {
+		_, _ = fmt.Fprintf(h, "%s\x00", scope)
+	}
 	_, _ = fmt.Fprintf(h, "%s-token|%s|%d|%d|%d|%d|%d", source, model, in, out, cached, cacheCreate, reasoning)
 	for _, total := range totals {
 		_, _ = fmt.Fprintf(h, "|%d", total)

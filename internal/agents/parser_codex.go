@@ -282,10 +282,16 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 	var sessionSkills []string
 	var rolloutLineage codexRolloutLineage
 	seenFirstTurnContext := false
+	var degraded bool
 	var prevTotal codexLikeUsageTotals
 	hasPrevTotal := false
 	if source == "codex" {
 		rolloutLineage = readCodexRolloutLineage(path, providerHomes)
+	}
+	// Older files may have no session_meta.id. Still isolate unrelated logs.
+	scope := rolloutLineage.rolloutKey
+	if source == "codex" && scope == "" {
+		scope = trimJSONLSuffix(filepath.Clean(path))
 	}
 	mcpAcc := newCodexMCPAccumulator(source, false)
 	if offset > 0 && len(state) > 0 {
@@ -315,6 +321,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 	err := forEachJSONLLineFromContext(ctx, path, offset, func(line []byte) {
 		var obj map[string]interface{}
 		if json.Unmarshal(line, &obj) != nil {
+			degraded = true
 			return
 		}
 		// Codex persists the active skills in append state, but an unrelated
@@ -531,7 +538,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		// intentionally ignores timestamp and lets total_token_usage act as the
 		// per-turn disambiguator.
 		dedupKey := codexLikeTokenDedupKey(
-			source, model,
+			source, scope, model,
 			normalizedInput, normalizedOutput, cachedInput, cacheCreationInput, reasoningOutput,
 			totalInput, totalOutput, totalCached, totalCacheCreation, totalReasoning, totalTokens, lastTotalTokens,
 		)
@@ -608,6 +615,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		Entries:    entries,
 		Events:     events,
 		CacheState: cacheState,
+		Degraded:   degraded,
 	}, nil
 }
 

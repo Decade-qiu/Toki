@@ -21,11 +21,28 @@ const (
 // pathological name cannot bloat a month shard.
 const maxNormalizedNameBytes = 100
 
+// TokenCounts compares all billing categories independently when reconciling
+// a parser correction with a stored bucket.
+type TokenCounts struct {
+	Input, Output, Cached, CacheCreation, CacheCreation1h, Reasoning int64
+}
+
+func (t *TokenCounts) Add(e UsageEvent) {
+	t.Input += e.InputTokens
+	t.Output += e.OutputTokens
+	t.Cached += e.CachedInputTokens
+	t.CacheCreation += e.CacheCreationInputTokens
+	t.CacheCreation1h += e.CacheCreation1hInputTokens
+	t.Reasoning += e.ReasoningOutputTokens
+}
+
 // UsageEvent is one deduplicated row of local usage. Bucket events carry the
 // conflict key (hostname, source, model, project, timestamp); session events
 // carry (hostname, source, session_id). Those two keys are what the aggregation
 // layer groups on, so both must survive into the store.
 type UsageEvent struct {
+	// Transient compare-and-replace guard for verified parser corrections.
+	PreviousUsage              *TokenCounts     `json:"-"`
 	EventID                    string           `json:"event_id"`
 	RecordType                 string           `json:"record_type,omitempty"`
 	Hostname                   string           `json:"hostname,omitempty"`

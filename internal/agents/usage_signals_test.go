@@ -115,8 +115,8 @@ func TestHubSessionsDeduplicateBranches(t *testing.T) {
 	}
 }
 
-func TestV45ReparsesOnlyAffectedSources(t *testing.T) {
-	if !scanCacheCompatibleVersionNeedsSourceInvalidation("44", "codex") || scanCacheCompatibleVersionNeedsSourceInvalidation("45", "codex") {
+func TestV49ReparsesOnlyAffectedSources(t *testing.T) {
+	if !scanCacheCompatibleVersionNeedsSourceInvalidation("48", "codex") || scanCacheCompatibleVersionNeedsSourceInvalidation("49", "codex") {
 		t.Fatal("codex")
 	}
 	if scanCacheCompatibleVersionNeedsSourceInvalidation("48", grokBuildSource) || !scanCacheCompatibleVersionNeedsSourceInvalidation("47", grokBuildSource) || scanCacheCompatibleVersionNeedsSourceInvalidation("44", "opencode") {

@@ -1,12 +1,14 @@
 package agents
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protowire"
@@ -50,7 +52,7 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]string)
+	names := make(hubModelNames)
 	var entries []TokenEntry
 	var originals, branches []SessionEvent
 	for _, f := range files {
@@ -72,7 +74,29 @@ func parseAntigravityLocalConversations(dir, source string) (*ParseResult, error
 	if len(entries)+len(originals)+len(branches) == 0 {
 		return nil, nil
 	}
-	resolveAntigravityModels(entries, names)
+	// A request copied to a fork may have a local fallback in only one
+	// database. Resolve those hints before choosing the surviving copy.
+	hints := make(hubModelNames)
+	for _, e := range entries {
+		key := hubModelKey{e.ModelID, e.DedupKey}
+		if _, exact := names[key]; !exact && e.Model != "" {
+			hints.add(key, e.Model)
+		}
+	}
+	for i := range entries {
+		e := &entries[i]
+		// Request metadata can live in the original DB while the step is
+		// replayed in a fork. Then prefer a local, unambiguous enum name.
+		key := hubModelKey{e.ModelID, e.DedupKey}
+		request, found := names[key]
+		if found {
+			e.Model = cmp.Or(request, e.ModelID)
+		} else {
+			e.Model = cmp.Or(hints[key], names[hubModelKey{model: e.ModelID}], e.ModelID)
+		}
+		// Hub display names sharing one enum must remain distinct buckets.
+		e.ModelID = ""
+	}
 	// A branch replays the original message IDs. Give the original conversation
 	// priority even when its file sorts after a fork. A pure copy adds no session.
 	seen := make(map[string]bool)
@@ -97,12 +121,19 @@ type hubConversation struct {
 	branch  bool
 }
 
-func resolveAntigravityModels(entries []TokenEntry, names map[string]string) {
-	for i := range entries {
-		if name := names[entries[i].Model]; name != "" {
-			entries[i].Model = name
-		}
+type hubModelKey struct {
+	model   string
+	request string
+}
+
+// Empty values mark conflicting names permanently, independent of row order.
+type hubModelNames map[hubModelKey]string
+
+func (names hubModelNames) add(key hubModelKey, name string) {
+	if old, ok := names[key]; ok && old != name {
+		name = ""
 	}
+	names[key] = name
 }
 
 func openAntigravityConversation(path string) (*sql.DB, error) {
@@ -110,7 +141,7 @@ func openAntigravityConversation(path string) (*sql.DB, error) {
 	return sql.Open(sqliteDriver, uri.String())
 }
 
-func readHubConversationWithSource(path, source string, names map[string]string) (*hubConversation, error) {
+func readHubConversationWithSource(path, source string, names hubModelNames) (*hubConversation, error) {
 	db, err := openAntigravityConversation(path)
 	if err != nil {
 		return nil, err
@@ -121,7 +152,7 @@ func readHubConversationWithSource(path, source string, names map[string]string)
 
 // Hub, IDE and current agy databases share the same step metadata format.
 // Leave session empty for token-only scans.
-func readAntigravitySteps(db *sql.DB, source, session string, names map[string]string) (*hubConversation, error) {
+func readAntigravitySteps(db *sql.DB, source, session string, names hubModelNames) (*hubConversation, error) {
 	conv := &hubConversation{}
 	// Older databases can lack parent_references or step_type.
 	var rows *sql.Rows
@@ -137,7 +168,7 @@ func readAntigravitySteps(db *sql.DB, source, session string, names map[string]s
 		}
 	}
 	defer func() { _ = rows.Close() }()
-	missing := make(map[string]bool)
+	local := make(hubModelNames)
 	for rows.Next() {
 		var data sql.RawBytes
 		var kind int
@@ -163,15 +194,16 @@ func readAntigravitySteps(db *sql.DB, source, session string, names map[string]s
 		if !ok {
 			continue
 		}
-		conv.entries = append(conv.entries, entry)
-		if names[entry.Model] == "" {
-			missing[entry.Model] = true
+		entry.ModelID = entry.Model
+		if names != nil {
+			entry.Model = ""
 		}
+		conv.entries = append(conv.entries, entry)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(missing) == 0 {
+	if len(conv.entries) == 0 {
 		return conv, nil
 	}
 
@@ -182,20 +214,41 @@ func readAntigravitySteps(db *sql.DB, source, session string, names map[string]s
 		return conv, nil
 	}
 	defer func() { _ = models.Close() }()
-	for len(missing) > 0 && models.Next() {
+	for models.Next() {
 		var data sql.RawBytes
 		if err := models.Scan(&data); err != nil {
 			return nil, err
 		}
 		chat := hubBytes(data, 1)
-		id := hubModelID(hubBytes(chat, 4))
-		name := hubBytes(chat, 21)
-		if missing[id] && len(name) > 0 {
-			names[id] = string(name)
-			delete(missing, id)
+		usage := hubBytes(chat, 4)
+		name := strings.TrimSpace(string(hubBytes(chat, 21)))
+		if len(usage) == 0 || name == "" {
+			continue
+		}
+		id := hubModelID(usage)
+		key := hubModelKey{model: id}
+		if names == nil {
+			// The CLI still groups by enum and uses a single display name.
+			if local[key] == "" {
+				local[key] = name
+			}
+			continue
+		}
+		local.add(key, name)
+		names.add(key, name)
+		if req := hubBytes(usage, 7); len(req) > 0 {
+			names.add(hubModelKey{id, hubRequestKey(source, req)}, name)
 		}
 	}
+	for i := range conv.entries {
+		e := &conv.entries[i]
+		e.Model = cmp.Or(local[hubModelKey{model: e.ModelID}], e.Model)
+	}
 	return conv, models.Err()
+}
+
+func hubRequestKey(source string, id []byte) string {
+	return fmt.Sprintf("%s:request:%s", source, id)
 }
 
 func hubModelID(usage []byte) string {
@@ -238,7 +291,7 @@ func parseHubStepWithSource(data []byte, source string) (TokenEntry, bool) {
 	model := hubModelID(usage)
 	key := contentDedupKey(source, ts, model, input, output, cached, thinking, formatInt(cacheCreate))
 	if id := hubBytes(usage, 7); len(id) > 0 {
-		key = fmt.Sprintf("%s:request:%s", source, id)
+		key = hubRequestKey(source, id)
 	}
 	return TokenEntry{
 		Source:                   source,
