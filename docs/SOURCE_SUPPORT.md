@@ -7,10 +7,10 @@ All local usage parsers are compiled directly into `internal/agents` and run ins
 | Source | Collection Method | Session Tracking | Status |
 |---|---|---|---|
 | **Claude Code / Claude App / Cowork / oh-my-claudecode** | Local session logs and JSONL records | Supported | Supported |
-| **Codex** | Local rollout / session logs (including `.jsonl.zst` archives) | Supported | Supported |
+| **Codex / Codex CLI** | Local rollout / session logs (including `.jsonl.zst` archives), split into `codex` and `codex-cli` via `session_meta` `originator` / `source` | Supported | Supported |
 | **Cursor** | Workspace state and Hooks logs | Supported when Workspace / Hook data is available | Supported |
 | **AntiGravity (Hub / IDE)** | Local `conversations/*.db` | Counted per conversation DB with branched messages deduplicated | Supported |
-| **AntiGravity CLI** | Local `conversations/*.db` with duplicate requests removed across forks | Token usage only | Supported |
+| **AntiGravity CLI** | Local `conversations/*.db` with duplicate requests removed across forks | Counted per conversation DB with branched messages deduplicated | Supported |
 | **Gemini CLI** | Local session logs | Supported | Supported |
 | **Grok Build** | Local agent-host `session.sqlite` stores and daemon usage logs | Supported | Supported |
 | **Kimi Code** | Local session logs | Supported | Supported |
