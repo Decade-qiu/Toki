@@ -110,6 +110,11 @@ func (s *scanCacheStore) init() error {
 	}
 	for source := range scanCacheAtomicRebuildRequiredSources {
 		if scanCacheCompatibleVersionNeedsSourceInvalidation(version, source) {
+			if source == "codex" {
+				if err := s.rememberCodexUsage(); err != nil {
+					return err
+				}
+			}
 			if _, err := s.db.Exec("DELETE FROM scan_files WHERE source = ?", source); err != nil {
 				return err
 			}
@@ -372,6 +377,7 @@ func (s *scanCacheStore) streamCachedSource(
 	allEntries *[]TokenEntry,
 	allEvents *[]SessionEvent,
 	allSessions *[]SessionPayload,
+	migration *codexMigration,
 ) error {
 	if s == nil || s.tx == nil {
 		return errors.New("scan cache transaction unavailable")
@@ -426,6 +432,7 @@ func (s *scanCacheStore) streamCachedSource(
 
 		sf := stated[idx]
 		if entry.matches(source, sf.info, sf.file) && !codexPendingProgrammaticMCPStateOverflow(entry.ParserState) {
+			migration.observe(path, entry.ParserState)
 			*allEntries = append(*allEntries, entry.Entries...)
 			if needEvents && scanCacheShouldReturnEvents(source, entry, opts) && len(eventsJSON) > 0 {
 				var events []SessionEvent

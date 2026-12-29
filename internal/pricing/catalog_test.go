@@ -111,6 +111,7 @@ func TestDisplayNameAndAntigravityModelMatching(t *testing.T) {
 		"Claude Sonnet 4.6 (Thinking)": "Claude Sonnet 4.6",
 		"Gemini 3.1 Pro (High)":        "Gemini 3.1 Pro",
 		"Gemini 3.5 Flash (Medium)":    "Gemini 3.5 Flash",
+		"Gemini Neon (XHigh)":          "Gemini 4",
 		"Gemini 4 Neon (XHigh)":        "Gemini 4",
 		"GPT-OSS 120B (Medium)":        "GPT-OSS 120B",
 		"Claude-Sonnet-4-[Anthropic]":  "Claude Sonnet 4",

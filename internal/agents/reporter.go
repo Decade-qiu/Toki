@@ -1,6 +1,11 @@
 package agents
 
+import "github.com/decade-app/decade/internal/domain"
+
 type BucketPayload struct {
+	// Carried by the scan cache for retries, never written to usage shards.
+	PreviousUsage *domain.TokenCounts `json:"previousUsage,omitempty"`
+
 	Source                     string           `json:"source"`
 	Model                      string           `json:"model"`
 	ModelID                    string           `json:"modelId,omitempty"`

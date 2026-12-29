@@ -129,8 +129,8 @@ func (s *Store) ReplaceSource(ctx context.Context, source string, events []domai
 // observed, taking the per-column maximum on re-observation, which is the same
 // only-grow rule the event ID's conflict key already implies.
 //
-// The cost of this is that a parser bug is preserved once written. ReplaceAll
-// is the escape hatch for that case.
+// Verified parser corrections are applied before this merge. Unverified
+// changes still require an explicit history rebuild.
 func (s *Store) Merge(ctx context.Context, events []domain.UsageEvent) error {
 	for _, event := range events {
 		if err := domain.NormalizeEvent(event).Validate(); err != nil {
@@ -165,7 +165,7 @@ func (s *Store) Merge(ctx context.Context, events []domain.UsageEvent) error {
 		}
 		existing, existed := shards[month]
 		combined := make([]domain.UsageEvent, 0, len(existing.Events)+len(incomingByMonth[month]))
-		combined = append(combined, existing.Events...)
+		combined = append(combined, retainedHistory(existing.Events, incomingByMonth[month])...)
 		combined = append(combined, incomingByMonth[month]...)
 		merged := domain.DeduplicateEvents(combined)
 		if existed && existing.SchemaVersion == domain.UsageSchemaVersion && usageEventsEqual(existing.diskEvents, merged) {

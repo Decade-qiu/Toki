@@ -101,16 +101,11 @@ func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
 		return nil, err
 	}
 	if hasSteps {
-		names := make(map[string]string)
-		conv, err := readAntigravitySteps(db, "antigravity-cli", "", names)
+		conv, err := readAntigravitySteps(db, "antigravity-cli", "", nil)
 		if err != nil {
 			return nil, err
 		}
 		if len(conv.entries) > 0 {
-			for i := range conv.entries {
-				conv.entries[i].ModelID = conv.entries[i].Model
-			}
-			resolveAntigravityModels(conv.entries, names)
 			return conv.entries, nil
 		}
 	}

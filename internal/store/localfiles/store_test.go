@@ -311,3 +311,42 @@ func TestMergeSkipsRewritingUnchangedHistoricalShards(t *testing.T) {
 		t.Fatalf("updated shard 2026-07.json was not rewritten")
 	}
 }
+
+func TestMergeReconcilesOnlyVerifiedCorrections(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := domain.UsageEvent{Source: "antigravity", Project: "antigravity", Hostname: "mac", RecordType: domain.UsageRecordBucket,
+		Model: "Gemini Neon (XHigh)", EventID: "old", Timestamp: time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC), InputTokens: 300, OutputTokens: 60}
+	codex := hub
+	codex.Source, codex.Model, codex.EventID = "codex", "gpt-5", "codex"
+	if err := store.Merge(t.Context(), []domain.UsageEvent{hub, codex}); err != nil {
+		t.Fatal(err)
+	}
+	split := hub
+	split.InputTokens, split.OutputTokens = 100, 20
+	other := hub
+	other.EventID, other.Model = "new", "Gemini 4 Neon (XHigh)"
+	other.InputTokens, other.OutputTokens = 200, 40
+	// Same total as the stored event, but different categories. This scan
+	// cannot account for the historical Codex bucket.
+	codex.PreviousUsage = &domain.TokenCounts{Input: 310, Output: 50}
+	codex.InputTokens, codex.OutputTokens = 10, 1
+	for _, batch := range [][]domain.UsageEvent{{split, other, codex}, {split, other}, {split}} {
+		if err := store.Merge(t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.ReadAll(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		totals := map[string]int64{}
+		for _, e := range rows {
+			totals[e.EventID] = e.TotalTokens()
+		}
+		if len(rows) != 3 || totals["codex"] != 360 || totals["old"] != 120 || totals["new"] != 240 {
+			t.Fatal(totals)
+		}
+	}
+}
