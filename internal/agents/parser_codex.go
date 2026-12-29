@@ -230,6 +230,7 @@ func codexPrevTotalFromTotals(t codexLikeUsageTotals) *codexPrevTotalUsage {
 }
 
 type codexParseCacheState struct {
+	Degraded                       bool                              `json:"degraded,omitempty"`
 	SessionProject                 string                            `json:"sessionProject,omitempty"`
 	TurnContextModel               string                            `json:"turnContextModel,omitempty"`
 	SessionSkills                  []string                          `json:"sessionSkills,omitempty"`
@@ -297,6 +298,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 	if offset > 0 && len(state) > 0 {
 		var cached codexParseCacheState
 		if json.Unmarshal(state, &cached) == nil {
+			degraded = cached.Degraded
 			if cached.PendingProgrammaticMCPOverflow {
 				return nil, errCodexPendingMCPStateOverflow
 			}
@@ -603,6 +605,7 @@ func parseCodexFileFromContext(ctx context.Context, path string, offset int64, s
 		prevTotalState = codexPrevTotalFromTotals(prevTotal)
 	}
 	cacheState := codexParseCacheStateJSON(codexParseCacheState{
+		Degraded:                       degraded,
 		SessionProject:                 sessionProject,
 		TurnContextModel:               turnContextModel,
 		SessionSkills:                  sessionSkills,

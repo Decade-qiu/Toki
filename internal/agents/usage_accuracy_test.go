@@ -177,6 +177,17 @@ func TestCodexLegacyCacheCorrectionNeedsCompleteParse(t *testing.T) {
 	if scan().PreviousUsage != nil {
 		t.Fatal("trusted malformed file")
 	}
+	cachePath := scanCachePathForOptions(opts)
+	before, err := os.Stat(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scan().PreviousUsage != nil {
+		t.Fatal("trusted cached partial file")
+	}
+	if after, err := os.Stat(cachePath); err != nil || !os.SameFile(before, after) {
+		t.Error("idle scan rewrote JSON cache")
+	}
 	write(log)
 	if old := scan().PreviousUsage; old == nil || old.Input != 200 {
 		t.Fatalf("missing correction: %+v", old)

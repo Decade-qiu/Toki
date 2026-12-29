@@ -177,9 +177,9 @@ func dedupeCodexInheritedReplayWithEntryAccessObserver(entries []TokenEntry, obs
 			}
 			resolution.ambiguousModel = resolution.ambiguousModel || parent.ambiguousModel
 			if parent.firstEntry >= 0 {
+				// Both indices must refer to the surviving rollout, even
+				// when it has only inherited entries for this fingerprint.
 				resolution.firstEntry = parent.firstEntry
-			}
-			if parent.firstNonReplay >= 0 {
 				resolution.firstNonReplay = parent.firstNonReplay
 			}
 		}

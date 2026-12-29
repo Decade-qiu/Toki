@@ -45,6 +45,7 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 		cachedPendingMCPOverflow := ok && codexPendingProgrammaticMCPStateOverflow(cached.ParserState)
 		strictBackgroundRebuild = strictBackgroundRebuild || source == "codex" && opts.FullScan && cachedPendingMCPOverflow
 		if ok && !opts.FullScan && cached.matches(source, info, file) {
+			cache.CodexMigration.observe(file.Path, cached.ParserState)
 			allEntries = append(allEntries, cached.Entries...)
 			allEvents = append(allEvents, cached.Events...)
 			allSessions = append(allSessions, cached.Sessions...)
@@ -94,11 +95,8 @@ func parseSourceFilesWithJSONCache(source string, files []scanFile, opts scanOpt
 			CompleteLineEnd:    jsonlCompleteLineEnd(file.Path, info.Size()),
 			ParserState:        parsed.CacheState,
 		}
-		if parsed.Degraded && cache.CodexMigration != nil {
-			clean = false
-		} else {
-			cache.Files[file.Path] = entry
-		}
+		cache.CodexMigration.observe(file.Path, entry.ParserState)
+		cache.Files[file.Path] = entry
 		changed = true
 
 		allEntries = append(allEntries, parsed.Entries...)
@@ -160,7 +158,7 @@ func loadLegacyScanCache(stateDir string) *legacyScanCache {
 		var entries []TokenEntry
 		for path, file := range cache.Files {
 			if file.Source == "codex" {
-				m.Sizes[path] = file.Size
+				m.rememberFile(path, file.Size, file.Entries)
 				entries = append(entries, file.Entries...)
 			}
 		}

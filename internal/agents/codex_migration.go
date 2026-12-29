@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"os"
+	"time"
 
 	"github.com/decade-app/decade/internal/domain"
 )
@@ -12,9 +13,50 @@ import (
 // if another source opens and upgrades the shared cache first.
 const codexMigrationKey = "codex_pre49"
 
+type codexBucketKey struct{ Model, Project, Start string }
+
 type codexMigration struct {
 	Sizes   map[string]int64
 	Buckets []BucketPayload
+	// Only pre-upgrade contributors can make a historical correction unsafe.
+	Contributions map[string][]codexBucketKey
+	blocked       map[codexBucketKey]bool
+}
+
+func (m *codexMigration) rememberFile(path string, size int64, entries []TokenEntry) {
+	if m.Contributions == nil {
+		m.Contributions = make(map[string][]codexBucketKey)
+	}
+	m.Sizes[path] = size
+	keys := make(map[codexBucketKey]bool)
+	for _, e := range entries {
+		k := codexBucketKey{e.Model, e.Project, RoundToHalfHour(e.Timestamp).UTC().Format(time.RFC3339)}
+		if !keys[k] {
+			m.Contributions[path] = append(m.Contributions[path], k)
+			keys[k] = true
+		}
+	}
+}
+
+// A malformed line doesn't prevent caching the usable rows. Defer only
+// corrections to buckets the old parser attributed to that file.
+func (m *codexMigration) observe(path string, state json.RawMessage) {
+	if m == nil {
+		return
+	}
+	if _, old := m.Sizes[path]; !old {
+		return
+	}
+	var file codexParseCacheState
+	if json.Unmarshal(state, &file) == nil && !file.Degraded {
+		return
+	}
+	if m.blocked == nil {
+		m.blocked = make(map[codexBucketKey]bool)
+	}
+	for _, k := range m.Contributions[path] {
+		m.blocked[k] = true
+	}
 }
 
 func (s *scanCacheStore) rememberCodexUsage() error {
@@ -27,8 +69,8 @@ func (s *scanCacheStore) rememberCodexUsage() error {
 			m.Buckets = nil
 		}
 	}
-	rows, err := s.db.Query(`SELECT path, size, CASE WHEN ? THEN entries_json END
-        FROM scan_files WHERE source='codex' ORDER BY path`, m.Buckets == nil)
+	rows, err := s.db.Query(`SELECT path, size, entries_json
+        FROM scan_files WHERE source='codex' ORDER BY path`)
 	if err != nil {
 		return err
 	}
@@ -41,12 +83,12 @@ func (s *scanCacheStore) rememberCodexUsage() error {
 		if err := rows.Scan(&path, &size, &data); err != nil {
 			return err
 		}
-		m.Sizes[path] = size
+		var file []TokenEntry
+		if json.Unmarshal(data, &file) != nil {
+			return nil
+		}
+		m.rememberFile(path, size, file)
 		if m.Buckets == nil {
-			var file []TokenEntry
-			if json.Unmarshal(data, &file) != nil {
-				return nil
-			}
 			entries = append(entries, file...)
 		}
 	}
@@ -92,23 +134,33 @@ func (m *codexMigration) reconcile(seen map[string]bool, buckets []BucketPayload
 			return false
 		}
 	}
-	type key struct{ model, project, start string }
-	previous := make(map[key]*BucketPayload, len(m.Buckets))
+	// A pending migration written before file attribution was recorded
+	// cannot safely narrow the scope of a malformed file.
+	if m.blocked != nil && m.Contributions == nil {
+		return false
+	}
+	complete := true
+	previous := make(map[codexBucketKey]*BucketPayload, len(m.Buckets))
 	for i := range m.Buckets {
 		b := &m.Buckets[i]
-		previous[key{b.Model, b.Project, b.BucketStart}] = b
+		previous[codexBucketKey{b.Model, b.Project, b.BucketStart}] = b
 	}
 	for i := range buckets {
 		b := &buckets[i]
-		old := previous[key{b.Model, b.Project, b.BucketStart}]
+		k := codexBucketKey{b.Model, b.Project, b.BucketStart}
+		old := previous[k]
 		if old != nil && (old.InputTokens > b.InputTokens || old.OutputTokens > b.OutputTokens ||
 			old.CachedInputTokens > b.CachedInputTokens || old.CacheCreationInputTokens > b.CacheCreationInputTokens ||
 			old.ReasoningOutputTokens > b.ReasoningOutputTokens) {
+			if m.blocked[k] {
+				complete = false
+				continue
+			}
 			b.PreviousUsage = &domain.TokenCounts{
 				Input: old.InputTokens, Output: old.OutputTokens, Cached: old.CachedInputTokens,
 				CacheCreation: old.CacheCreationInputTokens, Reasoning: old.ReasoningOutputTokens,
 			}
 		}
 	}
-	return true
+	return complete
 }

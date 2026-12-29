@@ -98,6 +98,7 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			&allEntries,
 			&allEvents,
 			&allSessions,
+			migration,
 		); err != nil {
 			cacheAvailable = false
 		} else {
@@ -135,11 +136,12 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			snapshotClean = false
 		}
 		if cachedOK && !opts.FullScan && cached.matches(source, info, file) {
+			migration.observe(file.Path, cached.ParserState)
 			store.appendCachedResult(file.Path, source, cached, opts, &allEntries, &allEvents, &allSessions)
 			continue
 		}
 		if cacheAvailable && cachedOK && !opts.FullScan && !cachedPendingMCPOverflow && scanCacheCanAppend(source, file, cached, info) {
-			appended, err := store.appendChangedCachedResult(file, source, cached, info, opts, &allEntries, &allEvents, &allSessions)
+			appended, err := store.appendChangedCachedResult(file, source, cached, info, opts, &allEntries, &allEvents, &allSessions, migration)
 			if appended {
 				fullyCached = false
 				cacheDirty = true
@@ -194,9 +196,8 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 			CompleteLineEnd:    jsonlCompleteLineEnd(file.Path, info.Size()),
 			ParserState:        parsed.CacheState,
 		}
-		if migration != nil && parsed.Degraded {
-			snapshotClean = false
-		} else if cacheAvailable {
+		migration.observe(file.Path, entry.ParserState)
+		if cacheAvailable {
 			if err := store.put(file.Path, entry); err != nil {
 				if strictBackgroundRebuild {
 					return nil, scanCacheBackgroundRebuildPersistenceError("write", file.Path, err)
@@ -293,7 +294,7 @@ func parseSourceFilesWithSQLiteCache(source string, files []scanFile, opts scanO
 	return &ParseResult{Entries: allEntries, Events: allEvents, Sessions: allSessions}, nil
 }
 
-func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string, cached scanCacheEntry, info os.FileInfo, opts scanOptions, entries *[]TokenEntry, events *[]SessionEvent, sessions *[]SessionPayload) (bool, error) {
+func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string, cached scanCacheEntry, info os.FileInfo, opts scanOptions, entries *[]TokenEntry, events *[]SessionEvent, sessions *[]SessionPayload, migration *codexMigration) (bool, error) {
 	// get() fetches events_json in the same query when needed, so cached.Events is
 	// already populated and eventsLoadedFromSQL is true. Fall back to a
 	// separate getEvents() when events were not preloaded.
@@ -316,9 +317,7 @@ func (s *scanCacheStore) appendChangedCachedResult(file scanFile, source string,
 		parsed = &ParseResult{}
 	}
 
-	if parsed.Degraded {
-		return false, nil
-	}
+	migration.observe(file.Path, parsed.CacheState)
 	combinedEntries := append(append([]TokenEntry{}, cached.Entries...), parsed.Entries...)
 	combinedEvents := append(append([]SessionEvent{}, cached.Events...), parsed.Events...)
 	var combinedSessions []SessionPayload
