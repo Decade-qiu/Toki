@@ -171,6 +171,13 @@ func mergeEvents(current, incoming UsageEvent) UsageEvent {
 	merged.UserMessageCount = maxInt(current.UserMessageCount, incoming.UserMessageCount)
 	merged.DurationSeconds = maxInt(current.DurationSeconds, incoming.DurationSeconds)
 	merged.ActiveSeconds = maxInt(current.ActiveSeconds, incoming.ActiveSeconds)
+	// agy can write usage to the WAL before the display name. Both
+	// observations share the enum-based event ID, including on later scans
+	// where the name is unavailable again.
+	if current.Source == "antigravity-cli" && strings.HasPrefix(current.Model, "MODEL_") && !strings.HasPrefix(incoming.Model, "MODEL_") {
+		merged.Model = incoming.Model
+		merged.ModelFamily = incoming.ModelFamily
+	}
 	if merged.ModelFamily == "" {
 		merged.ModelFamily = incoming.ModelFamily
 	}

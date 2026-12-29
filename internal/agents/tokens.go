@@ -15,8 +15,10 @@ var errJSONLRecordTooLarge = errors.New("JSONL record exceeds maximum byte limit
 const defaultJSONLMaxLineBytes int64 = 128 * 1024 * 1024
 
 type TokenEntry struct {
-	Source            string
-	Model             string
+	Source string
+	Model  string
+	// ModelID is a stable bucket key when the display name can arrive later.
+	ModelID           string `json:"modelId,omitempty"`
 	Project           string
 	Skills            []string
 	SkillCounts       map[string]int

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"strings"
 	"time"
 )
@@ -30,12 +31,13 @@ func AggregateToBuckets(entries []TokenEntry) []BucketPayload {
 
 	for _, e := range entries {
 		bs := RoundToHalfHour(e.Timestamp).UTC().Format(time.RFC3339)
-		k := key{e.Source, e.Model, e.Project, bs}
+		k := key{e.Source, cmp.Or(e.ModelID, e.Model), e.Project, bs}
 		b, ok := m[k]
 		if !ok {
 			b = &BucketPayload{
 				Source:      e.Source,
 				Model:       e.Model,
+				ModelID:     e.ModelID,
 				Project:     e.Project,
 				Skills:      normalizeSkills(e.Skills),
 				BucketStart: bs,
@@ -72,6 +74,11 @@ func AggregateToBuckets(entries []TokenEntry) []BucketPayload {
 	return buckets
 }
 
+// ModelKey keeps aggregation and event identity independent of late display names.
+func (b BucketPayload) ModelKey() string {
+	return cmp.Or(b.ModelID, b.Model)
+}
+
 // mergeBucketsByKey collapses BucketPayloads that share the backend's bucket
 // uniqueness key — (Hostname, Source, Model, Project, BucketStart) — by
 // summing token counters. The backend's INSERT ... ON CONFLICT (user_id,
@@ -101,7 +108,7 @@ func mergeBucketsByKey(buckets []BucketPayload) []BucketPayload {
 	merged := make(map[bucketKey]int, len(buckets))
 	out := make([]BucketPayload, 0, len(buckets))
 	for _, b := range buckets {
-		k := bucketKey{b.Hostname, b.Source, b.Model, b.Project, b.BucketStart}
+		k := bucketKey{b.Hostname, b.Source, b.ModelKey(), b.Project, b.BucketStart}
 		if idx, ok := merged[k]; ok {
 			out[idx].InputTokens += b.InputTokens
 			out[idx].OutputTokens += b.OutputTokens

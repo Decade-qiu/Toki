@@ -12,6 +12,8 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
+const antigravityCLICacheState = `"ag-cli-v4"`
+
 func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -30,7 +32,7 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 		scanFiles = append(scanFiles, scanFile{
 			Path: dbPath,
 			CanReuse: func(state json.RawMessage) bool {
-				return string(state) == `"ag-cli-v2"` && standaloneSQLite(dbPath)
+				return string(state) == antigravityCLICacheState && standaloneSQLite(dbPath)
 			},
 			Parse: func() (*ParseResult, error) {
 				standalone := standaloneSQLite(dbPath)
@@ -40,14 +42,31 @@ func ParseAntigravityCLIWithOptions(opts scanOptions) (*ParseResult, error) {
 				}
 				res := &ParseResult{Entries: entries}
 				if standalone && standaloneSQLite(dbPath) {
-					res.CacheState = json.RawMessage(`"ag-cli-v2"`)
+					res.CacheState = json.RawMessage(antigravityCLICacheState)
 				}
 				return res, nil
 			},
 		})
 	}
 
-	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, dedupeTokenEntriesByKey)
+	return parseSourceFilesWithAggregatedCache("antigravity-cli", scanFiles, opts, finalizeAntigravityCLIEntries)
+}
+
+// Keep the enum alongside each file's display name so cached conversations
+// can supply names for new WAL rows and vice versa, even across forks.
+func finalizeAntigravityCLIEntries(entries []TokenEntry) []TokenEntry {
+	names := make(map[string]string)
+	for _, e := range entries {
+		if e.ModelID != "" && e.Model != e.ModelID {
+			names[e.ModelID] = e.Model
+		}
+	}
+	for i := range entries {
+		if name := names[entries[i].ModelID]; name != "" {
+			entries[i].Model = name
+		}
+	}
+	return dedupeTokenEntriesByKey(entries)
 }
 
 func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {
@@ -67,18 +86,41 @@ func antigravityCLIUsageDatabases(home string) (string, []os.DirEntry) {
 }
 
 func parseAntigravityCLIDB(dbPath, cascadeID string) ([]TokenEntry, error) {
-	db, err := sql.Open(sqliteDriver, fmt.Sprintf("file:%s?mode=ro", dbPath))
+	db, err := openAntigravityConversation(dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
 
-	row := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='gen_metadata'")
-	var tableName string
-	if err := row.Scan(&tableName); err != nil {
+	// Current agy writes the timestamp and request usage to steps.metadata.
+	// gen_metadata can repeat the same request without its timestamp.
+	var hasSteps, hasGenerator bool
+	if err := db.QueryRow(`SELECT
+		EXISTS(SELECT 1 FROM pragma_table_info('steps') WHERE name='metadata'),
+		EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata')`).Scan(&hasSteps, &hasGenerator); err != nil {
+		return nil, err
+	}
+	if hasSteps {
+		names := make(map[string]string)
+		conv, err := readAntigravitySteps(db, "antigravity-cli", "", names)
+		if err != nil {
+			return nil, err
+		}
+		if len(conv.entries) > 0 {
+			for i := range conv.entries {
+				conv.entries[i].ModelID = conv.entries[i].Model
+			}
+			resolveAntigravityModels(conv.entries, names)
+			return conv.entries, nil
+		}
+	}
+	if !hasGenerator {
 		return nil, nil
 	}
+	return readLegacyAntigravityCLIUsage(db, cascadeID)
+}
 
+func readLegacyAntigravityCLIUsage(db *sql.DB, cascadeID string) ([]TokenEntry, error) {
 	rows, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx")
 	if err != nil {
 		return nil, err
@@ -281,9 +323,11 @@ func parseTime(data []byte) int64 {
 					v = v[l2:]
 					if n2 == 1 && t2 == protowire.VarintType {
 						val, l3 := protowire.ConsumeVarint(v)
-						if l3 >= 0 {
-							ts = int64(val)
+						if l3 < 0 {
+							break
 						}
+						ts = int64(val)
+						v = v[l3:]
 					} else {
 						var ok bool
 						if v, ok = skipFieldValue(n2, t2, v); !ok {

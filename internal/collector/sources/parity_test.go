@@ -7,6 +7,7 @@ import (
 	"github.com/decade-app/decade/internal/agents"
 	"github.com/decade-app/decade/internal/analytics"
 	"github.com/decade-app/decade/internal/pricing"
+	"github.com/decade-app/decade/internal/store/localfiles"
 )
 
 // The fixture below exercises, end to end, the six places where a naive
@@ -163,5 +164,37 @@ func TestAgentLogsRejectUnparsableTimestamps(t *testing.T) {
 	}
 	if _, err := convertAgentResult(result); err == nil {
 		t.Fatal("expected an error for an unparsable bucketStart")
+	}
+}
+
+func TestAntigravityCLILateModelNameSurvivesMerge(t *testing.T) {
+	store, err := localfiles.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const model = "Claude Sonnet 4.6 (Thinking)"
+	bucket := agents.BucketPayload{
+		Source: "antigravity-cli", Project: "antigravity-cli", Hostname: "mac",
+		BucketStart: "2026-12-14T08:30:00Z", ModelID: "MODEL_1401",
+	}
+	// The generator row arrives after the first scan. Losing it later
+	// must not downgrade the stored model or its price.
+	for i, name := range []string{bucket.ModelID, model, bucket.ModelID} {
+		bucket.Model = name
+		bucket.InputTokens = int64(i+1) * 1_000_000
+		events, err := convertAgentResult(agents.Result{Buckets: []agents.BucketPayload{bucket}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Merge(t.Context(), events); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.ReadAll(t.Context())
+		if err != nil || len(got) != 1 || got[0].TotalTokens() != bucket.InputTokens {
+			t.Fatalf("scan %d: events = %+v, err = %v", i, got, err)
+		}
+		if i > 0 && (got[0].Model != model || got[0].ModelFamily != "anthropic" || got[0].EstimatedCostCents != 300*int64(i+1)) {
+			t.Fatalf("scan %d: expected resolved model and pricing, got %+v", i, got[0])
+		}
 	}
 }
